@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Qubic</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png">
+  <link rel="apple-touch-icon" href="/icon-512.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#08080d">
+  <script src="/prefs.js"></script>
+  <link rel="stylesheet" href="/vendor/xterm/css/xterm.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="back" class="ghost back hidden" title="Back (Alt+←)">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
+      Back
+    </button>
+    <div id="brand" class="brand"><span id="logo"></span>qubic</div>
+    <nav id="dock" class="dock" aria-label="Sessions"></nav>
+    <button id="settingsBtn" class="ghost icon" title="Settings" aria-label="Settings"></button>
+    <button id="new" class="ghost">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+      New
+    </button>
+  </header>
+
+  <main>
+    <section id="home" class="home">
+      <div id="active"></div>
+      <div id="recent"></div>
+      <div id="elsewhere"></div>
+      <div id="empty" class="empty hidden">
+        <div id="emptyArt" class="empty-art"></div>
+        <p>No sessions running. The ghosts are waiting.</p>
+        <button id="emptyNew" class="solid">Start a session</button>
+      </div>
+    </section>
+
+    <section id="stage" class="stage hidden">
+      <div class="shead">
+        <div id="sGhost"></div>
+        <div class="sinfo">
+          <div class="srow"><span id="sName" class="sname" title="Double-click to rename"></span><button id="sRename" class="ghost icon rn" title="Rename" aria-label="Rename session"></button><span id="sState" class="sstate"></span></div>
+          <div id="sMeta" class="smeta"></div>
+        </div>
+        <div id="sTrack" class="strack"></div>
+        <button id="sInfo" class="ghost icon" title="Project info" aria-label="Project info"></button>
+        <div class="seg" role="tablist">
+          <button id="tabChat" class="on" role="tab">Chat</button>
+          <button id="tabDiff" role="tab">Changes</button>
+          <button id="tabFlow" role="tab">Flow</button>
+          <button id="tabIdx" role="tab">Index</button>
+          <button id="tabTerm" role="tab">Terminal</button>
+        </div>
+      </div>
+
+      <div id="chat" class="chat">
+       <div class="chatcol">
+        <div id="msgs" class="msgs"></div>
+        <div id="attn" class="attn hidden"></div>
+        <div id="relayStrip" class="relaystrip hidden"></div>
+        <div id="bgStrip" class="bgstrip hidden"></div>
+        <div id="thinking" class="thinking hidden"></div>
+        <form id="composer" class="composer">
+          <div id="ac" class="ac hidden" role="listbox"></div>
+          <div id="attached" class="attached hidden"></div>
+          <textarea id="input" rows="1" placeholder="Message Claude…" spellcheck="true"></textarea>
+          <button type="button" id="expandBtn" class="expandbtn hidden" aria-label="Expand the message box"></button>
+          <div class="cbar">
+            <button type="button" id="modeBtn" class="modepill" title="Permission mode (Shift+Tab cycles)"></button>
+            <div id="modeMenu" class="modemenu hidden" role="menu"></div>
+            <button type="button" id="saverBtn" class="modepill saverpill" title="Token saver: ask Claude for shorter replies"></button>
+            <div id="saverMenu" class="modemenu hidden" role="menu"></div>
+            <button type="button" id="modelBtn" class="modepill modelpill" title="Model and effort for this session"></button>
+            <div id="modelMenu" class="modemenu modelmenu hidden" role="dialog" aria-label="Model and effort"></div>
+            <button type="button" id="gnBtn" class="modepill gnpill" title="Code index: let Claude look up this project"></button>
+            <div id="gnMenu" class="modemenu modelmenu hidden" role="dialog" aria-label="Code index"></div>
+            <button type="button" id="attachBtn" class="ghost icon" title="Attach an image or file (or paste / drop one)" aria-label="Attach"></button>
+            <button type="button" id="micBtn" class="ghost icon hidden" title="Dictate with your voice" aria-label="Voice input"></button>
+            <input type="file" id="attachInput" class="hidden" multiple accept="image/*,.pdf,.txt,.md,.json,.csv,.log,.yaml,.yml,.xml,.html,.sql">
+            <span class="hint">Enter to send · Shift+Enter for a new line · / commands · @ files · hold Space to talk</span>
+            <button type="button" id="stop" class="ghost hidden cfold" title="Interrupt Claude (Ctrl+C)"><svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="3" width="10" height="10" rx="2"/></svg><span>Interrupt</span></button>
+            <div class="sendgrp">
+              <button type="submit" id="send" class="solid" title="Send">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
+              </button>
+              <button type="button" id="sendMore" class="solid" title="Send to another chat…" aria-label="Send to another chat" aria-haspopup="dialog">
+                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6 8 10.5 12.5 6"/></svg>
+              </button>
+            </div>
+            <div id="relayMenu" class="modemenu relaymenu hidden" role="dialog" aria-label="Send to another chat"></div>
+          </div>
+        </form>
+       </div>
+       <aside id="side" class="side" aria-label="Session details"></aside>
+       <button type="button" id="sideToggle" class="sidetoggle" aria-controls="side"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+      </div>
+
+      <div id="diffWrap" class="diff-wrap hidden">
+        <div id="diffList" class="diff-list"></div>
+        <div id="diffView" class="diff-view"></div>
+      </div>
+
+      <div id="idxWrap" class="idx-wrap hidden">
+        <div class="idx-canvas"><canvas id="idxCanvas"></canvas><div id="idxTip" class="idx-tip hidden"></div></div>
+        <aside id="idxSide" class="idx-side"></aside>
+      </div>
+
+      <div id="flowWrap" class="flow-wrap hidden">
+        <div class="ftool">
+          <span id="fAdd" class="fadd"></span>
+          <span class="fsp"></span>
+          <span id="fStat" class="fstat"></span>
+          <button id="fRun" class="solid">▶ Run</button>
+          <button id="fStop" class="ghost hidden">■ Stop</button>
+        </div>
+        <div class="fbody">
+          <div id="fCanvas" class="fcanvas">
+            <div id="fWorld" class="fworld"><svg id="fEdges" class="fedges" width="1" height="1"></svg></div>
+            <div id="fHint" class="fempty hidden">Messages you send in Chat appear here as blocks.<br>Add a step with the + buttons, then drag from a block’s right-hand dot to link it.</div>
+          </div>
+          <aside id="fInsp" class="finsp"></aside>
+        </div>
+      </div>
+
+      <div id="termWrap" class="term-wrap hidden">
+        <div id="term" class="term"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="arcade" class="arcade" aria-hidden="true"></div>
+  <footer class="limits" id="limits"></footer>
+
+  <dialog id="info" class="drawer"></dialog>
+  <dialog id="settings"></dialog>
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <dialog id="dlg">
+    <form method="dialog" id="newForm">
+      <h2>New session</h2>
+      <label>Name <input id="fName" placeholder="Test suite" maxlength="40" autocomplete="off"></label>
+      <label>Folder
+        <span class="pathrow">
+          <input id="fCwd" placeholder="~/Workspace/project" autocomplete="off">
+          <button type="button" id="fBrowse" class="ghost">Browse…</button>
+        </span>
+      </label>
+      <div id="picker" class="picker hidden"></div>
+      <p id="fErr" class="err"></p>
+      <menu>
+        <button type="button" id="fCancel" class="ghost">Cancel</button>
+        <button type="submit" id="fOk" class="solid">Start</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script src="/vendor/xterm/lib/xterm.js"></script>
+  <script src="/vendor/fit/lib/addon-fit.js"></script>
+  <script src="/app.js"></script>
+  <script src="/features.js"></script>
+  <script src="/flows.js"></script>
+  <script src="/indexview.js"></script>
+</body>
+</html>

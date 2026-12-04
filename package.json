@@ -1,0 +1,17 @@
+{
+  "name": "qubic",
+  "version": "0.1.0",
+  "description": "Unified dashboard for managing multiple Claude Code sessions",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "express": "^5.3.0",
+    "node-pty": "^1.1.0",
+    "ws": "^8.22.1"
+  }
+}

@@ -1,0 +1,178 @@
+# Qubic
+
+**A unified dashboard for managing multiple [Claude Code](https://claude.com/claude-code) sessions in a single window.**
+
+Developers who run several Claude Code sessions at once — a test suite in one terminal, a feature ticket in another, a bug fix in a third — end up switching between terminal windows to see which session is working, which is waiting for input, and how much context each one has left. Qubic brings every session into one view, with live status, context usage, active time and plan usage limits, and lets you chat with any session without leaving the dashboard.
+
+Qubic runs entirely on your machine. Session data stays local.
+
+## See it in action
+
+<img src="docs/animations/01-dashboard.gif" alt="Dashboard with one card per session" width="760">
+
+<img src="docs/animations/02-chat.gif" alt="Chat view with code, tables, slash command output and the side panel" width="760">
+
+<img src="docs/animations/06-review-before-approve.gif" alt="Reviewing a proposed edit before approving it" width="760">
+
+<img src="docs/animations/13-code-index.gif" alt="Indexing a project and viewing its file map" width="760">
+
+<img src="docs/animations/14-send-to-chat.gif" alt="Sending a message from one chat to another" width="760">
+
+<img src="docs/animations/15-flow.gif" alt="A flow that runs tests and branches on the result" width="760">
+
+<img src="docs/animations/11-light-theme.gif" alt="Light theme" width="760">
+
+The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for more.
+
+## Features
+
+### Session overview
+- **Live session cards** showing state (idle, working, needs you), context usage, git branch, model, cost and active time.
+- **Usage limits** for the hourly and weekly windows, with a countdown to the next reset.
+- **Adopt** Claude Code sessions already running in other terminals, and **resume** closed sessions from the Recent list.
+- **Rename** sessions and open a **project info** drawer (language, scripts, git status, recent commits).
+
+### Working with a session
+- **Chat interface** with formatted replies, tables, syntax-highlighted code blocks with copy buttons, and compact tool-call rows. A full **Terminal** tab is available when you need the raw session.
+- **Compact conversation** button (side panel and cards) to free up context with `/compact`, with an optional focus and a setting to show it on cards only above 70% context.
+- **Model and effort picker** in the chat box. The change applies to that session only.
+- **Code index**: map a project's files, symbols and imports, browse it on the **Index** tab, and let Claude look things up in it.
+- **Send to another chat**: ask another session something and get its reply back as a card, or hand work off to it.
+- **Slash command output** (such as `/status`) is shown in the chat as the terminal prints it.
+- **Default view**: open sessions in Chat or Terminal the first time; afterwards each reopens on the tab you last used.
+- **Permission mode switcher** for Manual, Auto-accept edits, Plan and Auto mode, from the chat box or directly on a session's card.
+- **Background work**: when Claude is at the prompt but shells or agents are still running, the card says *background* instead of idle, the chat shows live shell output and agent activity, and the finish alert waits until it is really done.
+- **Token saver** (chat box): ask Claude for shorter replies — Lite, Full or Ultra — and switch it off again. It shortens replies only; context and tool output are unchanged.
+- **Flow tab** (one per session): wire a flow chart for that session and run it. Every message you send in Chat becomes a block. Add steps such as running your test suite, sending Claude a follow-up, branching on the result, raising an alert or waiting for you, and edit the flow while it runs.
+- **Slash command and `@file` autocomplete**, including your own commands and skills.
+- **Attachments**: paste a screenshot, drop a file or use the paperclip.
+- **Changes tab**: review every file Claude has modified, with a coloured diff.
+- **Side panel** with context tokens used and remaining, time per conversation, day and project, conversation statistics and the most-edited files.
+- **Message actions**: copy, edit and resend, retry, and fork a conversation into a new session. **Up** and **Down** in the chat box recall earlier messages, and a message sent while Claude is busy is marked *queued*.
+- **Voice input** (click the mic or hold the Space bar to talk) and optional read-aloud for replies, and **Ctrl+C** to interrupt Claude.
+
+### Staying informed
+- **Review before you approve**: when Claude asks to edit or create a file, see the exact diff (or the full command) and accept or decline, from the session or straight from its card.
+- **Notifications and sound** when a session finishes or needs your attention, with separate, selectable sounds, plus a `(n)` badge in the window title.
+- **Know which session**: the session that finished or needs you gets a marked card and dock tab, and a pop-up with an Open button.
+
+### Customisation
+- Dark, light or system theme, and an animations-off mode.
+
+See the [User Guide](USER_GUIDE.md) for a walkthrough of every screen and symbol.
+
+## Requirements
+
+| Requirement | Notes |
+|---|---|
+| Linux or macOS | Windows is not supported. |
+| [Node.js](https://nodejs.org) | Developed on v25; other recent versions are untested. |
+| tmux | **Required for every session** (new, resumed and adopted), not only adopting: each session runs inside it. It is not installed by default on macOS or many Linux systems. Install with `sudo apt install tmux` (Debian/Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS), and check with `tmux -V`. |
+| Claude Code | Installed and signed in, with `claude` on your `PATH`. |
+| C/C++ build tools and Python | Needed by `npm install` to build `node-pty` (`build-essential` on Debian/Ubuntu, Xcode command line tools on macOS). |
+| Chrome or Chromium | Optional. Used to open Qubic as a standalone app window; otherwise your default browser is used. |
+
+## Getting started
+
+```bash
+# from the Qubic project folder
+npm install
+bin/qubic.sh
+```
+
+`bin/qubic.sh` starts the server if it is not already running and opens Qubic in its own window (on macOS: Google Chrome, Chromium, Brave or Edge, otherwise your default browser). Alternatively, run `npm start` and open <http://127.0.0.1:7777>.
+
+### The `qubic` command
+
+Link the helper into a folder on your `PATH` to control Qubic from anywhere:
+
+```bash
+ln -sf "$PWD/bin/qubic" /opt/homebrew/bin/qubic   # macOS with Homebrew; on Linux use e.g. ~/.local/bin/qubic
+
+qubic start      # start the server and open the window
+qubic stop       # stop the server (sessions keep running)
+qubic restart
+qubic status
+```
+
+If you move the project folder, create the link again.
+
+### macOS notes
+
+- If the project arrived through a chat app or a download, macOS may refuse to run the scripts (`operation not permitted`). Check the files, then run `xattr -d com.apple.quarantine bin/*`.
+- Do not copy `node_modules` between machines. If `node-pty` fails to load after `npm install`, build it with `cd node_modules/node-pty && npx node-gyp rebuild`.
+- Do not run Qubic from the Trash or move its folder while it is running.
+
+Select **New** to start a session: choose a name and a folder (you can browse for it), and Claude Code starts there.
+
+## Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `QUBIC_PORT` | `7777` | Port the server listens on. |
+| `QUBIC_HOME` | `~/.qubic` | Directory for session metadata, flows, code indexes, usage snapshots, uploads and the server log. |
+
+Example: `QUBIC_PORT=8080 bin/qubic.sh`
+
+### Custom status line
+
+Sessions started by Qubic use `bin/dash-statusline.sh`, which records the status data the dashboard needs and then passes it unchanged to `~/.claude/hooks/usage-statusline.sh` if that file exists, so an existing status line looks the same. If your status line script lives elsewhere, update the `ORIG` path in `bin/dash-statusline.sh`.
+
+### Restarting the server
+
+Front-end changes only need a browser refresh (Ctrl+Shift+R, or Cmd+Shift+R on macOS). Server changes need a restart. Claude Code sessions keep running in tmux while the server restarts.
+
+```bash
+qubic restart
+```
+
+## How it works
+
+- Each session is a `claude` process inside **tmux**, on a private socket (`tmux -L qubic`), so sessions survive closing the window or restarting the server.
+- The server (Node.js and Express) bridges the browser to tmux over a WebSocket (`node-pty` and xterm.js) and reads Claude Code's conversation transcripts to build the chat view.
+- Context, model, cost and usage limits come from Claude Code's status line data. Your global Claude Code settings are never modified; Qubic passes its own settings to the sessions it starts.
+- The front end is plain HTML, CSS and JavaScript with no framework and no build step.
+- The code index is Qubic's own, dependency-free map based on names and imports. It is saved under `~/.qubic/index/`, never inside your project.
+- Attachments are stored under `~/.qubic/uploads/` (images, PDF and text files up to 15 MB) and are removed after seven days.
+
+## Security and privacy
+
+- The server listens on **127.0.0.1 only** and rejects requests with an unexpected `Host` or `Origin` header, so other machines and other websites cannot reach it.
+- There is **no authentication**. Anyone with access to your machine's local port can control your sessions. Do not expose the port or run Qubic on a shared server.
+- **Send to another chat** only sends when you click. A reply comes back as a card and is not fed to the asking Claude by itself.
+- Flow **Shell** blocks run the command you type, as you, on this machine. That is the same power as the Terminal tab, but it is why the first run of a flow asks for confirmation.
+- Adopting an external session first checks that a new session can start in that folder, then stops that process with a normal `SIGTERM` and restarts it under Qubic using `--resume`. Qubic never force-kills a process.
+- Voice dictation, if used, relies on your browser's speech recognition service. In Chrome, audio is processed by Google's servers. It is off until you click the microphone.
+
+## Project structure
+
+```
+bin/qubic                 start | stop | restart | status
+bin/qubic.sh              Starts the server and opens the app window
+bin/qubic-index.js        Code index command line, used by Claude
+bin/dash-statusline.sh    Status line wrapper that records data for the dashboard
+server/index.js           HTTP API, WebSocket terminal bridge, tmux and transcript handling
+server/flows.js           Flow engine: stores flows and runs their blocks
+server/indexer.js         Builds and queries the code index
+server/relay.js           Messages between chats
+public/                   Front end: index.html, style.css, prefs.js, app.js, features.js, flows.js, indexview.js
+```
+
+## Troubleshooting
+
+| Symptom | Resolution |
+|---|---|
+| The window shows a network error, or a blank page | The server is not running. `bin/qubic.sh` now explains why instead of opening an empty window, and prints the end of `~/.qubic/server.log`. Common causes: dependencies not installed (run `npm install`), tmux not installed, or port 7777 already in use (start with `QUBIC_PORT=8080 bin/qubic.sh`). |
+| Adopt reports that a new session could not start | Your original session was left running. If the message mentions permissions, stop Qubic, run `tmux -L qubic kill-server` (this ends running Qubic sessions; resume them from Recent) and start Qubic again. |
+| An error mentions `tmux` when starting or adopting a session | tmux is not installed. Install it (see Requirements), then start Qubic again. |
+| `npm install` fails building `node-pty` | Install a C/C++ toolchain and Python, then retry. |
+| Terminals are running but no sessions appear | They are listed under *Running elsewhere*. Select **Adopt** to manage one in Qubic. |
+| Usage limits show `—` | They appear after a Qubic session reports its first status update, and only on plans where Claude Code reports rate limits. |
+| A change does not show up | Hard-refresh with Ctrl+Shift+R. Server changes require a restart. |
+| Something else is wrong | Check the server log at `~/.qubic/server.log`. |
+
+## Contributing
+
+Issues and pull requests are welcome. Please open an issue to discuss larger changes before starting work.
+
+Current version: 0.1.0

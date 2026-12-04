@@ -1,0 +1,14 @@
+# Dependencies (rebuilt per machine with npm install)
+node_modules/
+
+# macOS
+.DS_Store
+
+# Logs and secrets
+*.log
+.env
+.env.*
+.claude/settings.local.json
+
+# Local notes
+memory.md

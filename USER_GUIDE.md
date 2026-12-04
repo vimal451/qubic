@@ -1,0 +1,236 @@
+# Qubic User Guide
+
+What everything on screen means and how to use it.
+
+> The animations in this guide use sample data (made-up sessions and projects), not real work.
+
+
+## 1. The home screen
+
+- **Top dock** — one tab per running session, showing its ghost, name and context %. Click to jump straight in.
+- **Cards** — one per running session (the main area).
+- **Recent** — sessions you closed. Resume them any time.
+- **Running elsewhere** — Claude sessions started in other terminals. Adopt them to manage them here.
+- **Bottom right** — your Hourly and Weekly usage limits.
+- **New** (top right) — start a session.
+
+<img src="docs/animations/01-dashboard.gif" alt="The dashboard: one card per session, the dock along the top, usage limits at the bottom right" width="760">
+
+
+## 2. Reading a session card
+
+| Part | Meaning |
+|---|---|
+| Ghost + name + folder | The session and where it runs. |
+| State text (right of the title) | `working` = busy, `needs you` = waiting on you. Blank = idle. |
+| **Context %** and pellet bar | How much of Claude's context window is used. |
+| Clock row | **Active time** in this conversation, and active time **today**. Gaps longer than 10 minutes are not counted. |
+| Footer | Git branch, model (and effort), and the session's cost in USD. |
+| Hover buttons | ✎ rename, **i** project info, × close. |
+| Yellow box (only when Claude is waiting) | The question Claude is asking, with **Accept** (Enter) and **Decline** (Esc) buttons so you can answer without opening the session. For anything other than the default option, open the card. |
+
+## 3. The Pac-Man symbols
+
+### Ghosts — session state
+
+Each session has its own ghost colour. Its look tells you what it's doing: Click the ghost at the top left of a session to pick its colour from 8 (or **Auto** to go back to the default). The choice is remembered.
+
+| Ghost | Means |
+|---|---|
+| Normal, gently floating | **Idle.** Claude has finished and is waiting for your next message. |
+| Fast, busy | **Working.** Claude is running a prompt or tools. |
+| Blue and scared | **Needs you.** Claude is asking for permission or an answer. |
+| Grey with "z" | **Asleep.** No update from that session for over 5 minutes. |
+
+### Pellet bars — usage meters
+
+A Pac-Man eats pellets from left to right as a value grows.
+
+- On cards, the session header and the side panel the bar shows **context used**.
+- Bottom right it shows your **Hourly** and **Weekly** usage limits.
+- Eaten pellets are dim, remaining ones bright.
+- At **80% and above** the remaining pellets turn reddish — you're close to full.
+
+### Other symbols
+
+| Symbol | Means |
+|---|---|
+| Pac-Man chasing dots under the chat ("Claude is working…") | Claude is busy on this session. |
+| Pac-Man trapped in an ice cube (logo and browser tab) | The Qubic logo. Just for fun. |
+| Ghosts and Pac-Man running along the bottom | Decoration only. Hidden when a dialog is open. |
+| Ghosts on the empty screen ("The ghosts are waiting.") | You have no sessions running. |
+
+## 4. Working in a session
+
+Click a card to zoom into it. **Back** (or **Alt+←**) zooms back out.
+
+<img src="docs/animations/02-chat.gif" alt="A session in the chat view with the side panel" width="760">
+
+- **Chat tab** — the buttons under the message box show only an icon; point at one to see its label.
+  - Type in the box at the bottom. **Enter** sends, **Shift+Enter** adds a new line.
+  - Claude's replies appear as formatted text. Tool calls appear as one-line rows; click one to expand its output.
+  - **Review before you accept:** when Claude asks to edit or create a file, the *Claude is waiting for you* card shows a diff of the exact change (file, line numbers, red/green lines, +/− counts) above **Confirm** and **Decline**, so you can check it before anything is written. For a shell command it shows the full command. The home card shows a compact preview with the same buttons. *Terminal view* under the diff shows the raw terminal text. Qubic reads this from the permission dialog on the session's terminal screen (Claude Code only records a change in its transcript after you approve it), so it shows what the terminal shows, and falls back to the raw terminal text if a dialog looks different. The **Changes** tab shows changes that have already been applied.
+
+    <img src="docs/animations/06-review-before-approve.gif" alt="Reviewing a proposed edit before approving it" width="760">
+
+  - **Compact conversation:** the *Context* card in the side panel has a **Compact conversation** button, and every home card has a small compact icon next to the context percentage. It runs Claude Code's `/compact`, which summarizes the conversation to free up context. You are asked to confirm first and can add an optional *focus* (for example "keep the login fix work"). Some earlier detail is lost, and Claude Code also compacts automatically when the window is nearly full. The button is disabled while Claude is working or waiting, and is highlighted once a session is above 70% context. In **Settings** you can show the card button *Always* or only *Above 70%*.
+  - **Slash command output:** commands that print a result, such as `/status`, show it in a terminal-style box. Commands that open a menu need the **Terminal** tab.
+  - **Model and effort:** pick *Default*, *Opus*, *Sonnet*, *Fable* or *Haiku* and an effort from *Low* to *Max*, then **Apply**. It changes this session only; your saved default is not touched. Claude must be idle.
+
+    <img src="docs/animations/12-model-picker.gif" alt="The model and effort picker" width="760">
+
+  - **Send to another chat** (the arrow beside **Send**, or *Send to chat…* on a message): pick a running chat. *Ask & bring back reply* waits for its answer and shows it here as a card; *Hand off* sends it and tells you when that chat finishes. You can attach this chat's last reply or ask for a short answer. A busy chat receives it when free; a chat waiting for your answer can't be picked. Waiting stops after 20 minutes.
+
+    <img src="docs/animations/14-send-to-chat.gif" alt="Sending a message to another chat" width="760">
+
+  - **Mode pill** (bottom left of the chat box): shows the session's permission mode — *Manual*, *Auto-accept edits*, *Plan mode*, *Auto mode* (or *Bypass permissions* if you started it that way). Click it to pick another, or press **Shift+Tab** in the chat box to cycle, like in the terminal. Qubic reads the mode from the session's footer line, and switching presses Shift+Tab for you until the mode you picked shows up. A mode that Claude Code hasn't enabled for that session can't be reached, and Qubic tells you. It is disabled while Claude is waiting on a question. **On the home cards** the mode tag (for example `auto mode` or `manual`) is a button too: click it to open the same menu and change the session's mode without opening the session. It is disabled while Claude is waiting on a question.
+
+    <img src="docs/animations/04-mode-menu.gif" alt="The permission mode menu" width="760">
+
+  - **Background work:** Claude Code can leave shells (a test suite started in the background, for example), monitors and agents running while it sits at the prompt. Qubic reads this from the terminal's footer line (for example `2 shells, 1 monitor`). While anything is running, the card and chat header say **background** instead of idle, the ghost keeps its working look, and the *finished* sound and pop-up wait until it is really over. In the chat a **Running in the background** panel shows the **live output** of the running shells (the last lines, refreshed every few seconds), the agents that are active, and the latest step of an agent. **Hide** collapses it. The panel reads the output files Claude Code keeps under `/tmp`, so it shows what the terminal would show. Background work isn't stopped by **Interrupt** or Ctrl+C; use the Terminal tab or ask Claude to stop it. The footer's `← 2 agents` is always there and doesn't mean work is running.
+  - **Token saver pill** (next to the mode pill): asks Claude to keep its replies short, so they are quicker to read and use fewer tokens. Choose **Off**, **Lite** (no filler or recaps, full sentences), **Full** (terse, fragments and short words) or **Ultra** (shortest, with abbreviations and arrows). Qubic sends Claude a short instruction message (shown in the chat as a small *Token saver: …* note), and the setting stays in effect for that session until you change it. Code, commands, file paths and error messages stay exact, and warnings are still written out in full. It only shortens **replies**: Claude's reasoning, tool output and the files it reads are not shortened, so the saving on your usage limits is smaller than the saving in reply length. In one test question the reply was about 30% shorter on Lite, 50% on Full and 57% on Ultra; results vary by question. It can only be changed while Claude is idle. If Claude seems to have forgotten it (for example after a compact), pick the level again to re-send it.
+  - **Attach** an image or file: paste a screenshot, drop a file on the chat box, or click the paperclip. Images, PDF and text files up to 15 MB are supported. They are sent to Claude as `@file` references.
+  - Type **`/`** to complete slash commands (built-in ones, your own commands and skills) and **`@`** to complete file names from the project. Use ↑ ↓, then Tab or Enter.
+
+    <img src="docs/animations/03-autocomplete.gif" alt="Slash command autocomplete" width="760">
+
+  - Hover a message for actions: **Copy**; **Edit** (puts your message back in the chat box so you can change it, then **Enter** sends it as a *new* message — Claude Code can't change a message it has already received, so the original stays in the conversation; if the box already has text you are asked before it is replaced); **Retry** (sends your message again unchanged); **Fork** (continues a copy of the whole conversation in a new session — the terminal's `--fork-session`).
+  - Code blocks have a language label, light syntax colouring and a **Copy** button; tables render as tables.
+  - **Interrupt** (button, or **Ctrl+C**) stops Claude mid-task — it sends Esc, like in the terminal. Ctrl+C only interrupts while Claude is working and nothing is selected, so copying selected text still works. In the Terminal tab Ctrl+C goes to the terminal as usual.
+  - **Voice:** click the microphone to dictate into the chat box; click it again to stop. Or **hold the Space bar** (with the chat box empty) to talk and release it to stop — a quick tap does nothing, and once there is text in the box Space types spaces as usual. It can be switched off in Settings (*Hold Space to talk*). Turn on *Voice: send when I stop talking* in Settings to send automatically. Turn on *Read replies aloud* to hear Claude's new replies (code blocks are skipped). Dictation uses the browser's speech recognition — in Chrome the audio is processed by Google's speech service, so it needs an internet connection and microphone permission. The mic button is hidden if the browser doesn't support it.
+  - When Claude asks for permission, a **"Claude is waiting for you"** card shows the question with **Confirm**, **Decline** and **Open terminal** buttons.
+- **Changes tab** — every file changed since the last commit (the count shows on the tab). Pick a file on the left to see a coloured diff with line numbers. It refreshes every few seconds. Only available when the folder is a git repository.
+
+  <img src="docs/animations/05-changes-list.gif" alt="The Changes tab with a coloured diff" width="760">
+
+- **Index tab and Code index button** — see *Code index* below.
+- **Terminal tab** — the real terminal for that session, for anything the chat view can't do.
+- **Side panel** (wide windows) — context, time (conversation / today / whole project), model, branch, cost, conversation stats, most-used tools and the files Claude touched most.
+- **i button** — project info drawer: language and scripts, README title, git branch and status, recent commits, time totals and conversation stats.
+
+  <img src="docs/animations/07-project-info.gif" alt="The project info drawer" width="760">
+
+- **Rename** — click the pencil (on the card, in the session header, or in Recent). **Enter** saves, **Esc** cancels. The new name is only a display label.
+
+## 4a. Code index
+
+The code index is a map of a project's files, symbols and imports, so Claude can look things up instead of searching through files. It is saved under `~/.qubic/index/`, not in your project.
+
+1. Click the **Code index** button under the message box and choose **Index project** (or open the **Index** tab).
+2. When it finishes, Qubic sends the session a short message explaining how to use it, once Claude is idle. **Tell Claude** or **Remind** sends it again.
+3. **Open map** shows the **Index** tab: each dot is a file and lines show what depends on what. Click a dot for details, drag to move, scroll to zoom, double-click to reset. Use the search box and filters to narrow it down.
+
+The button shows when the index is *Out of date* (new commits); choose **Update index**. **Ask with the index** fills in ready-made questions. **Remove index** deletes the saved map only. Results are based on names and imports, so treat them as leads and confirm by reading the code.
+
+<img src="docs/animations/13-code-index.gif" alt="Building the code index and viewing the map" width="760">
+
+## 5. Sessions
+
+| Action | How |
+|---|---|
+| Start | **New** → name and folder. |
+| Close | × on a card. The session stops but moves to **Recent**. |
+| Resume | **Resume** in Recent. Continues the same conversation. |
+| Remove from Recent | × in the Recent row. The conversation transcript on disk is untouched. |
+| Adopt | **Adopt** under *Running elsewhere*. Qubic stops that terminal's Claude and restarts the same conversation inside Qubic. Save your work first. It is disabled if another Claude is running in the same folder. Qubic first checks that it can start a session there; if it can't, your session is left running and the reason is shown. |
+
+**New** asks for a name and a folder. **Browse…** opens a folder picker so you don't have to type the path.
+
+<img src="docs/animations/09-new-session.gif" alt="The New session dialog" width="760">
+
+<img src="docs/animations/10-folder-picker.gif" alt="The folder picker" width="760">
+
+## 5a. The Flow tab
+
+Every session has a **Flow** tab next to Chat, Changes and Terminal. It is a canvas where you wire steps together for that session and run them. Use it for routines such as *when Claude finishes, run the tests, and if they fail alert me and ask Claude to fix them*. Each session has its own flow, saved with the session.
+
+**Your chat becomes blocks.** Every message you send in Chat appears in the Flow tab as a **Message** block, showing your text and whether Claude is working on it or has finished. The latest 8 are kept (a block you have wired is never dropped). Link steps after a Message block and they start when Claude finishes replying to it.
+
+**Blocks**
+
+| Block | What it does | It finishes when |
+|---|---|---|
+| **Message** | A message you sent in Chat. Added for you. | Claude finishes replying to it. The reply is its output. |
+| **Prompt** | Sends a message to a session: this one by default, another one, or a new session started for the block. | Claude is back at the prompt. Its reply is kept as the output. |
+| **Shell** | Runs a command in a folder (this session's folder by default), such as `npm test`. | The command exits. Exit code 0 means success. |
+| **Check** | Looks at the previous block's output (contains, does not contain, or matches a pattern). | At once. Green = yes, red = no. |
+| **Alert** | Shows a pop-up and plays the sound. | At once. |
+| **Wait** | Pauses until you press **Continue**. | You continue. |
+
+<img src="docs/animations/15-flow.gif" alt="A flow that runs tests and branches on the result" width="760">
+
+**Building a flow**
+
+1. Open the **Flow** tab and add blocks with the **+** buttons. Drag them where you like; drag the empty canvas to pan.
+2. Drag from a block's right-hand dot to another block to link them. The **green** dot fires when the block succeeds, the **red** one when it fails. Click a link and press **Delete** (or its ✕) to remove it. Drag a link back to an earlier block and it becomes a dashed **repeat link** (↻): when its dot fires, the flow jumps back and runs from that block again, up to 3 times by default (click the link to change it, max 10). After the limit, the other links from the same dot run instead, so wire a "giving up" Alert there.
+   **Decision block:** add one when *you* want to choose the path: the flow stops there and asks you. Give it a question and 2 to 4 options. Each option has its own coloured dot on the right, so link each one to the block that path should run. At run time, click an option on the block (or in the side panel) and only that path continues; the others show *Skipped*. The previous block's output carries on as `{{prev}}`.
+3. Click a block to set it up in the panel on the right. In a Prompt message or an Alert text, `{{prev}}` is replaced by the previous block's output. In a Shell command, the previous output is in `$QUBIC_PREV`.
+
+**Running it**
+
+- **Run** starts every block that has nothing before it. **▶** on a block starts from that block. **Stop** ends the run and stops any command it started.
+- Each block shows its state: not started, running, needs you, done, failed or skipped. Click a block to see its output. **Open** jumps to another session a block uses.
+- The first run asks for confirmation, because Shell blocks run real commands. A pulsing dot on the **Flow** tab shows a flow is running. An Alert block, a Wait block and the end of a run show a pop-up and play the sound even if you are on another tab or session.
+
+**Changing a flow while it runs**
+
+- You can add blocks, link them and edit any block that has not started yet. A new step linked after a block that is still running starts when that block ends.
+- Blocks that are running or finished are locked until the run ends, and links into them stay. You can still add steps after them.
+
+Flows are saved in `~/.qubic/flows.json` and are removed with the session when you delete it from **Recent**. A flow that is running when the server restarts is marked failed, because its commands stop with the server.
+
+## 5b. Settings, notifications and themes
+
+Click the gear (top right).
+
+<img src="docs/animations/08-settings.gif" alt="The settings dialog" width="760">
+
+- **Default view** — where a session opens the first time (Chat or Terminal). After that it reopens on the tab you last used.
+- **While Claude works** — a ring around the message box, or a line above it.
+- **Previous chat shortcut** — change the keys that flip between your last two chats (default **Alt + 0**).
+- **Theme** — Dark, Light or System.
+
+<img src="docs/animations/11-light-theme.gif" alt="The light theme" width="760">
+
+- **Animations** — turn them off for a still, calm interface: no ghost movement, no chomping, no zoom, no arcade strip. The page reloads when you change this.
+- **Desktop notifications** — the browser asks permission when you switch it on. You get an alert when a session **finishes** or **needs you**, but only if you are not already looking at that session. Clicking it jumps to the session.
+- **Voice** — *send when I stop talking*, *read replies aloud* and *hold Space to talk* (see the chat section).
+- **Sound** — on/off, and a separate sound for each event, each with a **Test** button. *Work finished* is soft and rising (Chime, Soft bell, Success arpeggio or Pac-Man waka). *Action required* is sharper and repeats (Alert, Two-tone siren, Triple knock or Pac-Man oops), so you can tell them apart without looking.
+- The window title shows `(n)` when *n* sessions are waiting for you.
+
+**Which session was it?** When a session finishes or needs you and you aren't already looking at it:
+- Its **card** gets a coloured ring (green for finished, yellow for needs you) and a badge — **✓ finished** or **needs you**. A *finished* mark stays until you open that session, click the badge to dismiss it, or Claude starts working on it again. A *needs you* mark stays as long as Claude is waiting.
+- Its **dock tab** at the top gets a glowing dot in the same colour.
+- A **pop-up** at the top right names the session ("login-form — finished") with an **Open** button. It goes away by itself after about 10 seconds (20 for *needs you*), when you click ×, or when you open the session. Up to four pop-ups are shown at once.
+
+These marks and pop-ups can be turned off with *Highlight the session* in Settings.
+
+A session counts as "finished" after it has worked for more than 8 seconds and then stays idle for 6 seconds, so brief pauses between tool calls don't trigger alerts.
+
+## 6. Usage limits (bottom right)
+
+- **Hourly** is Claude's 5-hour window; **Weekly** is the 7-day window.
+- Each shows a pellet bar, the percentage used, and **↻** the time until it resets (hover for the exact reset time).
+- They show `—` until a Qubic session has reported its first status update, and only where Claude Code reports rate limits for your plan.
+
+## 7. Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| Arrow keys | Move the selection between cards (home screen). |
+| Enter | Open the selected card. |
+| Alt + ← | Back to the home screen. |
+| Alt + 1…9 | Jump to the 1st…9th session. |
+| Alt + 0 | Flip between this session and the one you were in before. Press again to come back. |
+| Enter / Shift+Enter | Send / new line in the chat box. |
+| Esc | Cancel a rename. |
+| Hold Space | Dictate while the chat box is empty; release to stop. |
+| Shift + Tab | Cycle the permission mode (in the chat box). |
+| Ctrl + C | Interrupt Claude while it is working (chat and changes tabs). |
+
+## 8. Tips
+
+- Text you've typed (and files you've attached) but not sent is remembered separately for each session, so you can switch sessions without losing or mixing up what you were writing. It is cleared when you send, and forgotten if you reload the page.
+- Closing the window doesn't stop your sessions; they keep running in tmux. Reopen with `qubic start` or `bin/qubic.sh`.
+- Want the real tmux sessions? They live on a private socket: `tmux -L qubic ls`.
+- If something looks stale after an update, hard-refresh with **Ctrl+Shift+R** (**Cmd+Shift+R** on macOS).

@@ -1,0 +1,465 @@
+// Flows: a canvas where blocks are wired together and run in order. Light by design: plain DOM + one SVG,
+// no libraries, and it only polls while the Flows view is open or a flow is running.
+(() => {
+  const W = 210, H = 86;
+  const TYPES = {
+    prompt: { name: 'Prompt', icon: '✎', tip: 'Send a message to a Claude session' },
+    shell: { name: 'Shell', icon: '›_', tip: 'Run a command, such as a test suite' },
+    check: { name: 'Check', icon: '?', tip: 'Branch on the previous output' },
+    alert: { name: 'Alert', icon: '!', tip: 'Pop-up and sound' },
+    wait: { name: 'Wait', icon: '⏸', tip: 'Pause until you continue' },
+    decision: { name: 'Decision', icon: '⑂', tip: 'Pause and pick one path to continue' },
+    chat: { name: 'Chat', icon: '💬', tip: 'A session you are chatting with' },
+  };
+  const LOCKED = new Set(['running', 'needs', 'done', 'failed']);
+  const PORT_Y = { ok: 30, fail: 58, c0: 14, c1: 32, c2: 50, c3: 68 };
+  const PORTS = ['ok', 'fail', 'c0', 'c1', 'c2', 'c3'];
+  let cur = null, sel = null, selEdge = null, pan = { x: 24, y: 24 };
+  let isOpen = false, version = 0, saved = 0, saveT = 0, pollT = 0, rev = 0, dragging = false;
+  const seenN = new Set(), known = new Set(), watch = new Map(); // watch: flow id -> name, for flows that run while you are elsewhere
+  const nodeEls = new Map();
+  let bgT = 0;
+
+  const q = (id) => document.getElementById(id);
+  const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } } };
+  const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
+  const isLocked = (n) => !!cur?.run?.active && LOCKED.has(n.st?.state);
+  const sessionName = (id) => (state.sessions.find((s) => s.id === id) || {}).name || '';
+  const sessionIdOf = (n) => (n.type === 'chat' ? n.cfg.session : n.st?.session || (n.cfg.session && n.cfg.session !== 'new' ? n.cfg.session : ''));
+
+  // ---------- state shown on a block ----------
+  function shown(n) {
+    const st = n.st?.state || 'pending';
+    if (n.type === 'chat' && !(cur.run.active && LOCKED.has(st) || cur.run.active && st === 'pending' && n.st.go)) {
+      const l = cur.live?.[n.id];
+      if (l === 'working') return { cls: 'running', label: 'Claude is working' };
+      if (l === 'waiting') return { cls: 'needs', label: 'Needs you' };
+      if (l === 'gone') return { cls: 'failed', label: 'Session gone' };
+      return { cls: 'done', label: 'Finished' };
+    }
+    const t = n.st || {};
+    const label = {
+      pending: 'Not started', skipped: 'Skipped', stopped: 'Stopped',
+      running: `Running · ${dur(Date.now() - (t.startedAt || Date.now()))}`,
+      needs: n.type === 'wait' ? 'Waiting for you' : n.type === 'decision' ? 'Pick a path' : 'Needs you',
+      done: `Done · ${dur((t.endedAt || Date.now()) - (t.startedAt || Date.now()))}`,
+      failed: `Failed${t.err ? ` · ${t.err.slice(0, 40)}` : ''}`,
+    }[st] || st;
+    return { cls: st, label };
+  }
+
+  // ---------- the Flow tab of the open session ----------
+  const flowId = () => `fs-${openId}`;
+  function enter() { if (isOpen || !openId) return; isOpen = true; clearTimeout(bgT); load(); }
+  function leave() {
+    if (!isOpen) return;
+    isOpen = false; clearTimeout(pollT);
+    flushSave();
+    if (cur?.run.active) { watch.set(cur.id, cur.name); ensureBg(); } // keep an eye on it from the other tabs
+  }
+  // setTab handles the tab buttons; leaving the tab or switching session ends our polling
+  const origSetTab = window.setTab;
+  window.setTab = function (t, ...a) { const r = origSetTab.call(this, t, ...a); if (t === 'flow') enter(); else leave(); return r; };
+
+  async function load() {
+    flushSave();
+    cur = null; sel = null; selEdge = null; rev = 0; inspKey = '';
+    try { apply(await api('GET', `/api/flows/${flowId()}`)); fit(); schedulePoll(); }
+    catch (e) { toast(e.message); }
+  }
+  function apply(f) {
+    cur = f; rev = f.rev;
+    handleRun(f);
+    render();
+  }
+  function fit() {
+    pan = cur?.nodes.length ? { x: 40 - Math.min(...cur.nodes.map((n) => n.x)), y: 40 - Math.min(...cur.nodes.map((n) => n.y)) } : { x: 24, y: 24 };
+    render();
+  }
+
+  // notices (alerts, waits) and the end of a run, for the open flow and for flows running in the background
+  function handleRun(f) {
+    const fresh = f.run.notices.filter((n) => !seenN.has(n.id));
+    fresh.forEach((n) => seenN.add(n.id));
+    if (known.has(f.id)) { // a flow seen for the first time must not replay its old alerts
+      for (const n of fresh) {
+        toast(n.text ? `${n.title}: ${n.text}` : n.title);
+        if (prefs.get('sound')) playChime('needs');
+        if (!document.hasFocus() || document.hidden) notify(n.title, n.text || f.name, null);
+      }
+    }
+    known.add(f.id);
+    if (f.run.active) watch.set(f.id, f.name);
+    else if (watch.has(f.id)) {
+      watch.delete(f.id);
+      const bad = f.nodes.filter((n) => n.st?.state === 'failed').length, ok = f.nodes.filter((n) => n.st?.state === 'done').length;
+      toast(`Flow of “${f.name}” finished · ${ok} done${bad ? ` · ${bad} failed` : ''}`);
+      if (prefs.get('sound')) playChime(bad ? 'needs' : 'done');
+      if (!document.hasFocus() || document.hidden) notify(`Flow of “${f.name}” finished`, `${ok} done${bad ? `, ${bad} failed` : ''}`, null);
+    }
+    q('tabFlow').classList.toggle('run', isOpen ? !!cur?.run.active : false);
+  }
+  // flows running while you are on another tab or session: watch them lightly (2.5 s) until they end
+  const ensureBg = () => { if (watch.size && !bgT) bgT = setTimeout(bgPoll, 2500); };
+  async function bgPoll() {
+    bgT = 0;
+    for (const id of [...watch.keys()]) {
+      if (isOpen && cur?.id === id) continue; // the open tab already follows this one
+      try { handleRun(await api('GET', `/api/flows/${id}`)); } catch { watch.delete(id); }
+    }
+    ensureBg();
+  }
+  // the dashboard state says which sessions have a flow running (also after a page reload)
+  const origState = window.onStateChange;
+  window.onStateChange = function (prev, next) {
+    if (origState) origState.call(this, prev, next);
+    for (const s of next.sessions) if (s.flowRunning && !watch.has(`fs-${s.id}`)) watch.set(`fs-${s.id}`, s.name);
+    const here = next.sessions.find((s) => s.id === openId);
+    q('tabFlow').classList.toggle('run', !!here?.flowRunning);
+    ensureBg();
+  };
+
+  function schedulePoll() {
+    clearTimeout(pollT);
+    if (!isOpen || !cur) return;
+    pollT = setTimeout(poll, cur.run.active || Object.keys(cur.live || {}).length ? 1200 : 3000);
+  }
+  async function poll() {
+    if (!isOpen || !cur) return;
+    try {
+      const f = await api('GET', `/api/flows/${cur.id}?rev=${rev}`);
+      if (f.same) { if (cur.live && JSON.stringify(cur.live) !== JSON.stringify(f.live)) { cur.live = f.live; render(); } }
+      else if (version === saved && !dragging) apply(f);
+    } catch { /* transient */ }
+    schedulePoll();
+  }
+
+  // ---------- saving ----------
+  const payload = () => ({ name: cur.name, nodes: cur.nodes.map(({ id, type, x, y, label, cfg }) => ({ id, type, x, y, label, cfg })), edges: cur.edges.map(({ id, from, to, port, loop, max }) => ({ id, from, to, port, loop: !!loop, max })) });
+  function touch() { version++; clearTimeout(saveT); saveT = setTimeout(save, 500); }
+  function flushSave() { if (version !== saved && cur) { clearTimeout(saveT); return save(); } return Promise.resolve(); }
+  async function save() {
+    if (!cur) return;
+    const v = version, id = cur.id;
+    try {
+      const f = await api('PUT', `/api/flows/${id}`, payload());
+      saved = Math.max(saved, v);
+      if (cur?.id === id && version === v) { const keep = sel; apply(f); sel = keep; render(); }
+    } catch (e) {
+      toast(e.message); saved = version;
+      if (cur?.id === id) { try { apply(await api('GET', `/api/flows/${id}`)); } catch { /* ignore */ } }
+    }
+  }
+
+  // ---------- drawing ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  function nodeEl(n) {
+    const d = el('div', 'fnode');
+    d.dataset.id = n.id;
+    d.append(el('div', 'fh'), el('div', 'fb'), el('div', 'ff'));
+    d.append(el('span', 'fport in'));
+    for (const p of PORTS) { const o = el('span', `fport out ${p}`); o.dataset.port = p; d.append(o); }
+    d.addEventListener('pointerdown', (e) => nodeDown(e, n.id));
+    return d;
+  }
+  function summary(n) {
+    const c = n.cfg;
+    if (n.type === 'prompt') return c.text ? c.text : 'No message yet';
+    if (n.type === 'shell') return c.cmd ? `$ ${c.cmd}` : 'No command yet';
+    if (n.type === 'check') return c.value ? `${{ contains: 'contains', notcontains: 'does not contain', regex: 'matches' }[c.mode]} “${c.value}”` : 'No text yet';
+    if (n.type === 'alert') return c.title || 'Alert';
+    if (n.type === 'wait') return c.text || 'Waits for you';
+    if (n.type === 'decision') return `${c.text ? `${c.text} ` : ''}› ${(c.options || []).join(' · ')}`;
+    return c.text || 'No message yet';
+  }
+  function title(n) {
+    if (n.label) return n.label;
+    if (n.type === 'chat') return `Message${n.cfg.at ? ` · ${new Date(n.cfg.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`;
+    if (n.type === 'prompt') { const s = n.cfg.session; return s && s !== 'new' ? (s === openId ? 'Prompt · this session' : `Prompt · ${sessionName(s) || 'session'}`) : 'Prompt · new session'; }
+    return TYPES[n.type].name;
+  }
+  function render() {
+    if (!cur) return;
+    const canvas = q('fCanvas'); q('fWorld').style.transform = `translate(${pan.x}px,${pan.y}px)`;
+    const world = q('fWorld'), ids = new Set(cur.nodes.map((n) => n.id));
+    for (const [id, d] of nodeEls) if (!ids.has(id)) { d.remove(); nodeEls.delete(id); }
+    for (const n of cur.nodes) {
+      let d = nodeEls.get(n.id);
+      if (!d) { d = nodeEl(n); nodeEls.set(n.id, d); world.append(d); }
+      const s = shown(n);
+      d.className = `fnode ${n.type} s-${s.cls}${sel === n.id ? ' sel' : ''}`;
+      d.style.left = `${n.x}px`; d.style.top = `${n.y}px`;
+      const fh = d.children[0]; fh.replaceChildren(el('span', 'fi', TYPES[n.type].icon), el('span', 'ft', title(n)));
+      d.children[1].textContent = summary(n);
+      const ff = d.children[2]; ff.replaceChildren(el('span', 'fs', s.label));
+      const btns = el('span', 'fbtns');
+      const mk = (txt, tip, fn) => { const b = el('button', 'fbtn', txt); b.title = tip; b.onpointerdown = (e) => e.stopPropagation(); b.onclick = (e) => { e.stopPropagation(); fn(); }; btns.append(b); };
+      const sid = sessionIdOf(n);
+      if (n.type === 'wait' && n.st?.state === 'needs') mk('Continue', 'Let the flow continue', () => continueNode(n.id));
+      if (n.type === 'decision' && n.st?.state === 'needs') n.cfg.options.forEach((o, i) => mk(o.length > 7 ? `${o.slice(0, 6)}…` : o, `Go this way: ${o}`, () => continueNode(n.id, i)));
+      if (sid && sid !== openId && state.sessions.some((x) => x.id === sid)) mk('Open', 'Open this session', () => { showHome(); openSession(sid); });
+      if (!cur.run.active) mk('▶', 'Run from this block', () => runFlow(n.id));
+      if (!isLocked(n)) mk('✕', 'Delete this block', () => removeNode(n.id));
+      ff.append(btns);
+      d.querySelectorAll('.fport.out').forEach((p) => {
+        const k = p.dataset.port, dec = n.type === 'decision';
+        const off = /^c\d$/.test(k) ? !dec || +k[1] >= (n.cfg.options || []).length : dec || (k === 'fail' && (n.type === 'alert' || n.type === 'wait'));
+        p.classList.toggle('off', off);
+        if (dec && !off && /^c\d$/.test(k)) p.title = n.cfg.options[+k[1]];
+      });
+      d.querySelector('.fport.in').classList.toggle('off', n.type === 'chat');
+      d.querySelector('.fport.out.ok').title = n.type === 'check' ? 'Yes' : 'On success';
+      d.querySelector('.fport.out.fail').title = n.type === 'check' ? 'No' : 'On failure';
+    }
+    drawEdges();
+    const active = cur.run.active;
+    q('fRun').classList.toggle('hidden', active); q('fStop').classList.toggle('hidden', !active);
+    q('fRun').disabled = !cur.nodes.length;
+    q('fStat').textContent = active ? `Running · ${dur(Date.now() - cur.run.startedAt)}` : cur.run.endedAt ? `Last run · ${dur(cur.run.endedAt - cur.run.startedAt)}` : '';
+    q('fHint').classList.toggle('hidden', cur.nodes.length > 0);
+    renderInsp(false);
+  }
+
+  const portPos = (n, port) => ({ x: n.x + W, y: n.y + PORT_Y[port] });
+  const curve = (a, b) => { const dx = Math.max(40, Math.abs(b.x - a.x) / 2); return `M${a.x} ${a.y} C${a.x + dx} ${a.y} ${b.x - dx} ${b.y} ${b.x} ${b.y}`; };
+  function drawEdges() {
+    const svg = q('fEdges'); svg.replaceChildren();
+    const byId = new Map(cur.nodes.map((n) => [n.id, n]));
+    for (const e of cur.edges) {
+      const a = byId.get(e.from), b = byId.get(e.to);
+      if (!a || !b) continue;
+      const p1 = portPos(a, e.port), p2 = { x: b.x, y: b.y + H / 2 };
+      const lp = e.loop ? Math.max(a.y, b.y) + H + 50 : 0;
+      const d = e.loop ? `M${p1.x} ${p1.y} C${p1.x + 90} ${lp} ${p2.x - 90} ${lp} ${p2.x} ${p2.y}` : curve(p1, p2);
+      const g = document.createElementNS(NS, 'g');
+      const hit = document.createElementNS(NS, 'path'); hit.setAttribute('d', d); hit.setAttribute('class', 'ehit');
+      const vis = document.createElementNS(NS, 'path'); vis.setAttribute('d', d);
+      const fired = a.type === 'decision' ? a.st?.state === 'done' && e.port === `c${a.st.pick}` : (a.st?.state === 'done' && e.port === 'ok') || (a.st?.state === 'failed' && e.port === 'fail');
+      vis.setAttribute('class', `edge ${e.port}${e.loop ? ' loop' : ''}${selEdge === e.id ? ' sel' : ''}${fired && cur.run.active ? ' fired' : ''}`);
+      hit.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); selEdge = e.id; sel = null; render(); renderInsp(true); });
+      g.append(vis, hit);
+      if (e.loop) {
+        const lt = document.createElementNS(NS, 'text'); lt.setAttribute('class', 'eloop'); lt.setAttribute('text-anchor', 'middle');
+        lt.setAttribute('x', (p1.x + p2.x) / 2); lt.setAttribute('y', lp * 0.75 + Math.min(a.y, b.y) * 0.25 + 4);
+        lt.textContent = `↻ ${e.n || 0}/${e.max || 3}`; g.append(lt);
+      }
+      if (selEdge === e.id) {
+        const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+        const x = document.createElementNS(NS, 'g'); x.setAttribute('class', 'ex'); x.setAttribute('transform', `translate(${mx} ${my})`);
+        const c = document.createElementNS(NS, 'circle'); c.setAttribute('r', '9');
+        const t = document.createElementNS(NS, 'text'); t.setAttribute('text-anchor', 'middle'); t.setAttribute('dy', '4'); t.textContent = '✕';
+        x.append(c, t);
+        x.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); removeEdge(e.id); });
+        g.append(x);
+      }
+      svg.append(g);
+    }
+  }
+
+  // ---------- editing the graph ----------
+  const rid = () => `n${Math.random().toString(36).slice(2, 8)}`;
+  function addNode(type) {
+    if (!cur) return;
+    const c = q('fCanvas').getBoundingClientRect(), k = cur.nodes.length % 6;
+    const first = openId || '', dir = currentSession()?.cwd || '';
+    const cfg = {
+      prompt: { session: first || 'new', name: '', cwd: dir, text: '', timeoutMin: 60 },
+      shell: { cmd: '', cwd: dir, timeoutMin: 30 },
+      check: { mode: 'contains', value: '' },
+      alert: { title: 'Flow alert', text: '' },
+      wait: { text: '' },
+      decision: { text: '', options: ['Option 1', 'Option 2'] },
+    }[type];
+    const n = { id: rid(), type, label: '', x: Math.round(c.width / 2 - pan.x - W / 2 + k * 18), y: Math.round(c.height / 2 - pan.y - H / 2 + k * 18), cfg, st: { state: 'pending' } };
+    cur.nodes.push(n); sel = n.id; selEdge = null;
+    touch(); render(); renderInsp(true);
+  }
+  function removeNode(id) {
+    const n = cur.nodes.find((x) => x.id === id);
+    if (!n || isLocked(n)) return;
+    cur.nodes = cur.nodes.filter((x) => x.id !== id);
+    cur.edges = cur.edges.filter((e) => e.from !== id && e.to !== id);
+    if (sel === id) sel = null;
+    touch(); render(); renderInsp(true);
+  }
+  function removeEdge(id) {
+    const e = cur.edges.find((x) => x.id === id), t = e && cur.nodes.find((n) => n.id === e.to);
+    if (!e) return;
+    if (t && isLocked(t)) { toast('That block already ran, so its link stays.'); return; }
+    cur.edges = cur.edges.filter((x) => x.id !== id); selEdge = null;
+    touch(); render();
+  }
+  function reaches(from, to) { // would from -> to be a loop (is `from` reachable from `to`)?
+    const seen = new Set(), st = [to];
+    while (st.length) { const i = st.pop(); if (i === from) return true; if (seen.has(i)) continue; seen.add(i); cur.edges.filter((e) => e.from === i).forEach((e) => st.push(e.to)); }
+    return false;
+  }
+  function connect(from, port, to) {
+    const t = cur.nodes.find((n) => n.id === to);
+    if (!t || from === to || t.type === 'chat') return;
+    if (isLocked(t)) { toast('That block already ran. Add a new block after it instead.'); return; }
+    if (cur.edges.some((e) => e.from === from && e.to === to && e.port === port)) return;
+    const loop = reaches(from, to);
+    if (loop) toast('Repeat link: it goes back up to 3 times. Click it to change the number.');
+    cur.edges.push({ id: `e${Math.random().toString(36).slice(2, 8)}`, from, to, port, loop, max: 3 });
+    touch(); render();
+  }
+
+  // ---------- pointer handling: move blocks, draw links, pan ----------
+  const world = (e) => { const r = q('fCanvas').getBoundingClientRect(); return { x: e.clientX - r.left - pan.x, y: e.clientY - r.top - pan.y }; };
+  function nodeDown(e, id) {
+    if (e.button !== 0) return;
+    const n = cur.nodes.find((x) => x.id === id);
+    if (e.target.classList.contains('fport') && e.target.classList.contains('out')) { startLink(e, n, e.target.dataset.port); return; }
+    if (e.target.closest('.fbtn')) return;
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY, nx: n.x, ny: n.y };
+    let moved = false;
+    dragging = true; selEdge = null;
+    const mv = (ev) => {
+      const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true; n.x = Math.round(start.nx + dx); n.y = Math.round(start.ny + dy);
+      const d = nodeEls.get(id); d.style.left = `${n.x}px`; d.style.top = `${n.y}px`; drawEdges();
+    };
+    const up = () => {
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up);
+      dragging = false;
+      if (moved) touch();
+      if (sel !== id) { sel = id; render(); renderInsp(true); }
+    };
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+  }
+  function startLink(e, n, port) {
+    e.preventDefault(); e.stopPropagation();
+    const svg = q('fEdges'), p = document.createElementNS(NS, 'path');
+    p.setAttribute('class', `edge ${port} temp`); svg.append(p);
+    const a = portPos(n, port); dragging = true;
+    const mv = (ev) => { const w = world(ev); p.setAttribute('d', curve(a, w)); };
+    const up = (ev) => {
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up);
+      p.remove(); dragging = false;
+      const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.fnode');
+      if (t) connect(n.id, port, t.dataset.id);
+    };
+    mv(e); document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+  }
+  q('fCanvas').addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.fnode') || e.button !== 0 || e.target.closest('.ehit,.ex')) return;
+    const start = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+    let moved = false; dragging = true;
+    const mv = (ev) => { moved = true; pan = { x: start.px + ev.clientX - start.x, y: start.py + ev.clientY - start.y }; q('fWorld').style.transform = `translate(${pan.x}px,${pan.y}px)`; };
+    const up = () => {
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up);
+      dragging = false;
+      if (!moved && (sel || selEdge)) { sel = null; selEdge = null; render(); renderInsp(true); }
+    };
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!isOpen || (e.key !== 'Delete' && e.key !== 'Backspace') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+    if (selEdge) { e.preventDefault(); removeEdge(selEdge); }
+    else if (sel) { e.preventDefault(); removeNode(sel); }
+  });
+
+  // ---------- inspector ----------
+  let inspKey = '';
+  function field(label, control, hint) {
+    const w = el('label', 'ffield'); w.append(el('span', 'fl', label), control);
+    if (hint) w.append(el('span', 'fhint', hint));
+    return w;
+  }
+  const input = (v, set, ph, dis) => { const i = el('input'); i.value = v ?? ''; if (ph) i.placeholder = ph; i.disabled = dis; i.oninput = () => set(i.value); i.autocomplete = 'off'; return i; };
+  const area = (v, set, ph, dis, rows = 5) => { const t = el('textarea'); t.rows = rows; t.value = v ?? ''; if (ph) t.placeholder = ph; t.disabled = dis; t.oninput = () => set(t.value); return t; };
+  const select = (opts, v, set, dis) => { const s = el('select'); for (const [val, txt] of opts) { const o = el('option', null, txt); o.value = val; s.append(o); } s.value = v; s.disabled = dis; s.onchange = () => set(s.value); return s; };
+
+  function renderInsp(force) {
+    const host = q('fInsp'), n = cur?.nodes.find((x) => x.id === sel);
+    const key = `${cur?.id}|${sel}|${selEdge}|${n ? isLocked(n) : ''}`;
+    if (!force && key === inspKey) { // same block: only refresh the output
+      const o = host.querySelector('.fout'); if (o && n) o.textContent = outText(n);
+      return;
+    }
+    inspKey = key; host.replaceChildren();
+    const se = !n && selEdge && cur?.edges.find((x) => x.id === selEdge);
+    if (se && se.loop) {
+      host.append(el('h3', null, 'Repeat link'), el('p', 'fhint', 'When the block at the start of this link ends that way, the flow jumps back to the block it points at and runs from there again. After the limit, the other links from the same dot run instead.'));
+      const eid = se.id;
+      host.append(field('Repeat at most (times)', input(String(se.max || 3), (v) => { const m = cur?.edges.find((x) => x.id === eid); if (!m) return; m.max = Math.max(1, Math.min(10, parseInt(v, 10) || 3)); touch(); drawEdges(); }, '3', false)));
+      host.append(el('p', 'fhint', `Used so far this run: ${se.n || 0}`));
+      return;
+    }
+    if (!n) {
+      host.append(el('h3', null, 'How it works'));
+      const tips = ['Every message you send in Chat appears here as a block. Wire steps after it, such as a test run or an alert.', 'Add more blocks with the buttons above, then drag from a block’s right-hand dots to another block to link them.', 'Green dot: on success. Red dot: on failure.', 'Link a block back to an earlier one to repeat (dashed link, up to 3 times by default). Run starts every block with nothing before it. ▶ on a block starts from there.', 'While it runs you can add and edit blocks that have not started yet.'];
+      const ul = el('ul', 'ftips'); tips.forEach((t) => ul.append(el('li', null, t))); host.append(ul);
+      return;
+    }
+    // handlers look the block up when they fire: a save or poll can replace the objects under the inspector
+    const lock = isLocked(n), c = n.cfg, nid = n.id, now = () => cur?.nodes.find((x) => x.id === nid);
+    const set = (k, v) => { const m = now(); if (!m) return; m.cfg[k] = v; touch(); const d = nodeEls.get(nid); if (d) { d.children[1].textContent = summary(m); d.children[0].lastChild.textContent = title(m); } };
+    host.append(el('h3', null, TYPES[n.type].name), el('p', 'fhint', TYPES[n.type].tip));
+    if (lock) host.append(el('p', 'flock', 'This block is running or finished, so it can’t be edited until the run ends. You can still add blocks after it.'));
+    if (n.type !== 'chat') host.append(field('Name', input(n.label, (v) => { const m = now(); if (!m) return; m.label = v; touch(); const d = nodeEls.get(nid); if (d) d.children[0].lastChild.textContent = title(m); }, TYPES[n.type].name, lock)));
+    const sess = [...state.sessions.filter((s) => s.id === openId).map((s) => [s.id, `${s.name} (this session)`]), ...state.sessions.filter((s) => s.id !== openId).map((s) => [s.id, s.name])];
+    const known = (v) => (v && v !== 'new' && !sess.some((s) => s[0] === v) ? [[v, '(session not running)']] : []);
+    if (n.type === 'prompt') {
+      host.append(field('Send to', select([['new', 'A new session'], ...sess, ...known(c.session)], c.session || 'new', (v) => { set('session', v); renderInsp(true); }, lock)));
+      if (!c.session || c.session === 'new') {
+        host.append(field('Session name', input(c.name, (v) => set('name', v), 'e.g. fixer', lock)));
+        host.append(field('Folder', input(c.cwd, (v) => set('cwd', v), '~/Workspace/project', lock)));
+      }
+      host.append(field('Message', area(c.text, (v) => set('text', v), 'What should Claude do?', lock, 6), 'Use {{prev}} for the previous block’s output.'));
+      host.append(field('Give up after (minutes)', input(c.timeoutMin, (v) => set('timeoutMin', Number(v) || 60), '60', lock)));
+    } else if (n.type === 'shell') {
+      host.append(field('Command', area(c.cmd, (v) => set('cmd', v), 'npm test', lock, 4), 'The previous block’s output is in $QUBIC_PREV. Success means exit code 0.'));
+      host.append(field('Folder', input(c.cwd, (v) => set('cwd', v), '~/Workspace/project', lock)));
+      host.append(field('Give up after (minutes)', input(c.timeoutMin, (v) => set('timeoutMin', Number(v) || 30), '30', lock)));
+    } else if (n.type === 'check') {
+      host.append(field('Previous output', select([['contains', 'contains'], ['notcontains', 'does not contain'], ['regex', 'matches pattern']], c.mode, (v) => set('mode', v), lock)));
+      host.append(field('Text', input(c.value, (v) => set('value', v), 'e.g. FAIL', lock), 'Green dot = yes, red dot = no.'));
+    } else if (n.type === 'alert') {
+      host.append(field('Title', input(c.title, (v) => set('title', v), 'Tests failed', lock)));
+      host.append(field('Text', input(c.text, (v) => set('text', v), '{{prev}}', lock), 'Use {{prev}} for the previous block’s output.'));
+    } else if (n.type === 'decision') {
+      host.append(field('Question', input(c.text, (v) => set('text', v), 'Which way?', lock), 'The flow stops here and asks you. Each option has its own coloured dot on the right of the block.'));
+      c.options.forEach((o, i) => host.append(field(`Option ${i + 1}`, input(o, (v) => { const m = now(); if (!m) return; m.cfg.options[i] = v; touch(); const d = nodeEls.get(nid); if (d) d.children[1].textContent = summary(m); }, `Option ${i + 1}`, lock))));
+      if (!lock) {
+        const row = el('div', 'frow');
+        if (c.options.length < 4) { const b = el('button', 'ghost', '+ Option'); b.onclick = () => { const m = now(); if (!m) return; m.cfg.options.push(`Option ${m.cfg.options.length + 1}`); touch(); render(); renderInsp(true); }; row.append(b); }
+        if (c.options.length > 2) { const b = el('button', 'ghost', '− Last option'); b.onclick = () => { const m = now(); if (!m) return; const k = m.cfg.options.length - 1; cur.edges = cur.edges.filter((e) => !(e.from === nid && e.port === `c${k}`)); m.cfg.options.pop(); touch(); render(); renderInsp(true); }; row.append(b); }
+        host.append(row);
+      }
+      if (n.st?.state === 'needs') c.options.forEach((o, i) => { const b = el('button', 'solid', `Go: ${o}`); b.onclick = () => continueNode(nid, i); host.append(b); });
+    } else if (n.type === 'wait') {
+      host.append(field('Note', input(c.text, (v) => set('text', v), 'Approve before deploying?', lock)));
+    } else if (n.type === 'chat') {
+      host.append(field('Message you sent', area(c.text, () => {}, '', true, 4), 'Done when Claude finishes replying to it. The reply becomes this block’s output.'));
+    }
+    const out = outText(n);
+    host.append(el('span', 'fl', 'Output'));
+    const pre = el('pre', 'fout', out); host.append(pre);
+  }
+  const outText = (n) => [n.st?.err && n.st.state === 'failed' ? n.st.err : '', n.st?.out || ''].filter(Boolean).join('\n\n') || '(nothing yet)';
+
+  // ---------- running ----------
+  async function runFlow(from) {
+    await flushSave();
+    if (!cur?.nodes.length) return;
+    if (!ls.get('qubic.flowOk') && cur.nodes.some((n) => n.type === 'shell' || n.type === 'prompt')) {
+      if (!confirm('Flows run real commands and send real messages to your sessions.\n\nRun this flow?')) return;
+      ls.set('qubic.flowOk', '1');
+    }
+    try { apply(await api('POST', `/api/flows/${cur.id}/run`, from ? { from } : {})); watch.set(cur.id, cur.name); schedulePoll(); }
+    catch (e) { toast(e.message); }
+  }
+  async function stopFlow() { try { apply(await api('POST', `/api/flows/${cur.id}/stop`)); } catch (e) { toast(e.message); } }
+  async function continueNode(id, pick) { try { apply(await api('POST', `/api/flows/${cur.id}/nodes/${id}/continue`, pick == null ? undefined : { pick })); } catch (e) { toast(e.message); } }
+
+  // ---------- toolbar ----------
+  const add = q('fAdd');
+  for (const t of Object.keys(TYPES).filter((k) => k !== 'chat')) { const b = el('button', `fadd-btn ${t}`, `+ ${TYPES[t].name}`); b.title = TYPES[t].tip; b.onclick = () => addNode(t); add.append(b); }
+  q('fRun').onclick = () => runFlow();
+  q('fStop').onclick = stopFlow;
+
+})();

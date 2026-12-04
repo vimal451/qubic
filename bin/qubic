@@ -1,0 +1,28 @@
+#!/bin/bash
+# qubic start | stop | restart | status
+# Follow symlinks so this works when linked into a folder on PATH.
+src="${BASH_SOURCE[0]}"
+while [ -h "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+BIN="$(cd -P "$(dirname "$src")" && pwd)"
+PORT="${QUBIC_PORT:-7777}"
+
+pids() { lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null; }
+
+stop() {
+  p="$(pids)"
+  if [ -z "$p" ]; then echo "Qubic is not running."; return 0; fi
+  kill $p
+  for _ in $(seq 1 20); do [ -z "$(pids)" ] && break; sleep 0.2; done
+  [ -z "$(pids)" ] && echo "Qubic stopped." || { echo "Qubic did not stop (pid $p)." >&2; return 1; }
+}
+
+case "${1:-}" in
+  start)   exec "$BIN/qubic.sh" ;;
+  stop)    stop ;;
+  restart) stop; exec "$BIN/qubic.sh" ;;
+  status)  p="$(pids)"; [ -n "$p" ] && echo "Qubic is running at http://127.0.0.1:$PORT (pid $p)" || echo "Qubic is not running." ;;
+  *)       echo "Usage: qubic start | stop | restart | status" >&2; exit 1 ;;
+esac
