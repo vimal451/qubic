@@ -176,6 +176,7 @@ function openSettings() {
     settingSection('Sessions', null,
       settingRow('Default view', 'Where a session opens the first time. After that it reopens where you left it', segControl([['chat', 'Chat'], ['term', 'Terminal']], prefs.get('defaultView'), (v) => { prefs.set('defaultView', v); })),
       settingRow('Previous chat shortcut', 'Flip between this chat and the one before it. Press it again to come back', shortcutPicker()),
+      settingRow('Studio reminders', 'Now and then, ask whether you would like to change something in Qubic', segControl([['sometimes', 'Sometimes'], ['off', 'Off']], prefs.get('studioNudge'), (v) => prefs.set('studioNudge', v))),
       settingRow('Compact button on cards', 'On every card, or only above 70% context', segControl([['always', 'Always'], ['over70', 'Above 70%']], prefs.get('compactCards'), (v) => { prefs.set('compactCards', v); lastKey = ''; render(); })),
     ),
     settingSection('Alerts', 'When a session finishes or needs you',

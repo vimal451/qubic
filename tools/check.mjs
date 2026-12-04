@@ -10,9 +10,11 @@ import { spawnSync } from 'node:child_process';
 import { ROOT, startMock, sleep } from './mock.mjs';
 import { launch } from './chrome.mjs';
 import { checkStudio } from './check-studio.mjs';
+import { checkKeep } from './check-keep.mjs';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
 const keep = process.argv.includes('--keep');
+const quick = process.argv.includes('--quick'); // syntax and a throwaway server only (used when keeping an idea)
 const failures = [];
 const fail = (where, what) => { failures.push(`${where}: ${what}`); console.log(`  FAIL ${where}: ${what}`); };
 fail.count = () => failures.length;
@@ -169,7 +171,7 @@ async function openHome(page, url) {
   await page.goto(url);
   await page.waitFor(`location.origin === ${JSON.stringify(url)} && document.readyState === 'complete'`, 'the page to load');
   // Start from a clean browser each time: Qubic remembers the last tab of every session.
-  await page.js("localStorage.clear(); localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, anim: false }))");
+  await page.js("localStorage.clear(); localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, anim: false, studioNudge: 'off' }))");
   await page.js('window.__old = true');
   await page.reload();
   await page.waitFor("!window.__old && document.readyState === 'complete'", 'the page to reload');
@@ -228,14 +230,16 @@ try {
     const daily = await startMock({ isDefault: true });
     cleanups.push(daily.stop);
     await checkServer(mock, daily);
+    if (quick) throw Object.assign(new Error('quick'), { quick: true });
     const page = await launch();
     cleanups.push(page.close);
     await checkScreens(page, mock, daily, out);
     console.log('4. Studio');
     await checkStudio({ step, assert, second: mock, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
+    await checkKeep({ step, assert, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
   }
 } catch (e) {
-  fail('check', e.message);
+  if (!e.quick) fail('check', e.message);
 }
 if (mock && (failures.length || keep)) fs.writeFileSync(path.join(out, 'server.log'), mock.readLog());
 cleanup();

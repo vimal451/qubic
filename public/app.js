@@ -118,6 +118,7 @@ async function refresh() {
     const prev = state;
     state = next;
     if (typeof onStateChange === 'function') onStateChange(prev, next);
+    if (typeof qubicMods === 'object') qubicMods.emit('state', next);
     if (renaming) return; // don't rebuild the DOM under an open rename field
     if (key === lastKey) return;
     lastKey = key;
@@ -1115,6 +1116,7 @@ function openSession(id) {
 }
 
 function doOpen(id, keepHome = false) {
+  if (typeof qubicMods === 'object') setTimeout(() => qubicMods.emit('open', id));
   closeTerm();
   if (typeof voiceStop === 'function') voiceStop();
   saveDraft(openId);   // leaving another session directly (dock / shortcuts): keep what was typed there

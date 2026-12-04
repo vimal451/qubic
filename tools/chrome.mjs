@@ -22,7 +22,7 @@ export async function launch() {
   if (!bin) throw new Error('No Chrome, Chromium, Edge or Brave found. Install one, or set CHROME=/path/to/browser.');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'qchk-browser-'));
   const proc = spawn(bin, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars',
-    '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1',
+    '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--use-mock-keychain', '--password-store=basic',
     ...(process.getuid() === 0 ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
   let closed = false;
   const close = () => {

@@ -185,6 +185,7 @@ Click the gear (top right).
 
 <img src="docs/animations/08-settings.gif" alt="The settings dialog" width="760">
 
+- **Studio reminders** — now and then, ask whether you would like to change something in Qubic (Sometimes / Off).
 - **Default view** — where a session opens the first time (Chat or Terminal). After that it reopens on the tab you last used.
 - **While Claude works** — a ring around the message box, or a line above it.
 - **Previous chat shortcut** — change the keys that flip between your last two chats (default **Alt + 0**).
@@ -211,15 +212,31 @@ A session counts as "finished" after it has worked for more than 8 seconds and t
 
 The wrench button opens **Studio**. Qubic is a starting point: describe what you want different, and Claude builds it in a separate copy of Qubic while you keep using this one.
 
-1. **New idea**: give it a name and, if you like, say what you want. Qubic makes a copy of itself (a git worktree in `~/.qubic/build/`, on the branch `mine/<name>`) and opens a Claude chat in it.
+1. Type what you would like to change, in a sentence, and choose **Start** (or Ctrl/Cmd+Enter). The first words become the idea's name. Qubic makes a copy of itself (a git worktree in `~/.qubic/build/`, on the branch `mine/<name>`) and opens a Claude chat in it.
 2. The first time, Claude asks whether to trust the new folder. Answer in the chat; your idea is sent after that. The chat starts in plan mode: Claude asks questions and proposes a plan before changing anything.
 3. **Try it** runs the copy on a port from 7790 to 7799 with made-up sessions. **Try with real Claude…** runs it with real sessions, after you confirm; its sessions list, data and tmux stay separate from this Qubic.
 4. **Run check** runs the copy's `npm run check`. If the idea changed the check itself, Studio says so.
 5. **Delete…** removes the copy and its chat. Uncommitted files need a second confirmation. A branch with commits is kept.
 
+Now and then, when you open Qubic, a small card asks a question such as *What would make Qubic feel more like yours?* Answer it to start an idea, or choose **Not now** or **Stop asking**. It appears at most once every two days; turn it off or on in **Settings → Studio reminders**.
+
 The **Notebook** holds who you are, what you want and what you decided. Every Studio chat reads it and keeps it current.
 
 Studio works only in a git clone of Qubic whose last commit includes safe second copies, and not in a second copy. New ideas start from the last commit.
+
+**Keep what you like.** When an idea's chat has committed its work, **Keep it** adds it to *your version* of Qubic (the branch `my-qubic`). It is combined with your earlier ideas and checked first; if that fails, nothing changes. Under **Your Qubic**:
+
+- **Use my version…** restarts Qubic on your version. Your sessions keep running. If it does not start within 30 seconds, Qubic goes back by itself and tells you why.
+- **Back to stock…** returns to the Qubic you installed.
+- **Look for updates** and **Update…** take new versions of Qubic and combine them with yours, checked first.
+- **If Qubic will not open**: run `qubic rescue` in a terminal. It goes back to stock without mods. Your data is saved before every switch and can be put back from the same place.
+
+**Mods** are small additions (a button, a style, an API route) in their own folder, `~/.qubic/mods/<name>`. They survive updates. A mod runs only after you choose **Review and approve…**, and if its files change Qubic asks again. **Restart without mods** (or `qubic start --safe`) starts Qubic with none. How to write one: [docs/MODS.md](docs/MODS.md).
+
+**Share** what you built from an idea's **Share…**:
+
+- **Make a recipe** saves the idea, what changed and screenshots in a folder you can send. Someone else chooses **Start from a recipe…** and their Studio rebuilds it in their own Qubic.
+- **Push** sends the branch to a repository you choose, after you have read the changes and the secret scan has run. If you cannot push to the original, add your fork. Then open the pull request page. Nothing is sent until you click **Push**.
 
 ## 6. Usage limits (bottom right)
 

@@ -59,6 +59,30 @@ The real server runs on invented data: its own home folder, data folder, tmux so
 
 Previews survive a restart of Qubic and are picked up again if the process is still the one Studio started (checked through `/proc` or `/bin/ps`, never a `ps` from `PATH`).
 
+### Your version, updates and the guard (`server/version.js`)
+
+| Part | How it works |
+|---|---|
+| Stock | The branch Qubic was installed on (usually `main`), recorded in `$QUBIC_HOME/studio/version.json`. |
+| Your version | The branch `my-qubic`. **Keep it** merges an idea's branch into it in a scratch worktree, runs `tools/check.mjs --quick` there, and only then moves the branch. A conflict or a failed check changes nothing. |
+| Switching | `$QUBIC_HOME/guard/qubic-guard`, written by Qubic but outside its code, so a broken version cannot remove it. It saves the data files to `guard/backups/` (last 10), stops the server, checks out the version (detached), starts it and waits 30 seconds for it to answer. If it does not, it checks out the previous version, puts the data back and starts that. Refused while Qubic's folder has uncommitted changes. |
+| Rescue | `qubic rescue` (or `guard/qubic-rescue`): stops the server, puts uncommitted changes in a stash, checks out stock and starts it without mods. |
+| Updates | **Look for updates** fetches the remote that stock follows. **Update** moves stock forward (fast-forward only), merges it into `my-qubic` with the same check, and restarts on what you were running. All or nothing. |
+| Data | `$QUBIC_HOME/data-format.json` holds the data format (`DATA_FORMAT` in `server/index.js`). Raise it when a change would confuse an older Qubic. An older Qubic leaves a newer marker alone and Studio warns, pointing to the backups. |
+
+### Mods (`server/mods.js`, `public/mods.js`)
+
+See [MODS.md](MODS.md). Installed mods are approved by a hash of all their files, stored in `$QUBIC_HOME/mods.json`. `QUBIC_SAFE` turns them all off.
+
+### Sharing (`server/share.js`)
+
+| Part | How it works |
+|---|---|
+| Recipe | `$QUBIC_HOME/share/<idea>-<time>/`: `recipe.md` (the idea, the commits), `changes.patch` for reference, and screenshots taken in the sandbox. **Start from a recipe…** copies one into the notebook folder and starts an idea that rebuilds it. |
+| Push | Only from **Push**, after **I have read the changes** is ticked and any secret-scan findings are confirmed. Never forced. Remotes and forks are added only from the dialog. Push rights are tested with `git push --dry-run`. |
+| Secret scan | Added lines of the diff: private keys, common token formats, passwords in code, `.env`-style files, and paths to a home folder. |
+| Pull request | Opens GitHub's compare page with the title; the description is copied to the clipboard. |
+
 ## Running a second copy by hand
 
 ```bash

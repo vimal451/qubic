@@ -1,5 +1,7 @@
 #!/bin/bash
-# qubic start | stop | restart | status
+# qubic start [--safe] | stop | restart | status | rescue
+#   --safe   start without mods
+#   rescue   back to stock Qubic without mods, when Qubic will not open
 # Follow symlinks so this works when linked into a folder on PATH.
 src="${BASH_SOURCE[0]}"
 while [ -h "$src" ]; do
@@ -20,9 +22,10 @@ stop() {
 }
 
 case "${1:-}" in
-  start)   exec "$BIN/qubic.sh" ;;
+  start)   [ "${2:-}" = --safe ] && export QUBIC_SAFE=1; exec "$BIN/qubic.sh" ;;
+  rescue)  exec "${QUBIC_HOME:-$HOME/.qubic}/guard/qubic-rescue" ;;
   stop)    stop ;;
   restart) stop; exec "$BIN/qubic.sh" ;;
   status)  p="$(pids)"; [ -n "$p" ] && echo "Qubic is running at http://127.0.0.1:$PORT (pid $p)" || echo "Qubic is not running." ;;
-  *)       echo "Usage: qubic start | stop | restart | status" >&2; exit 1 ;;
+  *)       echo "Usage: qubic start [--safe] | stop | restart | status | rescue" >&2; exit 1 ;;
 esac

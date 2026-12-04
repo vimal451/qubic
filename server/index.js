@@ -14,6 +14,9 @@ import pty from 'node-pty';
 import { mountFlows } from './flows.js';
 import { mountRelay } from './relay.js';
 import { mountStudio } from './studio.js';
+import { mountVersion, MY_BRANCH } from './version.js';
+import { mountMods } from './mods.js';
+import { mountShare } from './share.js';
 import { projectRoot, indexFile, indexStatus, loadIndex, graphData, fileInfo } from './indexer.js';
 
 const run = promisify(execFile);
@@ -29,6 +32,9 @@ const DEFAULT_HOME = path.join(os.homedir(), '.qubic');
 // A second copy of Qubic needs its own tmux socket and data folder so it cannot touch your real sessions.
 const SOCKET = process.env.QUBIC_SOCKET || 'qubic';
 const ISOLATED = SOCKET !== 'qubic';
+const SAFE = !!process.env.QUBIC_SAFE; // safe mode: no mods
+// The format of the files in the data folder. Raise it when a change would confuse an older Qubic.
+const DATA_FORMAT = 1;
 const realPath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const OWN_HOME = realPath(HOME) !== realPath(DEFAULT_HOME);
 if (!/^[A-Za-z0-9_-]{1,32}$/.test(SOCKET)) {
@@ -50,6 +56,14 @@ delete process.env.QUBIC_SNAP_DIR;
 delete process.env.QUBIC_STUDIO;
 
 fs.mkdirSync(SNAP_DIR, { recursive: true });
+
+// Data written by a newer Qubic (for example after going back to stock) is read, but its format marker
+// is left alone, and Studio shows a warning with the backups the guard took.
+const FORMAT_FILE = path.join(HOME, 'data-format.json');
+let storedFormat = null;
+try { storedFormat = JSON.parse(fs.readFileSync(FORMAT_FILE, 'utf8')).format; } catch { /* new data folder */ }
+if (!(storedFormat > DATA_FORMAT)) fs.writeFileSync(FORMAT_FILE, JSON.stringify({ format: DATA_FORMAT }));
+const dataFormat = () => ({ format: DATA_FORMAT, stored: storedFormat ?? DATA_FORMAT, newer: storedFormat > DATA_FORMAT });
 
 // Per-session settings: overrides only the statusLine so we capture snapshots.
 fs.writeFileSync(
@@ -540,7 +554,7 @@ async function instanceInfo() {
   return {
     isDefault, isolated: ISOLATED,
     name: process.env.QUBIC_INSTANCE || (ISOLATED ? SOCKET : OWN_HOME ? path.basename(HOME) : 'qubic'),
-    port: PORT, socket: SOCKET, home: HOME, branch: await branchOf(ROOT),
+    port: PORT, socket: SOCKET, home: HOME, branch: await branchOf(ROOT), safe: SAFE,
   };
 }
 
@@ -1661,12 +1675,32 @@ async function forgetSession(id) {
   flows.forget(id);
 }
 
+const mods = mountMods(app, { HOME, ROOT, SAFE, buildState });
+
 studio = mountStudio(app, {
   HOME, ROOT, ISOLATED, SNAP_DIR, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, sendToSession, startSession, forgetSession,
   paneTail: (id) => paneState.get(id)?.tail || '',
   sendKeys: (id, ...keys) => tmux('send-keys', '-t', id, ...keys),
 });
+const version = mountVersion(app, {
+  HOME, ROOT, PORT, ISOLATED, SAFE, dataFormat, availability: studio.availability, getBuild: studio.getBuild, saveBuilds: studio.saveBuilds,
+});
+mountShare(app, {
+  HOME, ROOT, NOTE_DIR: studio.NOTE_DIR, MY_BRANCH, stockBranch: version.stockBranch, availability: studio.availability,
+  getBuild: studio.getBuild, createIdea: studio.createIdea, screenshots: studio.screenshots,
+});
+
+// Keep an idea that only adds mods/<name>: install it as a mod that survives updates (still to approve).
+app.post('/api/studio/builds/:slug/install-mod', (req, res) => {
+  const b = studio.getBuild(req.params.slug), name = String(req.body?.name || '');
+  const from = b && path.join(b.dir, 'mods', name);
+  if (!b || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(name) || !fs.existsSync(path.join(from, 'mod.json'))) return res.status(404).json({ error: 'No such mod in this idea.' });
+  try { mods.install(from, name); res.json({ installed: name }); } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
+});
 
 server.listen(PORT, HOST, () => {
-  console.log(`Qubic running at http://${HOST}:${PORT}`);
+  console.log(`Qubic running at http://${HOST}:${PORT}${SAFE ? ' (safe mode: no mods)' : ''}`);
+  // So the guard can stop exactly this server.
+  fs.writeFileSync(path.join(HOME, 'server.pid'), String(process.pid));
 });
+// (A stale server.pid is harmless: the guard also checks the process is Qubic's server.)

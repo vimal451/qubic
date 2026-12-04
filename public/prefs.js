@@ -2,7 +2,7 @@
 // theme is applied before first paint.
 const prefs = (() => {
   const KEY = 'qubic.prefs';
-  const defaults = { theme: 'dark', anim: true, notify: false, sound: true, voiceSend: false, speak: false, soundDone: 'chime', soundNeeds: 'alert', compactCards: 'always', pttSpace: true, alerts: true, defaultView: 'chat', workStyle: 'ring', prevKey: 'Alt+Digit0', sideOpen: true };
+  const defaults = { theme: 'dark', anim: true, notify: false, sound: true, voiceSend: false, speak: false, soundDone: 'chime', soundNeeds: 'alert', compactCards: 'always', pttSpace: true, alerts: true, defaultView: 'chat', workStyle: 'ring', prevKey: 'Alt+Digit0', sideOpen: true, studioNudge: 'sometimes' };
   let v = { ...defaults };
   try { Object.assign(v, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* storage blocked */ }
   const mq = matchMedia('(prefers-color-scheme: light)');

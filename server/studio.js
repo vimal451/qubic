@@ -46,7 +46,18 @@ export function hasInputBox(screen) {
 }
 
 export function slugify(name) {
-  return String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '') || 'idea';
+  const s = String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length <= 24) return s || 'idea';
+  const cut = s.slice(0, 25), at = cut.lastIndexOf('-'); // end on a whole word when possible
+  return (at > 8 ? cut.slice(0, at) : s.slice(0, 24)).replace(/-+$/, '');
+}
+
+// A short name for an idea, from the first words of what the user asked for.
+export function nameFrom(prompt) {
+  const words = String(prompt || '').split('\n').find((l) => l.trim())?.replace(/[^\p{L}\p{N}'\s-]/gu, ' ').trim().split(/\s+/) || [];
+  let name = '';
+  for (const w of words.slice(0, 6)) { if ((`${name} ${w}`).trim().length > 40) break; name = `${name} ${w}`.trim(); }
+  return name ? name[0].toUpperCase() + name.slice(1) : 'Idea';
 }
 
 function portFree(port) {
@@ -144,7 +155,9 @@ export function mountStudio(app, d) {
 - Never touch the user's real data (~/.qubic), port 7777, or the tmux socket "qubic" of their everyday Qubic. If you start a server yourself, use the environment already set here: it points at throwaway values.
 - Never push, and never add a git remote. Commit on this branch only when the user asks.
 - node_modules is a link to the everyday copy's. Remove the link before any npm install, so the everyday copy is not changed.
-- Keep the existing look unless the user asks to change it.`;
+- Keep the existing look unless the user asks to change it.
+- A small addition (a button, a panel, a style, an extra API route) can be a mod instead of a change to Qubic's code: put it in mods/<name>/ in this copy, following docs/MODS.md. Mods survive updates. Prefer a mod when it is enough; say which you chose and why.
+- When the user is happy, commit, and tell them to use Keep it in the Studio dialog.`;
 
   // Called by startSession for a session marked as a Studio chat: how to launch Claude.
   function launch(slug) {
@@ -305,17 +318,20 @@ export function mountStudio(app, d) {
 
   // ---------- views ----------
   async function view(b) {
-    let changes = null, commits = null;
+    let changes = null, commits = null, onlyMods = [];
     try {
       changes = (await git(b.dir, 'status', '--porcelain')).split('\n').filter(Boolean).length;
       commits = Number((await git(b.dir, 'rev-list', '--count', `${b.base}..HEAD`)).trim());
+      // An idea that only adds mods/<name> can be installed as a mod, which survives updates.
+      const files = commits ? (await git(b.dir, 'diff', '--name-only', `${b.base}..HEAD`)).split('\n').filter(Boolean) : [];
+      if (files.length && files.every((f) => /^mods\/[a-z0-9][a-z0-9-]{0,31}\//.test(f))) onlyMods = [...new Set(files.map((f) => f.split('/')[1]))];
     } catch { /* folder gone */ }
     const live = await sessionLive(b);
     return {
       slug: b.slug, name: b.name, goal: b.goal, branch: b.branch, dir: b.dir, createdAt: b.createdAt,
       session: b.session, chat: live ? d.statusOf(b.session) : 'closed', goalState: b.goalState,
       preview: b.preview ? { kind: b.preview.kind, port: b.preview.port, url: b.preview.url, state: b.preview.state, error: b.preview.error || null } : null,
-      check: b.check || null, changes, commits, exists: fs.existsSync(b.dir),
+      check: b.check || null, changes, commits, onlyMods, keptAt: b.keptAt || null, exists: fs.existsSync(b.dir),
     };
   }
 
@@ -334,35 +350,41 @@ export function mountStudio(app, d) {
     } catch (e) { bad(res, 500, String(e.message || e)); }
   });
 
+  // A new idea: its own copy of the Qubic you are running now, and a chat. Used by the dialog, the
+  // occasional question and recipe imports.
+  async function createIdea({ name: rawName = '', prompt = '' }) {
+    const a = await availability();
+    if (!a.available) throw Object.assign(new Error(a.why), { code: 409 });
+    // One prompt is all it takes; the name comes from its first words.
+    const goal = String(prompt || '').trim().slice(0, 4000);
+    const name = (String(rawName || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim() || (goal ? nameFrom(goal) : '')).slice(0, 40);
+    if (!name) throw Object.assign(new Error('Say what you would like to change.'), { code: 400 });
+    const stem = slugify(name);
+    let slug = stem;
+    for (let n = 2; builds[slug] || fs.existsSync(path.join(BUILD_DIR, slug)) || await git(d.ROOT, 'show-ref', '--verify', '--quiet', `refs/heads/mine/${slug}`).then(() => true, () => false); n++) {
+      slug = `${stem.slice(0, 24 - String(n).length - 1)}-${n}`;
+    }
+    const dir = path.join(BUILD_DIR, slug), branch = `mine/${slug}`;
+    const base = (await git(d.ROOT, 'rev-parse', 'HEAD')).trim();
+    await git(d.ROOT, 'worktree', 'add', '-q', '-b', branch, dir, base);
+    // node_modules is shared with this copy. git keeps one exclude file for all worktrees, and the
+    // ".gitignore" rule "node_modules/" does not match a link, so exclude the name itself.
+    const exclude = path.join(path.resolve(d.ROOT, (await git(d.ROOT, 'rev-parse', '--git-common-dir')).trim()), 'info', 'exclude');
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    const ex = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
+    if (!ex.split('\n').includes('node_modules')) fs.appendFileSync(exclude, `${ex && !ex.endsWith('\n') ? '\n' : ''}node_modules\n`);
+    fs.symlinkSync(path.join(d.ROOT, 'node_modules'), path.join(dir, 'node_modules'));
+    builds[slug] = { slug, name, goal, dir, branch, base, createdAt: Date.now(), session: null, goalState: goal ? 'waiting' : 'none', preview: null, check: null };
+    save();
+    builds[slug].session = await d.startSession(`Studio: ${name}`.slice(0, 40), dir, [], { studio: slug });
+    save();
+    if (goal) deliverGoal(slug);
+    return { slug, id: builds[slug].session };
+  }
+
   app.post('/api/studio/builds', async (req, res) => {
-    try {
-      const a = await availability();
-      if (!a.available) return bad(res, 409, a.why);
-      const name = String(req.body?.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 40);
-      const goal = String(req.body?.goal || '').trim().slice(0, 4000);
-      if (!name) return bad(res, 400, 'Give the idea a name.');
-      const stem = slugify(name);
-      let slug = stem;
-      for (let n = 2; builds[slug] || fs.existsSync(path.join(BUILD_DIR, slug)) || await git(d.ROOT, 'show-ref', '--verify', '--quiet', `refs/heads/mine/${slug}`).then(() => true, () => false); n++) {
-        slug = `${stem.slice(0, 24 - String(n).length - 1)}-${n}`;
-      }
-      const dir = path.join(BUILD_DIR, slug), branch = `mine/${slug}`;
-      const base = (await git(d.ROOT, 'rev-parse', 'HEAD')).trim();
-      await git(d.ROOT, 'worktree', 'add', '-q', '-b', branch, dir, base);
-      // node_modules is shared with this copy. git keeps one exclude file for all worktrees, and the
-      // ".gitignore" rule "node_modules/" does not match a link, so exclude the name itself.
-      const exclude = path.join(path.resolve(d.ROOT, (await git(d.ROOT, 'rev-parse', '--git-common-dir')).trim()), 'info', 'exclude');
-      fs.mkdirSync(path.dirname(exclude), { recursive: true });
-      const ex = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
-      if (!ex.split('\n').includes('node_modules')) fs.appendFileSync(exclude, `${ex && !ex.endsWith('\n') ? '\n' : ''}node_modules\n`);
-      fs.symlinkSync(path.join(d.ROOT, 'node_modules'), path.join(dir, 'node_modules'));
-      builds[slug] = { slug, name, goal, dir, branch, base, createdAt: Date.now(), session: null, goalState: goal ? 'waiting' : 'none', preview: null, check: null };
-      save();
-      builds[slug].session = await d.startSession(`Studio: ${name}`.slice(0, 40), dir, [], { studio: slug });
-      save();
-      if (goal) deliverGoal(slug);
-      res.json({ slug, id: builds[slug].session });
-    } catch (e) { bad(res, 500, String(e.stderr || e.message || e)); }
+    try { res.json(await createIdea({ name: req.body?.name, prompt: req.body?.prompt ?? req.body?.goal })); }
+    catch (e) { bad(res, e.code >= 400 ? e.code : 500, String(e.stderr || e.message || e)); }
   });
 
   // Open the idea's chat, starting it again if it was closed.
@@ -482,5 +504,31 @@ export function mountStudio(app, d) {
   const stopAll = () => { for (const proc of previews.values()) { try { process.kill(-proc.pid, 'SIGTERM'); } catch { /* gone */ } } };
   process.once('exit', stopAll);
 
-  return { launch };
+  // Screenshots of an idea for a recipe: its code in the made-up world, in a headless browser.
+  async function screenshots(dir, outDir) {
+    const { startMock } = await import(path.join(d.ROOT, 'tools', 'mock.mjs'));
+    const { launch: browser } = await import(path.join(d.ROOT, 'tools', 'chrome.mjs'));
+    const mock = await startMock({ root: dir, isDefault: true });
+    let page = null;
+    try {
+      page = await browser();
+      await page.resize(1366, 768);
+      await page.goto(mock.url);
+      await page.waitFor("document.querySelectorAll('#active .card').length > 0", 'the home screen', 15000);
+      await page.js("localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, studioNudge: 'off' }))");
+      await sleep(600);
+      await page.screenshot(path.join(outDir, 'home.png'));
+      await page.js("document.querySelector('#active .card').click()");
+      await page.waitFor("document.querySelector('#msgs .msg')", 'a chat', 15000);
+      await sleep(800);
+      await page.screenshot(path.join(outDir, 'chat.png'));
+      return ['home.png', 'chat.png'];
+    } finally { page?.close(); mock.stop(); }
+  }
+
+  return {
+    launch, availability, createIdea, screenshots, NOTE_DIR,
+    getBuild: (slug) => (SLUG_RE.test(slug) ? builds[slug] || null : null),
+    saveBuilds: save,
+  };
 }

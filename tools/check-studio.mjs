@@ -70,13 +70,14 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
   });
 
   await step('a new idea gets its own copy on its own branch', async () => {
-    const r = await api('POST', '/api/studio/builds', { name: 'Bigger text', goal: GOAL });
+    const r = await api('POST', '/api/studio/builds', { prompt: GOAL });
     assert(r.status === 200, `create answered ${r.status} ${r.body.error || ''}`);
     idea = { slug: r.body.slug, id: r.body.id, dir: path.join(dataDir, 'build', r.body.slug) };
-    assert(idea.slug === 'bigger-text', `slug ${idea.slug}`);
+    assert(idea.slug === 'make-the-chat-text', `slug ${idea.slug}`);
+    assert((await build(idea.slug)).name === 'Make the chat text bigger', `name ${(await build(idea.slug)).name}`);
     assert(fs.existsSync(path.join(idea.dir, 'server', 'index.js')), 'the copy has no files');
     assert(fs.lstatSync(path.join(idea.dir, 'node_modules')).isSymbolicLink(), 'node_modules is not a link');
-    assert(branches().includes('mine/bigger-text'), 'branch mine/bigger-text missing');
+    assert(branches().includes(`mine/${idea.slug}`), `branch mine/${idea.slug} missing`);
     assert(gitIn(idea.dir, 'status', '--porcelain').trim() === '', `the new copy shows changes:\n${gitIn(idea.dir, 'status', '--porcelain')}`);
   });
   if (!idea) return;
@@ -187,29 +188,29 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
     const r2 = await api('DELETE', `/api/studio/builds/${idea.slug}`, { discard: 1 });
     assert(r2.status === 200 && !r2.body.keptBranch, `answered ${r2.status} ${JSON.stringify(r2.body)}`);
     assert(!fs.existsSync(idea.dir), 'the copy is still there');
-    assert(!branches().includes('mine/bigger-text'), 'the empty branch was kept');
+    assert(!branches().includes(`mine/${idea.slug}`), 'the empty branch was kept');
     const st = (await api('GET', '/api/state')).body;
     assert(!st.sessions.some((s) => s.id === idea.id) && !st.recent.some((s) => s.id === idea.id), 'its chat is still listed');
-    assert(!gitIn(clone.dir, 'worktree', 'list').includes('bigger-text'), 'git still lists the copy');
+    assert(!gitIn(clone.dir, 'worktree', 'list').includes(idea.slug), 'git still lists the copy');
   });
 
   await step('a branch with commits is kept, and a new idea never reuses its name', async () => {
-    const a = (await api('POST', '/api/studio/builds', { name: 'Keep me' })).body;
+    const a = (await api('POST', '/api/studio/builds', { prompt: 'Keep me' })).body;
     assert(a.slug === 'keep-me', `slug ${a.slug}`);
-    assert((await build('keep-me')).goalState === 'none', 'an idea without a goal expects one');
+    assert((await api('POST', '/api/studio/builds', { prompt: '  ' })).status === 400, 'an empty prompt was accepted');
     const dir = path.join(dataDir, 'build', 'keep-me');
     fs.writeFileSync(path.join(dir, 'NOTE.md'), 'kept\n');
     gitIn(dir, 'add', 'NOTE.md'); gitIn(dir, 'commit', '-qm', 'A change worth keeping');
     const r = await api('DELETE', '/api/studio/builds/keep-me');
     assert(r.status === 200 && r.body.keptBranch === 'mine/keep-me' && r.body.commits === 1, `answered ${JSON.stringify(r.body)}`);
     assert(branches().includes('mine/keep-me') && !fs.existsSync(dir), 'branch lost or folder left');
-    const b = (await api('POST', '/api/studio/builds', { name: 'Keep me' })).body;
+    const b = (await api('POST', '/api/studio/builds', { prompt: 'Keep me' })).body;
     assert(b.slug === 'keep-me-2', `slug ${b.slug}`);
     assert((await api('DELETE', '/api/studio/builds/keep-me-2')).status === 200, 'could not delete');
   });
 
   // ---------- the dialog ----------
-  const shot = (await api('POST', '/api/studio/builds', { name: 'Screen test', goal: 'Show me around.' })).body;
+  const shot = (await api('POST', '/api/studio/builds', { prompt: 'Show me around.' })).body;
   const before = failuresAt();
   function failuresAt() { return fail.count(); }
   for (const [w, h] of sizes) {
@@ -218,6 +219,14 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
     try {
       await page.resize(w, h);
       await openHome(page, daily.url);
+      // The occasional question: it fits, and Not now closes it.
+      await page.js('window.studioNudge()');
+      await page.waitFor("document.getElementById('nudge')", 'the Studio question');
+      problems.push(...await page.js(`(${inspect})(${JSON.stringify(['#nudge', '#nudge textarea', '#nudge .solid', '#nudge .ghost'])}, { vertical: true })`));
+      await page.js("document.querySelector('#nudge .ghost').click()");
+      if (await page.js("!!document.getElementById('nudge')")) problems.push('Not now did not close the question');
+      await page.js("document.getElementById('madeby').scrollIntoView({ block: 'center' })");
+      problems.push(...await page.js(`(${inspect})(['#madeby'], { vertical: true })`));
       await page.js("document.getElementById('studioBtn').click()");
       await page.waitFor("document.getElementById('studio').open && document.querySelector('#studio .st-idea')", 'the Studio dialog');
       await sleep(400);
@@ -226,7 +235,7 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
         await page.js(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'center' })`);
         problems.push(...await page.js(`(${inspect})(${JSON.stringify([sel])}, { vertical: true })`));
       };
-      for (const sel of ['#studio .shead2', '#stName', '#stCreate', '#studio .st-idea .st-actions', '#stNote', '#studio > menu .solid']) await see(sel);
+      for (const sel of ['#studio .shead2', '#stPrompt', '#stCreate', '#studio .st-idea .st-actions', '#stNote', '#studio > menu .solid', '#studio > menu .madeby']) await see(sel);
       await page.js("[...document.querySelectorAll('#studio .st-idea button')].find((b) => b.textContent.startsWith('Try with real')).click()");
       await page.waitFor("document.querySelector('#studio .st-confirm')", 'the real-preview question');
       await sleep(300);
