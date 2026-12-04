@@ -994,3 +994,7 @@ html, body { overflow-x: clip; }
 
 /* Output of built-in slash commands, shown like the terminal prints it. */
 .msg.cmdout { flex: none; margin: 2px 0 10px 28px; padding: 10px 12px; background: #000; color: #ececf1; border: 1px solid var(--line-2); border-radius: 8px; font: 12.5px/1.45 "JetBrains Mono", "Fira Code", ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; user-select: text; }
+
+/* Badge for a second copy of Qubic (never shown on the everyday one). */
+.instance { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 9px; border: 1px dashed var(--pac); border-radius: 999px; color: var(--pac); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; cursor: default; }
+@media (max-width: 640px) { .instance { max-width: 84px; } }

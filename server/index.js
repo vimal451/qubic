@@ -24,7 +24,20 @@ const SNAP_DIR = path.join(HOME, 'snapshots');
 const META_FILE = path.join(HOME, 'sessions.json');
 const UPLOAD_DIR = path.join(HOME, 'uploads');
 const SETTINGS_FILE = path.join(HOME, 'settings.json');
-const SOCKET = 'qubic';
+const DEFAULT_HOME = path.join(os.homedir(), '.qubic');
+// A second copy of Qubic needs its own tmux socket and data folder so it cannot touch your real sessions.
+const SOCKET = process.env.QUBIC_SOCKET || 'qubic';
+const ISOLATED = SOCKET !== 'qubic';
+const realPath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const OWN_HOME = realPath(HOME) !== realPath(DEFAULT_HOME);
+if (!/^[A-Za-z0-9_-]{1,32}$/.test(SOCKET)) {
+  console.error('Qubic: QUBIC_SOCKET may only contain letters, digits, "-" and "_" (32 at most).');
+  process.exit(1);
+}
+if (ISOLATED && !OWN_HOME) {
+  console.error(`Qubic: QUBIC_SOCKET is "${SOCKET}" but the data folder is your real one (${DEFAULT_HOME}). Set QUBIC_HOME to a different folder.`);
+  process.exit(1);
+}
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 // If Qubic is started from inside a Claude Code session, don't pass that session's identity on to new ones.
@@ -188,6 +201,7 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId } = 
     'new-session', '-d', '-s', id, '-c', cwd, '-x', '200', '-y', '50',
     '-e', `CLAUDE_DASH_ID=${id}`,
     '-e', `QUBIC_HOME=${HOME}`,
+    '-e', `QUBIC_SOCKET=${SOCKET}`,
     'claude', '--settings', SETTINGS_FILE, '--add-dir', UPLOAD_DIR, ...extraArgs,
   );
   await tmux('set-option', '-t', id, 'status', 'off');
@@ -235,6 +249,8 @@ function transcriptInfo(cwd) {
 }
 
 async function discoverExternal() {
+  // A second copy must never list (and so never adopt, which stops them) Claude processes it did not start.
+  if (ISOLATED) return [];
   let pids;
   try { pids = (await run('pgrep', ['-x', 'claude'])).stdout.split('\n').filter(Boolean).map(Number); }
   catch { return []; }
@@ -504,6 +520,16 @@ async function discoverExternalCached() {
   return extCache.value || [];
 }
 
+// Which copy of Qubic this is, so the UI can mark anything that is not your everyday one.
+async function instanceInfo() {
+  const isDefault = !ISOLATED && !OWN_HOME;
+  return {
+    isDefault, isolated: ISOLATED,
+    name: process.env.QUBIC_INSTANCE || (ISOLATED ? SOCKET : OWN_HOME ? path.basename(HOME) : 'qubic'),
+    port: PORT, socket: SOCKET, home: HOME, branch: await branchOf(ROOT),
+  };
+}
+
 async function buildState() {
   const external = await discoverExternalCached();
   const meta = loadMeta();
@@ -565,7 +591,7 @@ async function buildState() {
   }
   if (metaDirty) saveMeta(meta);
   recent.sort((a, b) => b.closedAt - a.closedAt);
-  return { sessions, recent: recent.slice(0, 20), external, limits, now: Date.now() };
+  return { sessions, recent: recent.slice(0, 20), external, limits, instance: await instanceInfo(), now: Date.now() };
 }
 
 // ---------- HTTP ----------

@@ -1,0 +1,243 @@
+// `npm run check`: is this copy of Qubic working? Three stages: syntax, a throwaway server, and real
+// screens in a headless browser at five window sizes. Everything runs in the sandbox from mock.mjs.
+//   --keep   keep screenshots and the server log even when everything passes
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
+import { ROOT, startMock, sleep } from './mock.mjs';
+import { launch } from './chrome.mjs';
+
+const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
+const keep = process.argv.includes('--keep');
+const failures = [];
+const fail = (where, what) => { failures.push(`${where}: ${what}`); console.log(`  FAIL ${where}: ${what}`); };
+const ok = (what) => console.log(`  ok   ${what}`);
+const assert = (cond, what) => { if (!cond) throw new Error(what); };
+const rel = (f) => path.relative(ROOT, f);
+const list = (dir, re) => { try { return fs.readdirSync(path.join(ROOT, dir)).filter((f) => re.test(f)).map((f) => path.join(ROOT, dir, f)); } catch { return []; } };
+const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const pageScripts = () => [...read('public/index.html').matchAll(/<script src="\/([^"]+)"/g)].map((m) => m[1]).filter((s) => !s.startsWith('vendor/'));
+
+// ---------- 1. syntax ----------
+function checkSyntax() {
+  console.log('1. Syntax');
+  const before = failures.length;
+  const lastLines = (r) => (r.stderr || String(r.error || '')).trim().split('\n').slice(0, 6).join('\n       ');
+  const modules = [...list('server', /\.js$/), ...list('bin', /\.js$/), ...list('tools', /\.mjs$/)];
+  for (const f of modules) {
+    const r = spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' });
+    if (r.status !== 0) fail(rel(f), lastLines(r));
+  }
+  // The browser files are classic scripts sharing one global scope, so compile them that way:
+  // each on its own, then all together in page order to catch a name declared twice.
+  const compile = (code, name) => {
+    try { new vm.Script(code, { filename: name }); return true; }
+    catch (e) { fail(name, `${e.message}\n       ${String(e.stack).split('\n').slice(0, 3).join('\n       ')}`); return false; }
+  };
+  const scripts = pageScripts();
+  const alone = list('public', /\.js$/).map((f) => compile(fs.readFileSync(f, 'utf8'), rel(f))).every(Boolean);
+  if (alone) compile(scripts.map((s) => read(`public/${s}`)).join('\n;\n'), `public/ scripts together (${scripts.join(', ')})`);
+  const shell = [...list('bin', /\.sh$/), path.join(ROOT, 'bin/qubic')];
+  for (const f of shell) {
+    const r = spawnSync('bash', ['-n', f], { encoding: 'utf8' });
+    if (r.status !== 0) fail(rel(f), lastLines(r));
+  }
+  for (const f of ['package.json', 'public/manifest.webmanifest']) {
+    try { JSON.parse(read(f)); } catch (e) { fail(f, e.message); }
+  }
+  for (const f of list('public', /\.css$/)) {
+    const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (m) => m.replace(/[^\n]/g, ' '));
+    let depth = 0, line = 1, bad = css.includes('/*') ? 'a comment is never closed' : null;
+    for (const ch of css) {
+      if (ch === '\n') line++;
+      else if (ch === '{') depth++;
+      else if (ch === '}' && --depth < 0) { bad = `unexpected "}" at line ${line}`; break; }
+    }
+    if (!bad && depth) bad = `${depth} "{" never closed`;
+    if (bad) fail(rel(f), bad);
+  }
+  if (failures.length === before) ok(`${modules.length} modules, ${scripts.length} page scripts, shell, JSON, CSS`);
+}
+
+// ---------- 2. throwaway server ----------
+const statusFor = (port, headers) => new Promise((resolve, reject) => {
+  http.get({ host: '127.0.0.1', port, path: '/api/state', headers }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject);
+});
+async function api(mock, method, url, body) {
+  const r = await fetch(mock.url + url, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+async function step(name, fn) {
+  try { await fn(); ok(name); } catch (e) { fail(name, e.message); }
+}
+async function checkServer(mock, daily) {
+  console.log('2. Throwaway server');
+  const state = async (m = mock) => (await api(m, 'GET', '/api/state')).body;
+  await step('state describes this as a second copy', async () => {
+    const i = (await state()).instance;
+    assert(i, '/api/state has no "instance"');
+    assert(i.isDefault === false && i.isolated === true, `expected a separate copy, got ${JSON.stringify(i)}`);
+    assert(i.socket === mock.socket && i.port === mock.port && i.home === mock.data, `wrong socket, port or data folder: ${JSON.stringify(i)}`);
+  });
+  await step('the made-up sessions are listed', async () => {
+    const s = await state();
+    const names = s.sessions.map((x) => x.name).sort().join(', ');
+    assert(names === 'docs-site, login-form, search-bug, unit-tests', `sessions: ${names || 'none'}`);
+    assert(s.recent.length === 2, `expected 2 recent, got ${s.recent.length}`);
+  });
+  await step('a second copy sees no Claude from elsewhere and cannot adopt one', async () => {
+    assert((await state()).external.length === 0, 'external sessions are listed in a second copy');
+    const r = await api(mock, 'POST', '/api/adopt', { pid: 4242 });
+    assert(r.status === 404, `adopt answered ${r.status}`);
+  });
+  await step('an everyday copy is not marked, and does list Claude from elsewhere', async () => {
+    const s = await state(daily);
+    assert(s.instance?.isDefault === true, `instance: ${JSON.stringify(s.instance)}`);
+    if (process.platform === 'darwin') assert(s.external.length === 1, `expected 1 external, got ${s.external.length}`);
+  });
+  await step('a custom socket with the real data folder is refused', async () => {
+    const env = { ...mock.env, QUBIC_HOME: path.join(mock.home, '.qubic'), QUBIC_PORT: '0' };
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'server/index.js')], { env, encoding: 'utf8', timeout: 8000 });
+    assert(r.status === 1 && /QUBIC_HOME/.test(r.stderr), `server did not refuse (exit ${r.status})`);
+  });
+  await step('page files are served', async () => {
+    for (const u of ['/', '/style.css', '/vendor/xterm/lib/xterm.js', ...pageScripts().map((s) => `/${s}`)]) {
+      const r = await fetch(mock.url + u);
+      assert(r.ok, `${u} answered ${r.status}`);
+    }
+  });
+  await step('a foreign Host or Origin is refused', async () => {
+    assert(await statusFor(mock.port, { host: 'evil.example' }) === 403, 'foreign Host accepted');
+    assert(await statusFor(mock.port, { origin: 'http://evil.example' }) === 403, 'foreign Origin accepted');
+  });
+  await step('a session can be started and closed', async () => {
+    const made = await api(mock, 'POST', '/api/sessions', { name: 'scratch', cwd: mock.world.playground });
+    assert(made.status === 200 && made.body.id, `start answered ${made.status} ${made.body.error || ''}`);
+    assert((await state()).sessions.some((s) => s.id === made.body.id), 'new session is not listed');
+    const gone = await api(mock, 'DELETE', `/api/sessions/${made.body.id}`);
+    assert(gone.status === 200, `close answered ${gone.status}`);
+    assert(!(await state()).sessions.some((s) => s.id === made.body.id), 'closed session is still listed');
+  });
+}
+
+// ---------- 3. screens ----------
+// Runs in the page. Each selector must be on screen, inside the window sideways, and not covered.
+function inspect(selectors, { vertical }) {
+  const out = [];
+  const W = document.documentElement.clientWidth, H = window.innerHeight;
+  for (const sel of selectors) {
+    const e = document.querySelector(sel);
+    if (!e) { out.push(`${sel} is missing`); continue; }
+    const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    if (!r.width || !r.height || cs.visibility === 'hidden' || cs.opacity === '0') { out.push(`${sel} is not visible`); continue; }
+    if (r.left < -1 || r.right > W + 1) { out.push(`${sel} sticks out sideways (${Math.round(r.left)} to ${Math.round(r.right)} in a ${W}px window)`); continue; }
+    if (vertical && (r.top < -1 || r.bottom > H + 1)) { out.push(`${sel} is outside the window (${Math.round(r.top)} to ${Math.round(r.bottom)} of ${H}px)`); continue; }
+    const x = Math.min(W - 1, r.left + r.width / 2), y = Math.max(0, Math.min(H - 1, r.top + Math.min(r.height / 2, 20)));
+    const hit = document.elementFromPoint(x, y);
+    if (hit && !e.contains(hit) && !hit.contains(e)) out.push(`${sel} is covered by ${hit.tagName.toLowerCase()}.${String(hit.className).split(' ')[0]}`);
+  }
+  // Any control that runs off the side, unless it sits in a strip that is meant to scroll.
+  const scrolls = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowX)) return true; return false; };
+  for (const e of document.querySelectorAll('button, input, textarea, select, .card')) {
+    const r = e.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(e).visibility === 'hidden') continue;
+    if ((r.right > W + 1 || r.left < -1) && !scrolls(e)) { out.push(`${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : `.${String(e.className).split(' ')[0]}`} runs off the side`); break; }
+  }
+  if (document.documentElement.scrollWidth > W + 1) out.push(`the page scrolls sideways (${document.documentElement.scrollWidth} > ${W})`);
+  return out;
+}
+
+const click = (sel) => `document.querySelector(${JSON.stringify(sel)}).click()`;
+const shown = (sel) => `document.querySelector(${JSON.stringify(sel)})?.getClientRects().length`;
+const SCREENS = [
+  { name: 'home', ready: "document.querySelectorAll('#active .card').length === 4", see: ['#brand', '#instance', '#new', '#settingsBtn', '#active .card'] },
+  { name: 'chat', go: "[...document.querySelectorAll('#active .card')].find((c) => c.textContent.includes('login-form')).click()", ready: `${shown('#composer')} && document.querySelector('#msgs .msg')`, see: ['#back', '#sName', '#tabChat', '#input', '#send'], vertical: true },
+  { name: 'changes', go: click('#tabDiff'), ready: `${shown('#diffWrap')} && document.querySelector('#diffList').children.length`, see: ['#tabDiff', '#diffList'] },
+  { name: 'flow', go: click('#tabFlow'), ready: shown('#fRun'), see: ['#tabFlow', '#fRun', '#fCanvas'] },
+  { name: 'index', go: click('#tabIdx'), ready: shown('#idxWrap'), see: ['#tabIdx', '#idxWrap'] },
+  { name: 'terminal', go: click('#tabTerm'), ready: `${shown('#term .xterm')} && document.querySelector('#term .xterm-rows')?.textContent.trim()`, see: ['#tabTerm', '#term .xterm'] },
+  { name: 'settings', go: `${click('#back')}; ${click('#settingsBtn')}`, ready: "document.querySelector('#settings').open", see: ['#settings'], after: "document.querySelector('#settings').close()" },
+  { name: 'new session', go: click('#new'), ready: "document.querySelector('#dlg').open", see: ['#dlg', '#fName', '#fCwd', '#fOk'], vertical: true, after: "document.querySelector('#dlg').close()" },
+];
+
+async function openHome(page, url) {
+  await page.goto(url);
+  await page.waitFor(`location.origin === ${JSON.stringify(url)} && document.readyState === 'complete'`, 'the page to load');
+  // Start from a clean browser each time: Qubic remembers the last tab of every session.
+  await page.js("localStorage.clear(); localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, anim: false }))");
+  await page.js('window.__old = true');
+  await page.reload();
+  await page.waitFor("!window.__old && document.readyState === 'complete'", 'the page to reload');
+}
+
+async function checkScreens(page, mock, daily, out) {
+  console.log('3. Screens');
+  for (const [w, h] of SIZES) {
+    const size = `${w}x${h}`;
+    const before = failures.length;
+    await page.resize(w, h);
+    await openHome(page, mock.url);
+    for (const s of SCREENS) {
+      const problems = [];
+      try {
+        if (s.go) await page.js(s.go);
+        await page.waitFor(s.ready, `the ${s.name} screen`);
+        await sleep(450);
+        problems.push(...await page.js(`(${inspect})(${JSON.stringify(s.see)}, ${JSON.stringify({ vertical: !!s.vertical })})`));
+      } catch (e) { problems.push(e.message.split('\n')[0]); }
+      problems.push(...page.takeProblems());
+      const shot = path.join(out, `${size}-${s.name.replace(' ', '-')}.png`);
+      await page.screenshot(shot);
+      for (const p of problems) fail(`${size} ${s.name}`, p);
+      if (s.after) await page.js(s.after).catch(() => {});
+    }
+    if (failures.length === before) ok(`${size}: ${SCREENS.map((s) => s.name).join(', ')}`);
+  }
+  await step('no badge on an everyday copy', async () => {
+    await page.resize(1366, 768);
+    await openHome(page, daily.url);
+    await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+    await page.screenshot(path.join(out, 'everyday-home.png'));
+    assert(await page.js("!document.querySelector('#instance').getClientRects().length && document.title.endsWith('Qubic')"), 'the badge or a copy name is showing');
+    const p = page.takeProblems();
+    assert(!p.length, p.join('; '));
+  });
+}
+
+// ---------- run ----------
+const started = Date.now();
+const cleanups = [];
+const cleanup = (opts) => { for (const c of cleanups.splice(0).reverse()) { try { c(opts); } catch { /* best effort */ } } };
+process.on('exit', () => cleanup());
+
+const out = fs.mkdtempSync(path.join(os.tmpdir(), 'qubic-check-'));
+// Interrupted: not a result, so leave nothing behind.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { cleanup(); fs.rmSync(out, { recursive: true, force: true }); process.exit(130); });
+let mock = null;
+try {
+  checkSyntax();
+  if (failures.length) console.log('Stopping here: fix the syntax first.');
+  else {
+    mock = await startMock();
+    cleanups.push(mock.stop);
+    const daily = await startMock({ isDefault: true });
+    cleanups.push(daily.stop);
+    await checkServer(mock, daily);
+    const page = await launch();
+    cleanups.push(page.close);
+    await checkScreens(page, mock, daily, out);
+  }
+} catch (e) {
+  fail('check', e.message);
+}
+if (mock && (failures.length || keep)) fs.writeFileSync(path.join(out, 'server.log'), mock.readLog());
+cleanup();
+const secs = ((Date.now() - started) / 1000).toFixed(1);
+if (!failures.length && !keep) fs.rmSync(out, { recursive: true, force: true });
+else if (fs.readdirSync(out).length) console.log(`Screenshots and server log: ${out}`);
+else fs.rmSync(out, { recursive: true, force: true });
+console.log(failures.length ? `\nFAILED: ${failures.length} problem(s) in ${secs}s` : `\nPASSED in ${secs}s`);
+process.exit(failures.length ? 1 : 0);

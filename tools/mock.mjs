@@ -1,0 +1,182 @@
+// The mock backend: a sealed, made-up world around the real Qubic server. It has its own HOME, data
+// folder, tmux socket directory and port, a fake `claude` and a fake process list. Nothing in it can
+// reach your real sessions, and everything shown is invented.
+//
+// By hand:  node tools/mock.mjs            (a second copy, with the badge; Ctrl+C to stop)
+//           node tools/mock.mjs --default  (looks like an everyday copy)
+import fs from 'node:fs';
+import os from 'node:os';
+import net from 'node:net';
+import path from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const write = (f, text, mode) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); if (mode) fs.chmodSync(f, mode); };
+
+// A free port, never the everyday one (7777) or the range kept for previews (7790-7799).
+async function freePort() {
+  for (;;) {
+    const port = await new Promise((resolve, reject) => {
+      const s = net.createServer().once('error', reject).listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+    });
+    if (port !== 7777 && !(port >= 7790 && port <= 7799)) return port;
+  }
+}
+
+// tmux socket paths have a length limit of about 100 characters, so fall back to /tmp when TMPDIR is deep.
+function makeBase() {
+  const base = fs.realpathSync(os.tmpdir()).length > 60 ? '/tmp' : os.tmpdir();
+  return fs.realpathSync(fs.mkdtempSync(path.join(base, 'qchk-')));
+}
+
+function fixtures(dir, home, data) {
+  const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', ...a], { env, stdio: 'pipe' });
+  const repo = (name, files, branch = 'main') => {
+    const d = path.join(home, 'projects', name);
+    for (const [f, t] of Object.entries(files)) write(path.join(d, f), t);
+    execFileSync('git', ['init', '-q', '-b', branch, d], { env, stdio: 'pipe' });
+    git(d, 'add', '-A'); git(d, 'commit', '-qm', 'Set up project');
+    return d;
+  };
+  const auth = "import { findUser } from './users.js';\n\nexport async function signIn(email) {\n  return findUser(email);\n}\n";
+  const web = repo('web-app', {
+    'package.json': '{ "name": "web-app", "type": "module" }\n',
+    'src/auth.js': auth,
+    'src/users.js': 'export function findUser(email) {\n  return email;\n}\n',
+  }, 'fix/login-form');
+  write(path.join(web, 'src/auth.js'), auth.replace('findUser(email);', 'findUser(email.trim().toLowerCase());'));
+  write(path.join(web, 'src/validate.js'), "export const isEmail = (t) => t.includes('@');\n");
+  const docs = repo('docs-site', { 'README.md': '# Docs site\n' });
+  const mobile = repo('mobile-app', { 'search.js': 'export const search = (q) => q;\n' }, 'develop');
+  const cli = repo('notes-cli', { 'notes.py': 'def add(note):\n    pass\n' });
+  fs.mkdirSync(path.join(home, 'projects', 'playground'), { recursive: true });
+
+  const now = Date.now();
+  let n = 0;
+  const transcript = (cwd, sid, messages) => {
+    const lines = messages.map(([type, content], i) => JSON.stringify({
+      type, uuid: `u${++n}`, sessionId: sid, cwd, gitBranch: 'main', timestamp: new Date(now - (messages.length - i) * 180000).toISOString(),
+      message: { role: type, content, model: 'claude-sonnet-5-5', ...(type === 'assistant' ? { usage: { input_tokens: 2000, cache_read_input_tokens: 110000 } } : {}) },
+    }));
+    write(path.join(home, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${sid}.jsonl`), `${lines.join('\n')}\n`);
+  };
+  const text = (t) => [{ type: 'text', text: t }];
+  const rule = '─'.repeat(90);
+  const idle = (mode) => `\n Claude Code\n\n⏺ Done.\n\n${rule}\n❯ \n${rule}\n  ${mode}\n`;
+  const waiting = ' Edit file\n src/auth.js\n\n Do you want to make this edit to auth.js?\n ❯ 1. Yes\n   2. Yes, allow all edits during this session (shift+tab)\n   3. No\n\n Esc to cancel\n';
+  const sessions = [
+    { id: 'sdemo001', name: 'login-form', cwd: web, screen: idle('⏵⏵ auto mode on (shift+tab to cycle)') },
+    { id: 'sdemo002', name: 'unit-tests', cwd: web, screen: waiting },
+    { id: 'sdemo003', name: 'search-bug', cwd: mobile, screen: `\n ✻ Working…\n${idle('⏸ manual mode on · esc to interrupt')}` },
+    { id: 'sdemo004', name: 'docs-site', cwd: docs, screen: idle('⏸ plan mode on (shift+tab to cycle)') },
+  ];
+  const meta = {};
+  sessions.forEach((s, i) => {
+    const sid = `0000000${i}-1111-4222-8333-444455556666`;
+    meta[s.id] = { name: s.name, cwd: s.cwd, createdAt: now - (140 - i * 25) * 60000, sessionId: sid };
+    transcript(s.cwd, sid, [
+      ['user', 'Signing in fails when the email has capital letters. Can you fix it?'],
+      ['assistant', text('Fixed.\n\n```js\nconst user = await findUser(email.trim().toLowerCase());\n```\n\n| Case | Result |\n|---|---|\n| `Sam@Example.com` | signs in |')],
+    ]);
+    write(path.join(data, 'snapshots', `${s.id}.json`), JSON.stringify({
+      session_id: sid, model: { display_name: 'Sonnet 5.5' }, effort: { level: 'medium' }, workspace: { current_dir: s.cwd },
+      cost: { total_cost_usd: 0.5 + i }, context_window: { used_percentage: 20 + i * 15, context_window_size: 200000 },
+      rate_limits: { five_hour: { used_percentage: 38, resets_at: Math.floor(now / 1000) + 7900 }, seven_day: { used_percentage: 21, resets_at: Math.floor(now / 1000) + 350000 } },
+    }));
+    write(path.join(dir, 'screens', s.id), s.screen);
+  });
+  for (const [i, name] of ['readme-polish', 'export-notes'].entries()) {
+    const sid = `1000000${i}-1111-4222-8333-444455556666`;
+    meta[`sdemo10${i}`] = { name, cwd: docs, createdAt: now - 9000000, closedAt: now - 3600000 * (i + 1), sessionId: sid };
+    transcript(docs, sid, [['user', 'Tidy this up.'], ['assistant', text('Done.')]]);
+  }
+  write(path.join(data, 'sessions.json'), JSON.stringify(meta));
+  transcript(cli, '99999999-1111-4222-8333-444455556666', [['user', 'Add tags to notes.'], ['assistant', text('Working on tags.')]]);
+  return { sessions, cli, playground: path.join(home, 'projects', 'playground') };
+}
+
+function fakeCommands(dir, cli) {
+  const bin = path.join(dir, 'bin');
+  write(path.join(bin, 'claude'), `#!/bin/bash
+[ "$1" = --version ] && { echo "2.1.336 (Claude Code)"; exit 0; }
+[ "$1" = mcp ] && exit 0
+clear
+cat "${dir}/screens/$CLAUDE_DASH_ID" 2>/dev/null || printf '\\n Claude Code\\n'
+stty -echo 2>/dev/null
+while :; do sleep 3600; done
+`, 0o755);
+  // One made-up "running elsewhere" Claude. The real process list is never read on macOS.
+  write(path.join(bin, 'pgrep'), '#!/bin/sh\necho 4242\n', 0o755);
+  write(path.join(bin, 'ps'), '#!/bin/sh\ncase "$*" in *eww*) echo claude;; *) echo "ttys009 claude";; esac\n', 0o755);
+  write(path.join(bin, 'lsof'), `#!/bin/sh\necho p4242\necho "n${cli}"\n`, 0o755);
+  return bin;
+}
+
+// Start the world. `isDefault` makes it look like an everyday copy (still entirely inside the sandbox).
+export async function startMock({ root = ROOT, isDefault = false } = {}) {
+  const dir = makeBase();
+  const home = path.join(dir, 'home');
+  const data = path.join(home, isDefault ? '.qubic' : 'second-copy');
+  const socket = isDefault ? 'qubic' : `qchk-${process.pid}`;
+  const tmuxDir = path.join(dir, 't');
+  const socketPath = path.join(tmuxDir, `tmux-${process.getuid()}`, socket);
+  let server = null;
+  let stopped = false;
+
+  // Always address the sandbox tmux by full socket path: with a bare name, tmux can fall back to /tmp,
+  // where your real sessions live.
+  const tmux = (...args) => execFileSync('tmux', ['-S', socketPath, ...args], { env: { PATH: process.env.PATH }, stdio: 'pipe' }).toString();
+  const stop = ({ keep = false } = {}) => {
+    if (stopped) return;
+    stopped = true;
+    try { server?.kill('SIGKILL'); } catch { /* already gone */ }
+    try { tmux('kill-server'); } catch { /* never started */ }
+    if (!keep) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  };
+
+  try {
+    fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
+    fs.chmodSync(path.dirname(socketPath), 0o700);
+    const world = fixtures(dir, home, data);
+    const bin = fakeCommands(dir, world.cli);
+    const port = await freePort();
+    // Built from scratch: no inherited QUBIC_*, TMUX or CLAUDE* variables.
+    const env = {
+      PATH: [bin, path.dirname(process.execPath), process.env.PATH].join(path.delimiter),
+      HOME: home, QUBIC_PORT: String(port), TMUX_TMPDIR: tmuxDir, GIT_CONFIG_NOSYSTEM: '1',
+      SHELL: '/bin/bash', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', USER: 'demo',
+      ...(isDefault ? {} : { QUBIC_HOME: data, QUBIC_SOCKET: socket, QUBIC_INSTANCE: 'sandbox' }),
+    };
+    for (const s of world.sessions) {
+      execFileSync('tmux', ['-S', socketPath, 'new-session', '-d', '-s', s.id, '-c', s.cwd, '-x', '120', '-y', '40', '-e', `CLAUDE_DASH_ID=${s.id}`, 'claude'], { env, stdio: 'pipe' });
+      tmux('set-option', '-t', s.id, 'status', 'off'); // as Qubic does; also keeps this machine's name off screen
+    }
+    const logFile = path.join(dir, 'server.log');
+    const log = fs.openSync(logFile, 'a');
+    server = spawn(process.execPath, [path.join(root, 'server', 'index.js')], { env, cwd: home, stdio: ['ignore', log, log] });
+    fs.closeSync(log);
+    const url = `http://127.0.0.1:${port}`;
+    const readLog = () => { try { return fs.readFileSync(logFile, 'utf8'); } catch { return ''; } };
+    for (let i = 0; ; i++) {
+      if (server.exitCode !== null) throw new Error(`The server exited during startup:\n${readLog().slice(-2000)}`);
+      try { if ((await fetch(`${url}/api/state`, { signal: AbortSignal.timeout(3000) })).ok) break; } catch { /* starting */ }
+      if (i > 60) throw new Error(`The server did not answer /api/state:\n${readLog().slice(-2000)}`);
+      await sleep(200);
+    }
+    return { dir, home, data, socket, port, url, env, world, logFile, readLog, stop };
+  } catch (e) {
+    stop();
+    throw e;
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const mock = await startMock({ isDefault: process.argv.includes('--default') });
+  console.log(`Mock Qubic at ${mock.url}  (sandbox: ${mock.dir})\nCtrl+C to stop.`);
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { mock.stop(); process.exit(0); });
+  setInterval(() => {}, 1000);
+}

@@ -316,7 +316,8 @@ function alertFor(s, kind) {
 function onStateChange(_prev, next) {
   syncPending(next);
   const waiting = next.sessions.filter((s) => s.status === 'waiting').length;
-  document.title = waiting ? `(${waiting}) Qubic` : 'Qubic';
+  const copy = next.instance && !next.instance.isDefault ? ` · ${next.instance.name}` : '';
+  document.title = `${waiting ? `(${waiting}) ` : ''}Qubic${copy}`;
   const ids = new Set(next.sessions.map((s) => s.id));
   for (const s of next.sessions) {
     const was = lastStatus.get(s.id);

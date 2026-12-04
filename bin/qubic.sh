@@ -60,7 +60,8 @@ DESK
   command -v update-desktop-database >/dev/null && update-desktop-database "$apps" 2>/dev/null
   return 0
 }
-[ "$(uname)" = Linux ] && install_launcher
+# Only the everyday copy owns the desktop launcher; a second copy must not repoint it.
+[ "$(uname)" = Linux ] && [ "${QUBIC_SOCKET:-qubic}" = qubic ] && [ "$DATA" = "$HOME/.qubic" ] && install_launcher
 
 # macOS: browsers live in /Applications rather than on PATH, so open the app bundle directly.
 if [ "$(uname)" = Darwin ]; then

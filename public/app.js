@@ -209,6 +209,15 @@ const iconBtn = (title, onclick) => {
 };
 const currentSession = () => state.sessions.find((s) => s.id === openId);
 
+// A badge on any copy that is not your everyday Qubic, so the two are never confused.
+function renderInstance() {
+  const i = state.instance, badge = $('instance');
+  badge.classList.toggle('hidden', !i || i.isDefault);
+  if (!i || i.isDefault) return;
+  badge.textContent = i.name;
+  badge.title = `Second copy of Qubic\nPort ${i.port}\nData ${shortPath(i.home)}${i.branch ? `\nBranch ${i.branch}` : ''}${i.isolated ? '\nIts sessions are separate from your everyday Qubic.' : '\nIt shares tmux sessions with your everyday Qubic.'}`;
+}
+
 // ---------- rendering: home ----------
 function render() {
   const { sessions, recent, external } = state;
@@ -221,6 +230,7 @@ function render() {
   renderRecent();
   renderExternal();
   renderLimits();
+  renderInstance();
   if (openId) {
     if (!currentSession()) { showHome(); return; }
     renderStage();

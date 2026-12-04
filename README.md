@@ -111,6 +111,7 @@ Select **New** to start a session: choose a name and a folder (you can browse fo
 |---|---|---|
 | `QUBIC_PORT` | `7777` | Port the server listens on. |
 | `QUBIC_HOME` | `~/.qubic` | Directory for session metadata, flows, code indexes, usage snapshots, uploads and the server log. |
+| `QUBIC_SOCKET` | `qubic` | tmux socket name. Change it only for a second copy; `QUBIC_HOME` must then point somewhere other than `~/.qubic`. |
 
 Example: `QUBIC_PORT=8080 bin/qubic.sh`
 
@@ -144,6 +145,10 @@ qubic restart
 - Adopting an external session first checks that a new session can start in that folder, then stops that process with a normal `SIGTERM` and restarts it under Qubic using `--resume`. Qubic never force-kills a process.
 - Voice dictation, if used, relies on your browser's speech recognition service. In Chrome, audio is processed by Google's servers. It is off until you click the microphone.
 
+## Working on Qubic
+
+Run `npm run check` after a change. How to run a safe second copy and what the check covers: [docs/DEVELOPING.md](docs/DEVELOPING.md).
+
 ## Project structure
 
 ```
@@ -156,6 +161,7 @@ server/flows.js           Flow engine: stores flows and runs their blocks
 server/indexer.js         Builds and queries the code index
 server/relay.js           Messages between chats
 public/                   Front end: index.html, style.css, prefs.js, app.js, features.js, flows.js, indexview.js
+tools/                    npm run check: sandbox (mock backend), headless browser helper, checks
 ```
 
 ## Troubleshooting
