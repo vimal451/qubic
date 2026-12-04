@@ -4,6 +4,7 @@
 //
 // By hand:  node tools/mock.mjs            (a second copy, with the badge; Ctrl+C to stop)
 //           node tools/mock.mjs --default  (looks like an everyday copy)
+// Options:  --root <qubic folder> (whose code to run), --port <n>, --name <badge text>
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
@@ -101,12 +102,38 @@ function fixtures(dir, home, data) {
 
 function fakeCommands(dir, cli) {
   const bin = path.join(dir, 'bin');
+  const rule = '─'.repeat(90);
+  write(path.join(dir, 'screens', '_idle'), `\n Claude Code\n\n${rule}\n❯ \n${rule}\n  ⏸ plan mode on (shift+tab to cycle)\n`);
+  // Records how it was started and every line typed into it (runs/<id>.args, .env, .inbox). In a
+  // Studio copy it first asks to trust the folder, as the real one does.
   write(path.join(bin, 'claude'), `#!/bin/bash
 [ "$1" = --version ] && { echo "2.1.336 (Claude Code)"; exit 0; }
 [ "$1" = mcp ] && exit 0
+R="${dir}/runs"; mkdir -p "$R"
+printf '%s\\n' "$@" > "$R/.$$.args" && mv -f "$R/.$$.args" "$R/$CLAUDE_DASH_ID.args"
+env > "$R/.$$.env" && mv -f "$R/.$$.env" "$R/$CLAUDE_DASH_ID.env"
 clear
-cat "${dir}/screens/$CLAUDE_DASH_ID" 2>/dev/null || printf '\\n Claude Code\\n'
+# Like the real one: no numbers, "No, exit" selected first, arrows move, Enter answers.
+if [ -n "$QUBIC_STUDIO" ] && ! grep -qxF "$PWD" "${dir}/trusted" 2>/dev/null; then
+  sel=0
+  ask() {
+    clear
+    printf '%s\\n Accessing workspace:\\n\\n %s\\n\\n Quick safety check: Is this a project you created or one you trust?\\n\\n' "${rule}" "$PWD"
+    if [ $sel = 0 ]; then printf ' ❯ No, exit\\n   Yes, I trust this folder\\n'; else printf '   No, exit\\n ❯ Yes, I trust this folder\\n'; fi
+    printf '\\n Enter to confirm · Esc to cancel\\n'
+  }
+  ask
+  while IFS= read -rsn1 k; do
+    if [ "$k" = $'\\e' ]; then IFS= read -rsn2 r; case "$r" in '[B') sel=1;; '[A') sel=0;; esac; ask
+    elif [ -z "$k" ]; then break; fi
+  done
+  [ $sel = 0 ] && exit 0
+  echo "$PWD" >> "${dir}/trusted"
+  clear; printf '\\n%.0s' {1..40}   # the real one redraws in place; leave no question in the scrollback
+fi
+cat "${dir}/screens/$CLAUDE_DASH_ID" 2>/dev/null || cat "${dir}/screens/_idle"
 stty -echo 2>/dev/null
+while IFS= read -r line; do printf '%s\\n' "$line" >> "$R/$CLAUDE_DASH_ID.inbox"; done
 while :; do sleep 3600; done
 `, 0o755);
   // One made-up "running elsewhere" Claude. The real process list is never read on macOS.
@@ -117,7 +144,7 @@ while :; do sleep 3600; done
 }
 
 // Start the world. `isDefault` makes it look like an everyday copy (still entirely inside the sandbox).
-export async function startMock({ root = ROOT, isDefault = false } = {}) {
+export async function startMock({ root = ROOT, isDefault = false, port: wantPort = 0, name = 'sandbox', extraEnv = {} } = {}) {
   const dir = makeBase();
   const home = path.join(dir, 'home');
   const data = path.join(home, isDefault ? '.qubic' : 'second-copy');
@@ -143,13 +170,14 @@ export async function startMock({ root = ROOT, isDefault = false } = {}) {
     fs.chmodSync(path.dirname(socketPath), 0o700);
     const world = fixtures(dir, home, data);
     const bin = fakeCommands(dir, world.cli);
-    const port = await freePort();
+    const port = wantPort || await freePort();
     // Built from scratch: no inherited QUBIC_*, TMUX or CLAUDE* variables.
     const env = {
       PATH: [bin, path.dirname(process.execPath), process.env.PATH].join(path.delimiter),
       HOME: home, QUBIC_PORT: String(port), TMUX_TMPDIR: tmuxDir, GIT_CONFIG_NOSYSTEM: '1',
       SHELL: '/bin/bash', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', USER: 'demo',
-      ...(isDefault ? {} : { QUBIC_HOME: data, QUBIC_SOCKET: socket, QUBIC_INSTANCE: 'sandbox' }),
+      ...(isDefault ? {} : { QUBIC_HOME: data, QUBIC_SOCKET: socket, QUBIC_INSTANCE: name }),
+      ...extraEnv,
     };
     for (const s of world.sessions) {
       execFileSync('tmux', ['-S', socketPath, 'new-session', '-d', '-s', s.id, '-c', s.cwd, '-x', '120', '-y', '40', '-e', `CLAUDE_DASH_ID=${s.id}`, 'claude'], { env, stdio: 'pipe' });
@@ -167,7 +195,7 @@ export async function startMock({ root = ROOT, isDefault = false } = {}) {
       if (i > 60) throw new Error(`The server did not answer /api/state:\n${readLog().slice(-2000)}`);
       await sleep(200);
     }
-    return { dir, home, data, socket, port, url, env, world, logFile, readLog, stop };
+    return { dir, home, data, socket, socketPath, port, url, env, world, logFile, readLog, stop, tmux };
   } catch (e) {
     stop();
     throw e;
@@ -175,7 +203,11 @@ export async function startMock({ root = ROOT, isDefault = false } = {}) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  const mock = await startMock({ isDefault: process.argv.includes('--default') });
+  const opt = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
+  const mock = await startMock({
+    isDefault: process.argv.includes('--default'), root: opt('--root') ? path.resolve(opt('--root')) : ROOT,
+    port: Number(opt('--port')) || 0, name: opt('--name') || 'sandbox',
+  });
   console.log(`Mock Qubic at ${mock.url}  (sandbox: ${mock.dir})\nCtrl+C to stop.`);
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { mock.stop(); process.exit(0); });
   setInterval(() => {}, 1000);

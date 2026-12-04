@@ -9,11 +9,13 @@ import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { ROOT, startMock, sleep } from './mock.mjs';
 import { launch } from './chrome.mjs';
+import { checkStudio } from './check-studio.mjs';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
 const keep = process.argv.includes('--keep');
 const failures = [];
 const fail = (where, what) => { failures.push(`${where}: ${what}`); console.log(`  FAIL ${where}: ${what}`); };
+fail.count = () => failures.length;
 const ok = (what) => console.log(`  ok   ${what}`);
 const assert = (cond, what) => { if (!cond) throw new Error(what); };
 const rel = (f) => path.relative(ROOT, f);
@@ -229,6 +231,8 @@ try {
     const page = await launch();
     cleanups.push(page.close);
     await checkScreens(page, mock, daily, out);
+    console.log('4. Studio');
+    await checkStudio({ step, assert, second: mock, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
   }
 } catch (e) {
   fail('check', e.message);

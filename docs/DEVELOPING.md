@@ -9,7 +9,7 @@ Plain JavaScript, no build step. Edit a file, then refresh the browser (front en
 | `server/` | Node + Express. `index.js` starts everything; `flows.js`, `relay.js`, `indexer.js` are features. |
 | `public/` | Classic browser scripts sharing one global scope, loaded in this order: `prefs.js`, `app.js`, `features.js`, `flows.js`, `indexview.js`. Styles in `style.css`. |
 | `bin/` | Launchers, the status line wrapper and the code index command line. |
-| `tools/` | `mock.mjs`, `chrome.mjs`, `check.mjs`. |
+| `tools/` | `mock.mjs`, `chrome.mjs`, `check.mjs`, `check-studio.mjs`. |
 
 Because the browser scripts share a scope, a top-level `const` or `let` name may be declared only once across all of them.
 
@@ -25,6 +25,7 @@ npm run check -- --keep  # also keep the screenshots
 1. **Syntax:** server, tools, browser scripts (each, and all together), shell scripts, JSON, CSS braces.
 2. **Throwaway server:** the state it reports, isolation of a second copy, refused requests, starting and closing a session.
 3. **Screens:** home, chat, Changes, Flow, Index, Terminal, Settings and New session at 1920x1080, 1366x768, 1024x768, 820x900 and 420x800. It fails on page or console errors, failed requests, missing, hidden or covered controls, and anything sticking out sideways.
+4. **Studio:** on a throwaway git clone of this folder inside the sandbox: a new idea's copy and branch, the chat's start options and environment, the idea waiting for the trust question and arriving once, reopening, both kinds of preview, the check runner, deleting (with and without commits or uncommitted files), and the dialog at all five sizes.
 
 On failure it prints where the screenshots and server log are. It needs `tmux`, `git`, and Chrome, Chromium, Edge or Brave (`CHROME=/path/to/browser` to choose). It does not need Claude Code or a network.
 
@@ -42,6 +43,21 @@ node tools/mock.mjs --default  # the same, looking like an everyday copy
 ```
 
 The real server runs on invented data: its own home folder, data folder, tmux socket directory and port, with a fake `claude` and a fake process list. Ctrl+C removes it all. New fixtures go in `fixtures()`.
+
+## Studio
+
+`server/studio.js` and `public/studio.js`. Each idea is a git worktree in `$QUBIC_HOME/build/<slug>` on the branch `mine/<slug>`, with `node_modules` linked to this copy's and excluded in `.git/info/exclude`. Records are in `$QUBIC_HOME/studio/builds.json`, the notebook in `$QUBIC_HOME/studio/notebook/`.
+
+| Part | How it is kept apart |
+|---|---|
+| Chat | A normal Qubic session marked `studio`, started with `--permission-mode plan`, its own settings (bypass mode disabled, `git push` denied) and a briefing. `TMUX` is removed and `TMUX_TMPDIR` points at a private folder, so tmux commands Claude runs reach neither Qubic's sessions nor yours. `QUBIC_HOME`, `QUBIC_SOCKET` and `QUBIC_PORT` point at throwaway values; `QUBIC_SNAP_DIR` keeps the status line working. Resuming applies all of this again. |
+| Idea | Typed into the chat only when Claude shows its own empty input box and has been quiet, so never into the trust question. Waits up to 10 minutes. |
+| Preview, sample data | This copy's `tools/mock.mjs --root <idea> --port <779x>`. |
+| Preview, real Claude | The idea's server with its own data folder, socket and tmux folder (`/tmp/qubic-studio-<uid>-<hash>/p`; tmux socket paths must stay short). |
+| Check | The idea's `npm run check` with a minimal environment, one at a time. |
+| Delete | Only folders inside `$QUBIC_HOME/build/`. Refused while files are uncommitted unless the caller states how many will be lost. |
+
+Previews survive a restart of Qubic and are picked up again if the process is still the one Studio started (checked through `/proc` or `/bin/ps`, never a `ps` from `PATH`).
 
 ## Running a second copy by hand
 

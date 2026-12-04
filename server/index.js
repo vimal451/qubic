@@ -13,6 +13,7 @@ import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
 import { mountFlows } from './flows.js';
 import { mountRelay } from './relay.js';
+import { mountStudio } from './studio.js';
 import { projectRoot, indexFile, indexStatus, loadIndex, graphData, fileInfo } from './indexer.js';
 
 const run = promisify(execFile);
@@ -44,6 +45,9 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 for (const k of Object.keys(process.env)) {
   if (/^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_\w+|SESSION_ATTENDED|EXECPATH|MESSAGING_\w+))$/.test(k)) delete process.env[k];
 }
+// Nor a Studio chat's settings (a Qubic started from inside one must keep its own snapshots).
+delete process.env.QUBIC_SNAP_DIR;
+delete process.env.QUBIC_STUDIO;
 
 fs.mkdirSync(SNAP_DIR, { recursive: true });
 
@@ -190,23 +194,33 @@ async function branchOf(cwd) {
   return value;
 }
 
-async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId } = {}) {
+let studio = null; // set once Studio is mounted
+async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, studio: studioSlug } = {}) {
   const id = reuseId || `s${crypto.randomBytes(4).toString('hex')}`;
+  // A Studio chat keeps being one when it is resumed: its own settings, briefing and environment.
+  studioSlug = studioSlug || loadMeta()[id]?.studio || null;
+  const launch = studioSlug ? studio?.launch(studioSlug) : null;
+  if (studioSlug && !launch) throw new Error('This Studio idea no longer exists.');
+  const prompts = [];
   // An indexed project: put the "use the code index" guidance in Claude's system prompt, so it
   // survives /clear and compaction and needs no message from the user.
   let indexed = false;
   try { indexed = !!indexStatus(projectRoot(cwd)); } catch { /* no index */ }
-  if (indexed) extraArgs = [...extraArgs, '--append-system-prompt', indexGuide()];
+  if (indexed) prompts.push(indexGuide());
+  if (launch) prompts.push(launch.prompt);
+  const env = { QUBIC_HOME: HOME, QUBIC_SOCKET: SOCKET, ...(launch?.env || {}) };
   await tmux(
     'new-session', '-d', '-s', id, '-c', cwd, '-x', '200', '-y', '50',
     '-e', `CLAUDE_DASH_ID=${id}`,
-    '-e', `QUBIC_HOME=${HOME}`,
-    '-e', `QUBIC_SOCKET=${SOCKET}`,
-    'claude', '--settings', SETTINGS_FILE, '--add-dir', UPLOAD_DIR, ...extraArgs,
+    ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    ...(launch?.wrap || []),
+    'claude', '--settings', launch?.settings || SETTINGS_FILE, '--add-dir', UPLOAD_DIR, ...(launch?.addDirs || []),
+    ...(launch?.args || []), ...extraArgs,
+    ...(prompts.length ? ['--append-system-prompt', prompts.join('\n\n')] : []),
   );
   await tmux('set-option', '-t', id, 'status', 'off');
   const meta = loadMeta();
-  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}) };
+  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(studioSlug ? { studio: studioSlug } : {}) };
   saveMeta(meta);
   return id;
 }
@@ -571,6 +585,7 @@ async function buildState() {
       name: m.name,
       color: m.color || null,
       cwd: m.cwd,
+      studio: m.studio || null,
       createdAt: m.createdAt,
       alive,
       status: alive ? statusOf(id) : 'stopped',
@@ -598,7 +613,7 @@ async function buildState() {
 const app = express();
 app.disable('x-powered-by');
 // Small bodies everywhere, except chat messages, which can be long pastes.
-const SEND_PATH = /^\/api\/(sessions\/[^/]+\/send|flows\/[^/]+)$/; // long messages and whole flow graphs
+const SEND_PATH = /^\/api\/(sessions\/[^/]+\/send|flows\/[^/]+|studio\/notebook)$/; // long messages and whole flow graphs
 const jsonSmall = express.json({ limit: '10kb' }), jsonBig = express.json({ limit: '1mb' });
 app.use((req, res, next) => (SEND_PATH.test(req.path) ? jsonBig : jsonSmall)(req, res, next));
 
@@ -1633,6 +1648,23 @@ const flows = mountFlows(app, {
 
 mountRelay(app, {
   HOME, ID_RE, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, sendToSession, replyMark, replySince, replyAfter, lastReply,
+});
+
+// Stop a session and forget it entirely (used when a Studio idea is deleted with its folder).
+async function forgetSession(id) {
+  try { await tmux('kill-session', '-t', id); } catch { /* already gone */ }
+  paneState.delete(id);
+  const meta = loadMeta();
+  delete meta[id];
+  saveMeta(meta);
+  try { fs.unlinkSync(path.join(SNAP_DIR, `${id}.json`)); } catch { /* none */ }
+  flows.forget(id);
+}
+
+studio = mountStudio(app, {
+  HOME, ROOT, ISOLATED, SNAP_DIR, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, sendToSession, startSession, forgetSession,
+  paneTail: (id) => paneState.get(id)?.tail || '',
+  sendKeys: (id, ...keys) => tmux('send-keys', '-t', id, ...keys),
 });
 
 server.listen(PORT, HOST, () => {

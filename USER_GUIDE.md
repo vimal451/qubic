@@ -207,6 +207,20 @@ These marks and pop-ups can be turned off with *Highlight the session* in Settin
 
 A session counts as "finished" after it has worked for more than 8 seconds and then stays idle for 6 seconds, so brief pauses between tool calls don't trigger alerts.
 
+## 5c. Studio: change Qubic itself
+
+The wrench button opens **Studio**. Qubic is a starting point: describe what you want different, and Claude builds it in a separate copy of Qubic while you keep using this one.
+
+1. **New idea**: give it a name and, if you like, say what you want. Qubic makes a copy of itself (a git worktree in `~/.qubic/build/`, on the branch `mine/<name>`) and opens a Claude chat in it.
+2. The first time, Claude asks whether to trust the new folder. Answer in the chat; your idea is sent after that. The chat starts in plan mode: Claude asks questions and proposes a plan before changing anything.
+3. **Try it** runs the copy on a port from 7790 to 7799 with made-up sessions. **Try with real Claude…** runs it with real sessions, after you confirm; its sessions list, data and tmux stay separate from this Qubic.
+4. **Run check** runs the copy's `npm run check`. If the idea changed the check itself, Studio says so.
+5. **Delete…** removes the copy and its chat. Uncommitted files need a second confirmation. A branch with commits is kept.
+
+The **Notebook** holds who you are, what you want and what you decided. Every Studio chat reads it and keeps it current.
+
+Studio works only in a git clone of Qubic whose last commit includes safe second copies, and not in a second copy. New ideas start from the last commit.
+
 ## 6. Usage limits (bottom right)
 
 - **Hourly** is Claude's 5-hour window; **Weekly** is the 7-day window.
