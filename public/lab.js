@@ -49,7 +49,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
         const v = await api('GET', '/api/lab/version');
         if (v.guard && v.guard.state !== 'switching' && v.guard.at >= t0 - 1000) { location.reload(); return; }
       } catch { /* restarting */ }
-      if (Date.now() - t0 > 90000) { waiting = null; toast('Qubic took long to restart. Reload the page.'); redraw(); return; }
+      if (Date.now() - t0 > 90000) { waiting = null; toast('Qubic is taking too long to restart. Reload the page.'); redraw(); return; }
       setTimeout(tick, 1000);
     };
     setTimeout(tick, 1500);

@@ -11,7 +11,7 @@ What everything on screen means and how to use it.
 - **Cards** — one per running session (the main area).
 - **Recent** — sessions you closed. Resume them any time.
 - **Running elsewhere** — Claude sessions started in other terminals. Adopt them to manage them here.
-- **Bottom right** — your Hourly and Weekly usage limits.
+- **Bottom right** — your Claude plan's session and weekly usage limits.
 - **Top right** — **New** starts a session, the flask opens **Lab** (change Qubic itself), the gear opens **Settings**.
 
 <img src="docs/animations/01-dashboard.gif" alt="The dashboard: one card per session, the dock along the top, usage limits at the bottom right" width="760">
@@ -47,7 +47,7 @@ Each session has its own ghost colour, and the ghost's look tells you what the s
 A Pac-Man eats pellets from left to right as a value grows.
 
 - On cards, the session header and the side panel the bar shows **context used**.
-- Bottom right it shows your **Hourly** and **Weekly** usage limits.
+- Bottom right it shows your **Session limit** and **Weekly limit**.
 - Eaten pellets are dim, remaining ones bright.
 - At **80% and above** the remaining pellets turn reddish — you're close to full.
 
@@ -253,7 +253,7 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 
 ## 6. Usage limits (bottom right)
 
-- **Hourly** is Claude's 5-hour window; **Weekly** is the 7-day window.
+- **Session limit** is your Claude plan's usage in the current 5-hour session window; **Weekly limit** is the 7-day window. Both count all your Claude use, not only Qubic's sessions.
 - Each shows a pellet bar, the percentage used, and **↻** the time until it resets (hover for the exact reset time).
 - They show `—` until a Qubic session has reported its first status update, and only where Claude Code reports rate limits for your plan.
 

@@ -397,9 +397,9 @@ function resetIn(sec) {
   const m = Math.ceil(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
   return d ? `${d}d ${h}h` : h ? `${h}h ${mm}m` : `${mm}m`;
 }
-function limitBox(label, d) {
+function limitBox(label, about, d) {
   const box = el('div', 'lim');
-  box.title = d?.resets_at ? `Resets ${new Date(d.resets_at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+  box.title = d?.resets_at ? `${about}. Resets ${new Date(d.resets_at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : about;
   const pct = d?.used_percentage;
   box.append(el('span', null, label), track(pct, { sm: true }), el('b', null, pct == null ? '—' : `${Math.round(pct)}%`));
   if (d?.resets_at) box.append(el('i', 'rst', `↻ ${resetIn(d.resets_at)}`));
@@ -407,7 +407,10 @@ function limitBox(label, d) {
 }
 function renderLimits() {
   const l = state.limits;
-  $('limits').replaceChildren(limitBox('Hourly', l?.five), limitBox('Weekly', l?.seven));
+  $('limits').replaceChildren(
+    limitBox('Session limit', 'Claude plan usage in the current 5-hour session window', l?.five),
+    limitBox('Weekly limit', 'Claude plan usage in the current 7-day window', l?.seven),
+  );
 }
 setInterval(renderLimits, 30000);
 
