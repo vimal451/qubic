@@ -20,6 +20,8 @@ Qubic runs entirely on your machine. Session data stays local.
 
 <img src="docs/animations/15-flow.gif" alt="A flow that runs tests and branches on the result" width="760">
 
+<img src="docs/animations/16-lab.gif" alt="Lab: describing a change to Qubic itself and getting a copy and a chat to build it" width="760">
+
 <img src="docs/animations/11-light-theme.gif" alt="Light theme" width="760">
 
 The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for more.
@@ -56,9 +58,14 @@ The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for 
 - **Notifications and sound** when a session finishes or needs your attention, with separate, selectable sounds, plus a `(n)` badge in the window title.
 - **Know which session**: the session that finished or needs you gets a marked card and dock tab, and a pop-up with an Open button.
 
+### Change Qubic itself
+- **Lab** (flask button): say what you want different in one sentence. You get your own copy of Qubic and a Claude chat that starts by planning with you. Try the copy with sample data or real Claude and run the checks, then keep it in your own version of Qubic, with one click back to stock. The Qubic you are using does not change until you choose.
+- **Mods**: small additions that survive updates, approved file by file.
+- **Updates and sharing**: take new versions of Qubic on top of your own, and share what you built as a recipe or a pull request.
+
 ### Customisation
 - Dark, light or system theme, and an animations-off mode.
-- **Lab** (flask button): change Qubic itself. Say what you want in one sentence; you get your own copy of Qubic and a Claude chat that starts by planning with you. Now and then Qubic asks whether you would like to change something (can be turned off). Try the copy with sample data or real Claude, run the checks, then keep it in your own version of Qubic, with one click back to stock. Add mods that survive updates, take updates, and share recipes or pull requests. The Qubic you are using does not change until you choose.
+- Alert sounds, desktop notifications, voice input and read-aloud, and an occasional Lab question (can be turned off).
 
 See the [User Guide](USER_GUIDE.md) for a walkthrough of every screen and symbol.
 
@@ -66,8 +73,8 @@ See the [User Guide](USER_GUIDE.md) for a walkthrough of every screen and symbol
 
 | Requirement | Notes |
 |---|---|
-| Linux or macOS | Windows is not supported. |
-| [Node.js](https://nodejs.org) | Version 20 or newer. Tested on v25 and v26. |
+| macOS or Linux | Tested on macOS and Debian 12. Windows is not supported. |
+| [Node.js](https://nodejs.org) | Version 20 or newer. Tested on v22, v25 and v26. |
 | tmux | **Required for every session** (new, resumed and adopted), not only adopting: each session runs inside it. It is not installed by default on macOS or many Linux systems. Install with `sudo apt install tmux` (Debian/Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS), and check with `tmux -V`. |
 | Claude Code | Installed and signed in, with `claude` on your `PATH`. |
 | C/C++ build tools and Python | Needed by `npm install` to build `node-pty` (`build-essential` on Debian/Ubuntu, Xcode command line tools on macOS). |
@@ -85,6 +92,8 @@ bin/qubic.sh
 Clone it with git rather than downloading a ZIP: Lab, your own version and updates need a git clone.
 
 `bin/qubic.sh` starts the server if it is not already running and opens Qubic in its own window (on macOS: Google Chrome, Chromium, Brave or Edge, otherwise your default browser). Alternatively, run `npm start` and open <http://127.0.0.1:7777>.
+
+Select **New** to start a session: choose a name and a folder (you can browse for it), and Claude Code starts there.
 
 ### The `qubic` command
 
@@ -108,8 +117,6 @@ If you move the project folder, create the link again.
 - If the project arrived through a chat app or a download, macOS may refuse to run the scripts (`operation not permitted`). Check the files, then run `xattr -d com.apple.quarantine bin/*`.
 - Do not copy `node_modules` between machines. If `node-pty` fails to load after `npm install`, build it with `cd node_modules/node-pty && npx node-gyp rebuild`.
 - Do not run Qubic from the Trash or move its folder while it is running.
-
-Select **New** to start a session: choose a name and a folder (you can browse for it), and Claude Code starts there.
 
 ## Configuration
 
@@ -183,6 +190,8 @@ tools/                    npm run check: sandbox (mock backend), headless browse
 | Adopt reports that a new session could not start | Your original session was left running. If the message mentions permissions, stop Qubic, run `tmux -L qubic kill-server` (this ends running Qubic sessions; resume them from Recent) and start Qubic again. |
 | An error mentions `tmux` when starting or adopting a session | tmux is not installed. Install it (see Requirements), then start Qubic again. |
 | `npm install` fails building `node-pty` | Install a C/C++ toolchain and Python, then retry. |
+| Lab says it is not available | Lab needs a git clone of Qubic (see Getting started) and does not run in a second copy. The dialog gives the reason. |
+| Qubic does not open after you switched versions | Run `qubic rescue`: it goes back to stock Qubic without mods. Your data is backed up before every switch. |
 | Terminals are running but no sessions appear | They are listed under *Running elsewhere*. Select **Adopt** to manage one in Qubic. |
 | Usage limits show `—` | They appear after a Qubic session reports its first status update, and only on plans where Claude Code reports rate limits. |
 | A change does not show up | Hard-refresh with Ctrl+Shift+R. Server changes require a restart. |

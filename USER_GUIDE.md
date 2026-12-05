@@ -33,7 +33,7 @@ What everything on screen means and how to use it.
 
 ### Ghosts — session state
 
-Each session has its own ghost colour. Its look tells you what it's doing: Click the ghost at the top left of a session to pick its colour from 8 (or **Auto** to go back to the default). The choice is remembered.
+Each session has its own ghost colour, and the ghost's look tells you what the session is doing. Click the ghost at the top left of a session to pick its colour from 8 (or **Auto** to go back to the default). The choice is remembered.
 
 | Ghost | Means |
 |---|---|
@@ -69,7 +69,7 @@ Click a card to zoom into it. **Back** (or **Alt+←**) zooms back out.
 - **Chat tab** — the buttons under the message box show only an icon; point at one to see its label.
   - Type in the box at the bottom. **Enter** sends, **Shift+Enter** adds a new line.
   - Claude's replies appear as formatted text. Tool calls appear as one-line rows; click one to expand its output.
-  - **Review before you accept:** when Claude asks to edit or create a file, the *Claude is waiting for you* card shows a diff of the exact change (file, line numbers, red/green lines, +/− counts) above **Confirm** and **Decline**, so you can check it before anything is written. For a shell command it shows the full command. The home card shows a compact preview with the same buttons. *Terminal view* under the diff shows the raw terminal text. Qubic reads this from the permission dialog on the session's terminal screen (Claude Code only records a change in its transcript after you approve it), so it shows what the terminal shows, and falls back to the raw terminal text if a dialog looks different. The **Changes** tab shows changes that have already been applied.
+  - **Review before you accept:** when Claude asks to edit or create a file, the *Claude is waiting for you* card shows a diff of the exact change (file, line numbers, red/green lines, +/− counts) above Claude's options, so you can check it before anything is written. Click an option (for example **Yes** or **Yes, allow all edits during this session**), or move the highlight with ↑ ↓ and choose **Confirm** (Enter); **Decline** (Esc) says no. For a shell command it shows the full command. The home card shows a compact preview with the same buttons. *Terminal view* under the diff shows the raw terminal text. Qubic reads this from the permission dialog on the session's terminal screen (Claude Code only records a change in its transcript after you approve it), so it shows what the terminal shows, and falls back to the raw terminal text if a dialog looks different. The **Changes** tab shows changes that have already been applied.
 
     <img src="docs/animations/06-review-before-approve.gif" alt="Reviewing a proposed edit before approving it" width="760">
 
@@ -98,7 +98,7 @@ Click a card to zoom into it. **Back** (or **Alt+←**) zooms back out.
   - Code blocks have a language label, light syntax colouring and a **Copy** button; tables render as tables.
   - **Interrupt** (button, or **Ctrl+C**) stops Claude mid-task — it sends Esc, like in the terminal. Ctrl+C only interrupts while Claude is working and nothing is selected, so copying selected text still works. In the Terminal tab Ctrl+C goes to the terminal as usual.
   - **Voice:** click the microphone to dictate into the chat box; click it again to stop. Or **hold the Space bar** (with the chat box empty) to talk and release it to stop — a quick tap does nothing, and once there is text in the box Space types spaces as usual. It can be switched off in Settings (*Hold Space to talk*). Turn on *Voice: send when I stop talking* in Settings to send automatically. Turn on *Read replies aloud* to hear Claude's new replies (code blocks are skipped). Dictation uses the browser's speech recognition — in Chrome the audio is processed by Google's speech service, so it needs an internet connection and microphone permission. The mic button is hidden if the browser doesn't support it.
-  - When Claude asks for permission, a **"Claude is waiting for you"** card shows the question with **Confirm**, **Decline** and **Open terminal** buttons.
+  - Any other question from Claude appears in the same **Claude is waiting for you** card, with its options, **Confirm**, **Decline** and **Open terminal**.
 - **Changes tab** — every file changed since the last commit (the count shows on the tab). Pick a file on the left to see a coloured diff with line numbers. It refreshes every few seconds. Only available when the folder is a git repository.
 
   <img src="docs/animations/05-changes-list.gif" alt="The Changes tab with a coloured diff" width="760">
@@ -185,26 +185,37 @@ Click the gear (top right).
 
 <img src="docs/animations/08-settings.gif" alt="The settings dialog" width="760">
 
-- **Lab reminders** — now and then, ask whether you would like to change something in Qubic (Sometimes / Off).
-- **Default view** — where a session opens the first time (Chat or Terminal). After that it reopens on the tab you last used.
-- **While Claude works** — a ring around the message box, or a line above it.
-- **Previous chat shortcut** — change the keys that flip between your last two chats (default **Alt + 0**).
+**Appearance**
+
 - **Theme** — Dark, Light or System.
+- **Animations** — turn them off for a still, calm interface: no ghost movement, no chomping, no zoom, no arcade strip. The page reloads when you change this.
+- **While Claude works** — a ring around the message box, or a text line above it.
 
 <img src="docs/animations/11-light-theme.gif" alt="The light theme" width="760">
 
-- **Animations** — turn them off for a still, calm interface: no ghost movement, no chomping, no zoom, no arcade strip. The page reloads when you change this.
+**Sessions**
+
+- **Default view** — where a session opens the first time (Chat or Terminal). After that it reopens on the tab you last used.
+- **Previous chat shortcut** — change the keys that flip between your last two chats (default **Alt + 0**).
+- **Lab reminders** — now and then, ask whether you would like to change something in Qubic (Sometimes / Off).
+- **Compact button on cards** — show it on every card, or only above 70% context.
+
+**Alerts**
+
+- **Highlight the session** — mark the card and dock tab, and show a pop-up with an **Open** button (see below).
 - **Desktop notifications** — the browser asks permission when you switch it on. You get an alert when a session **finishes** or **needs you**, but only if you are not already looking at that session. Clicking it jumps to the session.
-- **Voice** — *send when I stop talking*, *read replies aloud* and *hold Space to talk* (see the chat section).
 - **Sound** — on/off, and a separate sound for each event, each with a **Test** button. *Work finished* is soft and rising (Chime, Soft bell, Success arpeggio or Pac-Man waka). *Action required* is sharper and repeats (Alert, Two-tone siren, Triple knock or Pac-Man oops), so you can tell them apart without looking.
-- The window title shows `(n)` when *n* sessions are waiting for you.
+
+**Voice** — *Hold Space to talk*, *Send when I stop talking* and *Read replies aloud* (see the chat section).
+
+The window title shows `(n)` when *n* sessions are waiting for you.
 
 **Which session was it?** When a session finishes or needs you and you aren't already looking at it:
 - Its **card** gets a coloured ring (green for finished, yellow for needs you) and a badge — **✓ finished** or **needs you**. A *finished* mark stays until you open that session, click the badge to dismiss it, or Claude starts working on it again. A *needs you* mark stays as long as Claude is waiting.
 - Its **dock tab** at the top gets a glowing dot in the same colour.
 - A **pop-up** at the top right names the session ("login-form — finished") with an **Open** button. It goes away by itself after about 10 seconds (20 for *needs you*), when you click ×, or when you open the session. Up to four pop-ups are shown at once.
 
-These marks and pop-ups can be turned off with *Highlight the session* in Settings.
+These marks and pop-ups can be turned off with *Highlight the session*.
 
 A session counts as "finished" after it has worked for more than 8 seconds and then stays idle for 6 seconds, so brief pauses between tool calls don't trigger alerts.
 
@@ -212,8 +223,10 @@ A session counts as "finished" after it has worked for more than 8 seconds and t
 
 The flask button opens **Lab**. Qubic is a starting point: describe what you want different, and Claude builds it in a separate copy of Qubic while you keep using this one.
 
-1. Type what you would like to change, in a sentence, and choose **Start** (or Ctrl/Cmd+Enter). The first words become the idea's name. Qubic makes a copy of itself (a git worktree in `~/.qubic/build/`, on the branch `mine/<name>`) and opens a Claude chat in it.
-2. The first time, Claude asks whether to trust the new folder. Answer in the chat; your idea is sent after that. The chat starts in plan mode: Claude asks questions and proposes a plan before changing anything.
+<img src="docs/animations/16-lab.gif" alt="Starting an idea in Lab: a copy of Qubic and a Claude chat to plan it with" width="760">
+
+1. Type what you would like to change, in a sentence, and choose **Start** (or Ctrl/Cmd+Enter). The first words become the idea's name. Qubic makes a copy of itself (a git worktree in `~/.qubic/build/`, on the branch `mine/<name>`) and opens a Claude chat in it. The idea is listed under **Your ideas**; **Open chat** takes you back to its chat.
+2. The first time, Claude asks whether to trust the new folder. Answer it in the chat or with **Accept** on the card; your idea is sent after that. The chat starts in plan mode: Claude asks questions and proposes a plan before changing anything.
 3. **Try it** runs the copy on a port from 7790 to 7799 with made-up sessions. **Try with real Claude…** runs it with real sessions, after you confirm; its sessions list, data and tmux stay separate from this Qubic.
 4. **Run check** runs the copy's `npm run check`. If the idea changed the check itself, Lab says so.
 5. **Delete…** removes the copy and its chat. Uncommitted files need a second confirmation. A branch with commits is kept.
@@ -231,7 +244,7 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 - **Look for updates** and **Update…** take new versions of Qubic and combine them with yours, checked first.
 - **If Qubic will not open**: run `qubic rescue` in a terminal. It goes back to stock without mods. Your data is saved before every switch and can be put back from the same place.
 
-**Mods** are small additions (a button, a style, an API route) in their own folder, `~/.qubic/mods/<name>`. They survive updates. A mod runs only after you choose **Review and approve…**, and if its files change Qubic asks again. **Restart without mods** (or `qubic start --safe`) starts Qubic with none. How to write one: [docs/MODS.md](docs/MODS.md).
+**Mods** are small additions (a button, a style, an API route) in their own folder, `~/.qubic/mods/<name>`. They survive updates. An idea that only adds a mod offers **Install as mod** instead of **Keep it**. A mod runs only after you choose **Review and approve…**, and if its files change Qubic asks again. **Restart without mods** (or `qubic start --safe`) starts Qubic with none. How to write one: [docs/MODS.md](docs/MODS.md).
 
 **Share** what you built from an idea's **Share…**:
 
