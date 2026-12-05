@@ -30,7 +30,7 @@ The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for 
 
 ### Session overview
 - **Live session cards** showing state (idle, working, needs you), context usage, git branch, model, cost and active time.
-- **Usage limits**: your Claude plan's session limit (the 5-hour window) and weekly limit, with a countdown to the next reset.
+- **Usage limits**: your Claude plan's usage, shown as **Session** (the 5-hour window) and **Weekly**, with a countdown to the next reset.
 - **Adopt** Claude Code sessions already running in other terminals, and **resume** closed sessions from the Recent list.
 - **Rename** sessions and open a **project info** drawer (language, scripts, git status, recent commits).
 
