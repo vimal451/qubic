@@ -408,8 +408,8 @@ function limitBox(label, about, d) {
 function renderLimits() {
   const l = state.limits;
   $('limits').replaceChildren(
-    limitBox('Session limit', 'Claude plan usage in the current 5-hour session window', l?.five),
-    limitBox('Weekly limit', 'Claude plan usage in the current 7-day window', l?.seven),
+    limitBox('Session', 'Claude plan usage in the current 5-hour session window', l?.five),
+    limitBox('Weekly', 'Claude plan usage in the current 7-day window', l?.seven),
   );
 }
 setInterval(renderLimits, 30000);

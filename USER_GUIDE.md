@@ -47,7 +47,7 @@ Each session has its own ghost colour, and the ghost's look tells you what the s
 A Pac-Man eats pellets from left to right as a value grows.
 
 - On cards, the session header and the side panel the bar shows **context used**.
-- Bottom right it shows your **Session limit** and **Weekly limit**.
+- Bottom right it shows your **Session** and **Weekly** usage limits.
 - Eaten pellets are dim, remaining ones bright.
 - At **80% and above** the remaining pellets turn reddish — you're close to full.
 
@@ -253,7 +253,7 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 
 ## 6. Usage limits (bottom right)
 
-- **Session limit** is your Claude plan's usage in the current 5-hour session window; **Weekly limit** is the 7-day window. Both count all your Claude use, not only Qubic's sessions.
+- **Session** is your Claude plan's usage in the current 5-hour session window; **Weekly** is the 7-day window. Both count all your Claude use, not only Qubic's sessions.
 - Each shows a pellet bar, the percentage used, and **↻** the time until it resets (hover for the exact reset time).
 - They show `—` until a Qubic session has reported its first status update, and only where Claude Code reports rate limits for your plan.
 
