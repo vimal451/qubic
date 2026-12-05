@@ -201,4 +201,8 @@ tools/                    npm run check: sandbox (mock backend), headless browse
 
 Issues and pull requests are welcome. Please open an issue to discuss larger changes before starting work.
 
+## License
+
+Qubic is open source under the [MIT License](LICENSE): you may use, copy, change and share it, including commercially, as long as the copyright notice is kept.
+
 Current version: 0.1.0
