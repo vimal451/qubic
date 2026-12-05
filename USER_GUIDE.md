@@ -241,7 +241,7 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 
 - **Use my version…** restarts Qubic on your version. Your sessions keep running. If it does not start within 30 seconds, Qubic goes back by itself and tells you why.
 - **Back to stock…** returns to the Qubic you installed.
-- **Look for updates** and **Update…** take new versions of Qubic and combine them with yours, checked first.
+- **Look for updates** and **Update…** take new versions of Qubic and combine them with yours, checked first. If a new version needs other packages, they are installed before it starts (this needs the internet). If Qubic says its packages are out of date, run `npm install` in its folder, then `qubic restart`.
 - **If Qubic will not open**: run `qubic rescue` in a terminal. It goes back to stock without mods. Your data is saved before every switch and can be put back from the same place.
 
 **Mods** are small additions (a button, a style, an API route) in their own folder, `~/.qubic/mods/<name>`. They survive updates. An idea that only adds a mod offers **Install as mod** instead of **Keep it**. A mod runs only after you choose **Review and approve…**, and if its files change Qubic asks again. **Restart without mods** (or `qubic start --safe`) starts Qubic with none. How to write one: [docs/MODS.md](docs/MODS.md).

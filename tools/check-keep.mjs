@@ -30,13 +30,17 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     fs.copyFileSync(from, path.join(dir, f));
   }
   git(dir, 'init', '-q', '-b', 'main'); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'Qubic as it is now');
-  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'));
+  // Its own copy of the packages: updates install into it, and must never touch the real ones.
+  if (process.platform === 'darwin') execFileSync('cp', ['-cR', path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules')]);
+  else fs.cpSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'), { recursive: true, verbatimSymlinks: true });
   fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), 'node_modules\n');
   git(top, 'init', '-q', '--bare', '-b', 'main', upstream); git(top, 'init', '-q', '--bare', '-b', 'main', fork);
   git(dir, 'remote', 'add', 'origin', `file://${upstream}`);
   git(dir, 'push', '-q', '-u', 'origin', 'main');
 
-  let mock = await startMock({ root: dir, isDefault: true });
+  // npm never reaches the network or the real cache from here.
+  const npmEnv = { npm_config_cache: path.join(top, 'npm-cache'), npm_config_offline: 'true', npm_config_update_notifier: 'false' };
+  let mock = await startMock({ root: dir, isDefault: true, extraEnv: npmEnv });
   const data = path.join(mock.home, '.qubic');
   // After a switch the server is started by the guard, not by the mock: stop that one too.
   cleanups.push(() => { try { process.kill(Number(fs.readFileSync(path.join(data, 'server.pid'), 'utf8')), 'SIGKILL'); } catch { /* gone */ } });
@@ -208,6 +212,58 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     assert(git(dir, 'show', 'my-qubic:docs/NEWS.md').includes('upstream') && git(dir, 'show', 'my-qubic:README.md').includes('Kept from an idea.'), 'my-qubic lacks the update or the idea');
     assert(sha('main') === git(upstream, 'rev-parse', 'main').trim(), 'stock did not move to the update');
     assert((await version()).upstream.behind === 0, 'still behind');
+  });
+
+  await step('an update that needs other packages installs them; one whose packages cannot be installed changes nothing', async () => {
+    const other = path.join(top, 'other');
+    const realLock = fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8');
+    // A tiny package as a local file, so nothing is downloaded.
+    const tarball = (ver) => {
+      const src = path.join(top, `pkg-${ver}`, 'package');
+      fs.mkdirSync(src, { recursive: true });
+      fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({ name: 'qubic-check-dep', version: ver, main: 'index.js' }));
+      fs.writeFileSync(path.join(src, 'index.js'), `module.exports = '${ver}';\n`);
+      fs.mkdirSync(path.join(other, 'vendor'), { recursive: true });
+      const file = path.join(other, 'vendor', `qubic-check-dep-${ver}.tgz`);
+      execFileSync('tar', ['-czf', file, '-C', path.dirname(src), 'package']);
+      return file;
+    };
+    const needs = (ver) => {
+      const f = path.join(other, 'package.json'), p = JSON.parse(fs.readFileSync(f, 'utf8'));
+      p.dependencies['qubic-check-dep'] = `file:vendor/qubic-check-dep-${ver}.tgz`;
+      fs.writeFileSync(f, `${JSON.stringify(p, null, 2)}\n`);
+      // Its own cache: Qubic's installs must find the package file in the version, not left over in a cache.
+      execFileSync('npm', ['install', '--package-lock-only', '--no-audit', '--no-fund'], { cwd: other, env: { ...env, ...npmEnv, npm_config_cache: path.join(top, 'npm-cache-upstream') }, stdio: 'pipe' });
+    };
+    const installed = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', 'qubic-check-dep', 'package.json'), 'utf8')).version; } catch { return null; } };
+    const push = (msg) => { git(other, 'add', '-A'); git(other, 'commit', '-qm', msg); git(other, 'push', '-q', 'origin', 'main'); };
+
+    tarball('1.0.0'); needs('1.0.0'); push('Needs a package');
+    await api('POST', '/api/lab/version/fetch');
+    let t0 = Date.now();
+    let r = await api('POST', '/api/lab/version/update', null, 600000);
+    assert(r.status === 200 && r.body.updated, `update failed: ${r.status} ${r.body.error} ${(r.body.output || '').slice(-400)}`);
+    if (r.body.switching) await settled(t0, 300000);
+    let v = await version();
+    assert(installed() === '1.0.0', `the new package was not installed: ${installed()}`);
+    assert(v.running && v.packages.length === 0 && head() === sha(v.running.label === 'mine' ? 'my-qubic' : 'main'), `not running the update with its packages: ${JSON.stringify(v.packages)}`);
+    assert(git(dir, 'status', '--porcelain').trim() === '', 'installing changed tracked files');
+
+    // The next version names a package file that is not there: npm install fails.
+    const missing = tarball('1.1.0'); needs('1.1.0'); fs.unlinkSync(missing); push('Needs a package that cannot be installed');
+    await api('POST', '/api/lab/version/fetch');
+    const [m0, s0] = [sha('main'), sha('my-qubic')];
+    t0 = Date.now();
+    r = await api('POST', '/api/lab/version/update', null, 600000);
+    if (r.body.switching) await settled(t0, 300000); // only if it wrongly went ahead: let it finish before failing
+    assert(r.status === 409 && /packages/.test(r.body.error) && sha('main') === m0 && sha('my-qubic') === s0, `an update whose packages failed went in: ${r.status} ${JSON.stringify(r.body).slice(0, 300)} main ${m0.slice(0, 7)}→${sha('main').slice(0, 7)} mine ${s0.slice(0, 7)}→${sha('my-qubic').slice(0, 7)} lock@main: ${git(dir, 'show', 'main:package-lock.json').includes('1.1.0')}`);
+    // The same version through the guard directly: it goes back, packages and all.
+    t0 = Date.now();
+    try { execFileSync(path.join(data, 'guard', 'qubic-guard'), ['switch', 'origin/main', 'stock'], { env: mock.env, timeout: 300000, stdio: 'pipe' }); } catch { /* reports through status.json */ }
+    const done = await settled(t0, 120000);
+    assert(done.st.state === 'failed' && /packages could not be installed/.test(done.st.reason), `not reported: ${JSON.stringify(done.st).slice(0, 300)}`);
+    assert(head() === m0 && installed() === '1.0.0' && done.v.packages.length === 0, `not back on the previous version and its packages: ${installed()}`);
+    assert(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8') === realLock && !fs.existsSync(path.join(ROOT, 'node_modules', 'qubic-check-dep')), 'the real copy was touched');
   });
 
   // ---------- mods ----------
