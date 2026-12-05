@@ -49,7 +49,8 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
         const v = await api('GET', '/api/lab/version');
         if (v.guard && v.guard.state !== 'switching' && v.guard.at >= t0 - 1000) { location.reload(); return; }
       } catch { /* restarting */ }
-      if (Date.now() - t0 > 90000) { waiting = null; toast('Qubic is taking too long to restart. Reload the page.'); redraw(); return; }
+      // A version with other packages installs them before it starts: allow a few minutes.
+      if (Date.now() - t0 > 300000) { waiting = null; toast('Qubic is taking too long to restart. Reload the page.'); redraw(); return; }
       setTimeout(tick, 1000);
     };
     setTimeout(tick, 1500);
@@ -226,6 +227,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       box.append(el('div', 'st-bad', g.tried ? `"${LABEL[g.tried] || g.tried}" did not start, so Qubic went back.` : 'The last switch did not work.'));
       if (g.reason) { const det = el('details', 'st-det'); det.append(el('summary', null, 'Why'), el('pre', 'st-out', g.reason)); box.append(det); }
     }
+    if (ver.packages?.length) box.append(el('div', 'st-warn', `Qubic's packages are out of date (${ver.packages.slice(0, 3).join(', ')}${ver.packages.length > 3 ? ', …' : ''}). Run npm install in Qubic's folder, then qubic restart.`));
     if (ver.data?.newer) box.append(el('div', 'st-warn', `The data folder was written by a newer Qubic (format ${ver.data.stored}; this one reads ${ver.data.format}). Some things may look wrong. Backups are below.`));
     if (ver.upstream) {
       const u = ver.upstream;
@@ -270,7 +272,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
         await api('POST', '/api/lab/version/switch', { to }); waitRestart(`Switching to ${LABEL[to]}.`);
       }));
     } else if (confirm.kind === 'update') {
-      box.append(el('p', null, `Take ${ver.upstream.behind} update(s) from ${ver.upstream.ref}.${ver.mine ? ' They are combined with your version and checked first; if that fails, nothing changes.' : ''} Then Qubic restarts.`));
+      box.append(el('p', null, `Take ${ver.upstream.behind} update(s) from ${ver.upstream.ref}.${ver.mine ? ' They are combined with your version and checked first; if that fails, nothing changes.' : ''} Then Qubic restarts. If the update needs other packages, they are installed first (this needs the internet and can take a minute).`));
       row.append(cancel, button('solid', 'Update', async () => {
         confirm = null;
         const r = await api('POST', '/api/lab/version/update');

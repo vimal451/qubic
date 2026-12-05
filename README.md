@@ -112,6 +112,17 @@ qubic rescue     # back to stock Qubic without mods, when Qubic will not open
 
 If you move the project folder, create the link again.
 
+### Updating Qubic
+
+Use **Lab → Your Qubic → Look for updates**, then **Update…**. It takes the new version, combines it with any changes you kept, checks it, installs any packages it needs, and restarts, going back by itself if the new version does not start.
+
+From a terminal:
+
+```bash
+git pull
+qubic restart    # installs any packages the new version needs, then restarts
+```
+
 ### macOS notes
 
 - If the project arrived through a chat app or a download, macOS may refuse to run the scripts (`operation not permitted`). Check the files, then run `xattr -d com.apple.quarantine bin/*`.
@@ -169,6 +180,7 @@ Run `npm run check` after a change. How to run a safe second copy and what the c
 bin/qubic                 start [--safe] | stop | restart | status | rescue
 bin/qubic.sh              Starts the server and opens the app window
 bin/qubic-index.js        Code index command line, used by Claude
+bin/qubic-deps.mjs        Checks installed packages against package-lock.json and installs what differs
 bin/dash-statusline.sh    Status line wrapper that records data for the dashboard
 server/index.js           HTTP API, WebSocket terminal bridge, tmux and transcript handling
 server/flows.js           Flow engine: stores flows and runs their blocks

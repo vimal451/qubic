@@ -17,7 +17,8 @@ if ! is_up; then
   Install it with:  sudo apt install tmux   (Debian/Ubuntu)
                     sudo dnf install tmux   (Fedora)
                     brew install tmux       (macOS)"
-  [ -d node_modules ] || fail "dependencies are not installed. Run:  npm install"
+  # Install what package-lock.json asks for when node_modules differs: a first start, or after git pull.
+  node bin/qubic-deps.mjs . --install || fail "its packages could not be installed (see above). Run:  npm install"
 
   mkdir -p "$DATA" || fail "cannot create the data directory $DATA"
   nohup node server/index.js >"$LOG" 2>&1 &

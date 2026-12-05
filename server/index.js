@@ -17,6 +17,7 @@ import { mountLab } from './lab.js';
 import { mountVersion, MY_BRANCH } from './version.js';
 import { mountMods } from './mods.js';
 import { mountShare } from './share.js';
+import { outdated } from '../bin/qubic-deps.mjs';
 import { projectRoot, indexFile, indexStatus, loadIndex, graphData, fileInfo } from './indexer.js';
 
 const run = promisify(execFile);
@@ -1708,6 +1709,8 @@ app.post('/api/lab/builds/:slug/install-mod', (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Qubic running at http://${HOST}:${PORT}${SAFE ? ' (safe mode: no mods)' : ''}`);
+  const stale = outdated(ROOT);
+  if (stale.length) console.warn(`Packages are out of date (${stale.slice(0, 5).join(', ')}). Run npm install, then qubic restart.`);
   // So the guard can stop exactly this server.
   fs.writeFileSync(path.join(HOME, 'server.pid'), String(process.pid));
 });

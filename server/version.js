@@ -9,9 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { outdated } from '../bin/qubic-deps.mjs';
 
 const run = promisify(execFile);
-const GUARD_VERSION = 2;
+const GUARD_VERSION = 3;
 export const MY_BRANCH = 'my-qubic';
 
 // Shell-quote for the guard's settings file.
@@ -64,6 +65,8 @@ restore_data() { # backups from before Lab was renamed keep its files under stud
   cp -p "$1"/*.json "$DATA/" 2>/dev/null; mkdir -p "$DATA/lab"
   cp -p "$1"/studio/*.json "$DATA/lab/" 2>/dev/null; cp -p "$1"/lab/*.json "$DATA/lab/" 2>/dev/null; return 0; }
 tail_log() { tail -n 25 "$LOG" 2>/dev/null; }
+# Install the packages the checked-out version asks for, when they differ from node_modules (offline check).
+deps() { [ -f "$G/deps.mjs" ] || return 0; "$NODE" "$G/deps.mjs" "$ROOT" --install >>"$LOG" 2>&1; }
 
 mkdir "$G/lock" 2>/dev/null || { say "$G/busy.json" state busy; exit 1; }
 trap 'rmdir "$G/lock" 2>/dev/null' EXIT
@@ -82,17 +85,22 @@ case "$cmd" in
     backup; stop_server
     # Stock is checked out as its branch, so the folder is left as it was before any switch.
     if [ "$label" = stock ] && [ "$(git rev-parse "$STOCK")" = "$target" ]; then co="$STOCK"; else co="--detach $target"; fi
-    if git checkout -q $co && start_server; then
+    why=""
+    if ! git checkout -q $co; then why="It could not be checked out."
+    elif ! deps; then why="Its packages could not be installed (npm install needs the internet).
+$(tail_log)"
+    elif ! start_server; then why="$(tail_log)"; fi
+    if [ -z "$why" ]; then
       echo "$label" > "$G/label"
       say "$STATUS" state ok label "$label" commit "$target" prev "$prev" prevLabel "$prevlabel" backup "$B"
     else
-      why="$(tail_log)"; stop_server
-      git checkout -q -f "$prevref" 2>/dev/null || git checkout -q -f --detach "$prev"; restore_data "$B"; start_server
+      stop_server
+      git checkout -q -f "$prevref" 2>/dev/null || git checkout -q -f --detach "$prev"; deps; restore_data "$B"; start_server
       say "$STATUS" state failed label "$prevlabel" commit "$prev" tried "$label" triedCommit "$target" backup "$B" reason "The new version did not start, so Qubic went back to the previous one.
 $why"
     fi ;;
   restart)
-    stop_server
+    deps; stop_server
     if start_server "\${2:-}"; then say "$STATUS" state ok label "$(cat "$G/label" 2>/dev/null || echo unknown)" commit "$(git rev-parse HEAD)" safe "\${2:-}"
     else say "$STATUS" state failed reason "Qubic did not start again.
 $(tail_log)"; fi ;;
@@ -104,6 +112,7 @@ $(tail_log)"; fi ;;
     stop_server; backup
     [ -n "$(git status --porcelain)" ] && git -c user.name=Qubic -c user.email=qubic@localhost stash push -q -u -m "qubic-rescue $(date)"
     git checkout -q -f "$STOCK" && echo stock > "$G/label"
+    deps || echo "Packages could not be installed; starting with the ones there. See $LOG"
     if start_server safe; then say "$STATUS" state ok label stock commit "$(git rev-parse HEAD)" safe safe rescued yes backup "$B"
       echo "Qubic is back on stock, without mods: http://127.0.0.1:$PORT"
     else say "$STATUS" state failed reason "Rescue could not start Qubic.
@@ -131,6 +140,8 @@ export function mountVersion(app, d) {
     let have = 0;
     try { have = Number(fs.readFileSync(f, 'utf8').match(/qubic-guard v(\d+)/)?.[1] || 0); } catch { /* none */ }
     if (have < GUARD_VERSION) fs.writeFileSync(f, GUARD, { mode: 0o755 });
+    // The guard checks packages with this copy, so it works whatever version is checked out.
+    try { fs.copyFileSync(path.join(d.ROOT, 'bin', 'qubic-deps.mjs'), path.join(G, 'deps.mjs')); } catch { /* older checkout */ }
     fs.writeFileSync(path.join(G, 'qubic-rescue'), `#!/bin/bash\n# Back to stock Qubic, without mods. Use this when Qubic will not open.\nexec "$(dirname "$0")/qubic-guard" rescue\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(G, 'guard.env'), [
       `ROOT=${q(d.ROOT)}`, `PORT=${q(d.PORT)}`, `DATA=${q(d.HOME)}`, `NODE=${q(process.execPath)}`, `STOCK=${q(stockBranch())}`,
@@ -169,6 +180,7 @@ export function mountVersion(app, d) {
       upstream: upstream ? { ref: upstream, behind, fetchedAt: vstate.fetchedAt || null } : null,
       guard: status, busy, backups, rescue: path.join(G, 'qubic-rescue'),
       data: d.dataFormat(),
+      packages: outdated(d.ROOT),
     };
   }
 
@@ -188,8 +200,16 @@ export function mountVersion(app, d) {
         await git(dir, 'merge', '--abort').catch(() => {});
         throw Object.assign(new Error(`These files changed in both, so they could not be combined: ${files.join(', ') || 'unknown'}. Ask the idea's chat to bring in your version and resolve them.`), { code: 409, conflicts: files });
       }
-      fs.symlinkSync(path.join(d.ROOT, 'node_modules'), path.join(dir, 'node_modules'));
       const env = { PATH: process.env.PATH, HOME: os.homedir(), LANG: process.env.LANG || 'en_US.UTF-8', ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}) };
+      fs.symlinkSync(path.join(d.ROOT, 'node_modules'), path.join(dir, 'node_modules'));
+      if (outdated(dir).length) {
+        // The combined version asks for other packages: check it with those, on a copy, not on the running ones.
+        fs.unlinkSync(path.join(dir, 'node_modules'));
+        await fs.promises.cp(path.join(d.ROOT, 'node_modules'), path.join(dir, 'node_modules'), { recursive: true, verbatimSymlinks: true });
+        const inst = await run(process.execPath, [path.join(d.ROOT, 'bin', 'qubic-deps.mjs'), dir, '--install'], { cwd: dir, env: { ...process.env, ...env }, timeout: 600000, maxBuffer: 8 << 20 }).then(
+          () => null, (e) => `${e.stdout || ''}${e.stderr || ''}` || e.message);
+        if (inst) throw Object.assign(new Error('The new version needs packages that could not be installed (npm install needs the internet), so nothing was changed.'), { code: 409, output: inst.slice(-6000) });
+      }
       const check = await run(process.execPath, ['tools/check.mjs', '--quick'], { cwd: dir, env, timeout: 180000, maxBuffer: 8 << 20 }).then(
         (r) => ({ ok: true, output: r.stdout }), (e) => ({ ok: false, output: `${e.stdout || ''}${e.stderr || ''}` || e.message }));
       if (!check.ok) throw Object.assign(new Error('The combined version failed the quick check, so nothing was changed.'), { code: 409, output: check.output.slice(-6000) });
