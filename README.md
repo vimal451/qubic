@@ -58,7 +58,7 @@ The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for 
 
 ### Customisation
 - Dark, light or system theme, and an animations-off mode.
-- **Studio** (wrench button): change Qubic itself. Say what you want in one sentence; you get your own copy of Qubic and a Claude chat that starts by planning with you. Now and then Qubic asks whether you would like to change something (can be turned off). Try the copy with sample data or real Claude, run the checks, then keep it in your own version of Qubic, with one click back to stock. Add mods that survive updates, take updates, and share recipes or pull requests. The Qubic you are using does not change until you choose.
+- **Lab** (flask button): change Qubic itself. Say what you want in one sentence; you get your own copy of Qubic and a Claude chat that starts by planning with you. Now and then Qubic asks whether you would like to change something (can be turned off). Try the copy with sample data or real Claude, run the checks, then keep it in your own version of Qubic, with one click back to stock. Add mods that survive updates, take updates, and share recipes or pull requests. The Qubic you are using does not change until you choose.
 
 See the [User Guide](USER_GUIDE.md) for a walkthrough of every screen and symbol.
 
@@ -67,7 +67,7 @@ See the [User Guide](USER_GUIDE.md) for a walkthrough of every screen and symbol
 | Requirement | Notes |
 |---|---|
 | Linux or macOS | Windows is not supported. |
-| [Node.js](https://nodejs.org) | Developed on v25; other recent versions are untested. |
+| [Node.js](https://nodejs.org) | Version 20 or newer. Tested on v25 and v26. |
 | tmux | **Required for every session** (new, resumed and adopted), not only adopting: each session runs inside it. It is not installed by default on macOS or many Linux systems. Install with `sudo apt install tmux` (Debian/Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS), and check with `tmux -V`. |
 | Claude Code | Installed and signed in, with `claude` on your `PATH`. |
 | C/C++ build tools and Python | Needed by `npm install` to build `node-pty` (`build-essential` on Debian/Ubuntu, Xcode command line tools on macOS). |
@@ -76,10 +76,13 @@ See the [User Guide](USER_GUIDE.md) for a walkthrough of every screen and symbol
 ## Getting started
 
 ```bash
-# from the Qubic project folder
+git clone https://github.com/vimal451/qubic.git
+cd qubic
 npm install
 bin/qubic.sh
 ```
+
+Clone it with git rather than downloading a ZIP: Lab, your own version and updates need a git clone.
 
 `bin/qubic.sh` starts the server if it is not already running and opens Qubic in its own window (on macOS: Google Chrome, Chromium, Brave or Edge, otherwise your default browser). Alternatively, run `npm start` and open <http://127.0.0.1:7777>.
 
@@ -144,7 +147,7 @@ qubic restart
 - The server listens on **127.0.0.1 only** and rejects requests with an unexpected `Host` or `Origin` header, so other machines and other websites cannot reach it.
 - There is **no authentication**. Anyone with access to your machine's local port can control your sessions. Do not expose the port or run Qubic on a shared server.
 - **Send to another chat** only sends when you click. A reply comes back as a card and is not fed to the asking Claude by itself.
-- **Studio** chats start in plan mode, cannot switch to bypass mode, and are denied `git push`. A preview or check runs the idea's code as you, separated by settings and folders, not by an operating-system sandbox. Installed **mods** run only after you approve their exact files, and a mod's server part runs with your permissions. Studio pushes only when you click **Push**, never with force, after a secret scan.
+- **Lab** chats start in plan mode, cannot switch to bypass mode, and are denied `git push`. A preview or check runs the idea's code as you, separated by settings and folders, not by an operating-system sandbox. Installed **mods** run only after you approve their exact files, and a mod's server part runs with your permissions. Lab pushes only when you click **Push**, never with force, after a secret scan.
 - Flow **Shell** blocks run the command you type, as you, on this machine. That is the same power as the Terminal tab, but it is why the first run of a flow asks for confirmation.
 - Adopting an external session first checks that a new session can start in that folder, then stops that process with a normal `SIGTERM` and restarts it under Qubic using `--resume`. Qubic never force-kills a process.
 - Voice dictation, if used, relies on your browser's speech recognition service. In Chrome, audio is processed by Google's servers. It is off until you click the microphone.
@@ -164,11 +167,11 @@ server/index.js           HTTP API, WebSocket terminal bridge, tmux and transcri
 server/flows.js           Flow engine: stores flows and runs their blocks
 server/indexer.js         Builds and queries the code index
 server/relay.js           Messages between chats
-server/studio.js          Studio: copies of Qubic, their chats, previews and checks
+server/lab.js             Lab: copies of Qubic, their chats, previews and checks
 server/version.js         Your version, switching, updates and the guard
 server/mods.js            Mods: loading, approval, safe mode
 server/share.js           Recipes, secret scan, push and pull requests
-public/                   Front end: index.html, style.css, prefs.js, app.js, features.js, flows.js, indexview.js, studio.js, mods.js
+public/                   Front end: index.html, style.css, prefs.js, app.js, features.js, flows.js, indexview.js, lab.js, mods.js
 tools/                    npm run check: sandbox (mock backend), headless browser helper, checks
 ```
 
@@ -176,7 +179,7 @@ tools/                    npm run check: sandbox (mock backend), headless browse
 
 | Symptom | Resolution |
 |---|---|
-| The window shows a network error, or a blank page | The server is not running. `bin/qubic.sh` now explains why instead of opening an empty window, and prints the end of `~/.qubic/server.log`. Common causes: dependencies not installed (run `npm install`), tmux not installed, or port 7777 already in use (start with `QUBIC_PORT=8080 bin/qubic.sh`). |
+| The window shows a network error, or a blank page | The server is not running. `bin/qubic.sh` explains why instead of opening an empty window, and prints the end of `~/.qubic/server.log`. Common causes: dependencies not installed (run `npm install`), tmux not installed, or port 7777 already in use (start with `QUBIC_PORT=8080 bin/qubic.sh`). |
 | Adopt reports that a new session could not start | Your original session was left running. If the message mentions permissions, stop Qubic, run `tmux -L qubic kill-server` (this ends running Qubic sessions; resume them from Recent) and start Qubic again. |
 | An error mentions `tmux` when starting or adopting a session | tmux is not installed. Install it (see Requirements), then start Qubic again. |
 | `npm install` fails building `node-pty` | Install a C/C++ toolchain and Python, then retry. |

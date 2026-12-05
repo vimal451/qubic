@@ -105,7 +105,7 @@ function fakeCommands(dir, cli) {
   const rule = '─'.repeat(90);
   write(path.join(dir, 'screens', '_idle'), `\n Claude Code\n\n${rule}\n❯ \n${rule}\n  ⏸ plan mode on (shift+tab to cycle)\n`);
   // Records how it was started and every line typed into it (runs/<id>.args, .env, .inbox). In a
-  // Studio copy it first asks to trust the folder, as the real one does.
+  // Lab copy it first asks to trust the folder, as the real one does.
   write(path.join(bin, 'claude'), `#!/bin/bash
 [ "$1" = --version ] && { echo "2.1.336 (Claude Code)"; exit 0; }
 [ "$1" = mcp ] && exit 0
@@ -114,7 +114,7 @@ printf '%s\\n' "$@" > "$R/.$$.args" && mv -f "$R/.$$.args" "$R/$CLAUDE_DASH_ID.a
 env > "$R/.$$.env" && mv -f "$R/.$$.env" "$R/$CLAUDE_DASH_ID.env"
 clear
 # Like the real one: no numbers, "No, exit" selected first, arrows move, Enter answers.
-if [ -n "$QUBIC_STUDIO" ] && ! grep -qxF "$PWD" "${dir}/trusted" 2>/dev/null; then
+if [ -n "$QUBIC_LAB" ] && ! grep -qxF "$PWD" "${dir}/trusted" 2>/dev/null; then
   sel=0
   ask() {
     clear

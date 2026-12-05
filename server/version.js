@@ -11,7 +11,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const GUARD_VERSION = 1;
+const GUARD_VERSION = 2;
 export const MY_BRANCH = 'my-qubic';
 
 // Shell-quote for the guard's settings file.
@@ -36,7 +36,8 @@ pid_ok() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 stop_server() {
   local p; p="$(cat "$DATA/server.pid" 2>/dev/null)"
   # A server started by an older Qubic wrote no pid file: ask who listens on the port.
-  pid_ok "$p" || p="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | head -n 1)"
+  pid_ok "$p" || p="$(PATH=/usr/sbin:/usr/bin:/sbin:/bin; lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | head -n 1)"
+  pid_ok "$p" || p="$(PATH=/usr/sbin:/usr/bin:/sbin:/bin; ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | head -n 1 | cut -d= -f2)"
   if pid_ok "$p" && /bin/ps -o command= -p "$p" 2>/dev/null | grep -q 'server/index.js'; then
     kill "$p"; for _ in $(seq 1 50); do pid_ok "$p" || break; sleep 0.1; done
     pid_ok "$p" && kill -9 "$p"
@@ -55,11 +56,13 @@ start_server() { # 0 when it answers within 30 seconds
   kill "$p" 2>/dev/null; return 1
 }
 backup() {
-  B="$G/backups/$(date +%Y%m%d-%H%M%S)-$$"; mkdir -p "$B/studio"
-  cp -p "$DATA"/*.json "$B/" 2>/dev/null; cp -p "$DATA"/studio/*.json "$B/studio/" 2>/dev/null
+  B="$G/backups/$(date +%Y%m%d-%H%M%S)-$$"; mkdir -p "$B/lab"
+  cp -p "$DATA"/*.json "$B/" 2>/dev/null; cp -p "$DATA"/lab/*.json "$B/lab/" 2>/dev/null
   ls -1dt "$G"/backups/*/ 2>/dev/null | tail -n +11 | while read -r old; do rm -rf "$old"; done
 }
-restore_data() { cp -p "$1"/*.json "$DATA/" 2>/dev/null; cp -p "$1"/studio/*.json "$DATA/studio/" 2>/dev/null; return 0; }
+restore_data() { # backups from before Lab was renamed keep its files under studio/
+  cp -p "$1"/*.json "$DATA/" 2>/dev/null; mkdir -p "$DATA/lab"
+  cp -p "$1"/studio/*.json "$DATA/lab/" 2>/dev/null; cp -p "$1"/lab/*.json "$DATA/lab/" 2>/dev/null; return 0; }
 tail_log() { tail -n 25 "$LOG" 2>/dev/null; }
 
 mkdir "$G/lock" 2>/dev/null || { say "$G/busy.json" state busy; exit 1; }
@@ -71,6 +74,10 @@ case "$cmd" in
     target="$(git rev-parse --verify -q "$2^{commit}")" || { say "$STATUS" state failed reason "Unknown version $2."; exit 1; }
     label="$3"; prev="$(git rev-parse HEAD)"; prevref="$(git symbolic-ref -q --short HEAD || echo "$prev")"; prevlabel="$(cat "$G/label" 2>/dev/null || echo unknown)"
     if [ -n "$(git status --porcelain)" ]; then say "$STATUS" state failed reason "Qubic's folder has uncommitted changes, so it was not switched." label "$prevlabel" commit "$prev"; exit 1; fi
+    # Commits made by hand while a version ran would be on no branch, and lost from sight by switching.
+    if [ "$prevref" = "$prev" ] && [ -z "$(git for-each-ref --contains "$prev" --format=x refs/heads)" ]; then
+      say "$STATUS" state failed reason "Qubic's folder has commits that are on no branch. Put them on one first (git branch <name>), so they are not lost." label "$prevlabel" commit "$prev"; exit 1
+    fi
     say "$STATUS" state switching label "$label" commit "$target" prev "$prev" prevLabel "$prevlabel"
     backup; stop_server
     # Stock is checked out as its branch, so the folder is left as it was before any switch.
@@ -110,7 +117,7 @@ const ok = (p) => p.then(() => true, () => false);
 
 export function mountVersion(app, d) {
   const G = path.join(d.HOME, 'guard');
-  const STATE = path.join(d.HOME, 'studio', 'version.json');
+  const STATE = path.join(d.HOME, 'lab', 'version.json');
   let vstate = {};
   try { vstate = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { /* first run */ }
   const saveState = () => fs.writeFileSync(STATE, JSON.stringify(vstate, null, 2));
@@ -167,7 +174,7 @@ export function mountVersion(app, d) {
 
   // Merge `ref` into `onto` in a scratch worktree, run the quick check there, and only then move the branch.
   async function mergeChecked(onto, ref, message) {
-    const dir = path.join(d.HOME, 'studio', 'run', '_merge');
+    const dir = path.join(d.HOME, 'lab', 'run', '_merge');
     await git(d.ROOT, 'worktree', 'remove', '--force', dir).catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true });
     await git(d.ROOT, 'worktree', 'prune');
@@ -175,7 +182,7 @@ export function mountVersion(app, d) {
     await git(d.ROOT, 'worktree', 'add', '-q', '--detach', dir, start);
     try {
       try {
-        await run('git', ['-C', dir, '-c', 'user.name=Qubic Studio', '-c', 'user.email=studio@localhost', 'merge', '--no-ff', '-q', '-m', message, ref], { timeout: 60000 });
+        await run('git', ['-C', dir, '-c', 'user.name=Qubic Lab', '-c', 'user.email=lab@localhost', 'merge', '--no-ff', '-q', '-m', message, ref], { timeout: 60000 });
       } catch {
         const files = (await git(dir, 'diff', '--name-only', '--diff-filter=U').catch(() => '')).split('\n').filter(Boolean);
         await git(dir, 'merge', '--abort').catch(() => {});
@@ -202,6 +209,10 @@ export function mountVersion(app, d) {
   async function switchTo(commit, label) {
     if (fs.existsSync(path.join(G, 'lock'))) throw Object.assign(new Error('A switch is already in progress.'), { code: 409 });
     if ((await git(d.ROOT, 'status', '--porcelain')).trim()) throw Object.assign(new Error('Qubic\'s folder has uncommitted changes. Commit or remove them first, so nothing is lost.'), { code: 409 });
+    const onBranch = await ok(git(d.ROOT, 'symbolic-ref', '-q', 'HEAD'));
+    if (!onBranch && !(await git(d.ROOT, 'for-each-ref', '--contains', 'HEAD', '--format=x', 'refs/heads')).trim()) {
+      throw Object.assign(new Error('Qubic\'s folder has commits that are on no branch. Put them on one first (git branch <name>), so they are not lost.'), { code: 409 });
+    }
     installGuard();
     const env = { ...process.env };
     delete env.QUBIC_SAFE;
@@ -218,10 +229,10 @@ export function mountVersion(app, d) {
     try { return await fn(); } finally { busy = null; }
   };
 
-  app.get('/api/studio/version', handle(() => info()));
+  app.get('/api/lab/version', handle(() => info()));
 
   // Keep an idea: combine its branch into your version, checked first.
-  app.post('/api/studio/builds/:slug/keep', handle((req) => exclusive('keeping an idea', async () => {
+  app.post('/api/lab/builds/:slug/keep', handle((req) => exclusive('keeping an idea', async () => {
     const b = d.getBuild(req.params.slug);
     if (!b) throw Object.assign(new Error('No such idea.'), { code: 404 });
     if (fs.existsSync(b.dir) && (await git(b.dir, 'status', '--porcelain')).trim()) {
@@ -237,7 +248,7 @@ export function mountVersion(app, d) {
     return { kept: true, commit: commit.slice(0, 7), mods: onlyMods ? [...new Set(mods.map((f) => f.split('/')[1]))] : [] };
   })));
 
-  app.post('/api/studio/version/switch', handle(async (req) => {
+  app.post('/api/lab/version/switch', handle(async (req) => {
     const to = req.body?.to;
     let ref, label;
     if (to === 'stock') { ref = stockBranch(); label = 'stock'; }
@@ -249,14 +260,14 @@ export function mountVersion(app, d) {
     return { switching: true, to: label, commit: commit.slice(0, 7) };
   }));
 
-  app.post('/api/studio/version/restart', handle(async (req) => {
+  app.post('/api/lab/version/restart', handle(async (req) => {
     if (fs.existsSync(path.join(G, 'lock'))) throw Object.assign(new Error('A switch is already in progress.'), { code: 409 });
     installGuard();
     spawn('bash', [path.join(G, 'qubic-guard'), 'restart', req.body?.safe ? 'safe' : ''], { env: { ...process.env }, cwd: os.homedir(), detached: true, stdio: 'ignore' }).unref();
     return { restarting: true };
   }));
 
-  app.post('/api/studio/version/restore', handle(async (req) => {
+  app.post('/api/lab/version/restore', handle(async (req) => {
     const name = String(req.body?.backup || '');
     if (!/^[\w-]+$/.test(name) || !fs.existsSync(path.join(G, 'backups', name))) throw Object.assign(new Error('No such backup.'), { code: 404 });
     if (fs.existsSync(path.join(G, 'lock'))) throw Object.assign(new Error('A switch is already in progress.'), { code: 409 });
@@ -266,7 +277,7 @@ export function mountVersion(app, d) {
   }));
 
   // Look for updates from where Qubic was installed from (a network call, only when you click).
-  app.post('/api/studio/version/fetch', handle(() => exclusive('looking for updates', async () => {
+  app.post('/api/lab/version/fetch', handle(() => exclusive('looking for updates', async () => {
     const up = (await git(d.ROOT, 'rev-parse', '--abbrev-ref', `${stockBranch()}@{upstream}`).catch(() => '')).trim();
     if (!up) throw Object.assign(new Error(`The ${stockBranch()} branch does not follow a remote branch, so there is nowhere to get updates from.`), { code: 409 });
     const remote = up.split('/')[0];
@@ -276,7 +287,7 @@ export function mountVersion(app, d) {
   })));
 
   // Take the update: move stock forward, bring it into your version (checked), then run what you ran.
-  app.post('/api/studio/version/update', handle(() => exclusive('updating', async () => {
+  app.post('/api/lab/version/update', handle(() => exclusive('updating', async () => {
     const stock = stockBranch();
     const up = (await git(d.ROOT, 'rev-parse', '--abbrev-ref', `${stock}@{upstream}`).catch(() => '')).trim();
     if (!up) throw Object.assign(new Error('Nowhere to get updates from.'), { code: 409 });

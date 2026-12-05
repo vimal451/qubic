@@ -13,7 +13,7 @@ import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
 import { mountFlows } from './flows.js';
 import { mountRelay } from './relay.js';
-import { mountStudio } from './studio.js';
+import { mountLab } from './lab.js';
 import { mountVersion, MY_BRANCH } from './version.js';
 import { mountMods } from './mods.js';
 import { mountShare } from './share.js';
@@ -51,14 +51,14 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 for (const k of Object.keys(process.env)) {
   if (/^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_\w+|SESSION_ATTENDED|EXECPATH|MESSAGING_\w+))$/.test(k)) delete process.env[k];
 }
-// Nor a Studio chat's settings (a Qubic started from inside one must keep its own snapshots).
+// Nor a Lab chat's settings (a Qubic started from inside one must keep its own snapshots).
 delete process.env.QUBIC_SNAP_DIR;
-delete process.env.QUBIC_STUDIO;
+delete process.env.QUBIC_LAB;
 
 fs.mkdirSync(SNAP_DIR, { recursive: true });
 
 // Data written by a newer Qubic (for example after going back to stock) is read, but its format marker
-// is left alone, and Studio shows a warning with the backups the guard took.
+// is left alone, and Lab shows a warning with the backups the guard took.
 const FORMAT_FILE = path.join(HOME, 'data-format.json');
 let storedFormat = null;
 try { storedFormat = JSON.parse(fs.readFileSync(FORMAT_FILE, 'utf8')).format; } catch { /* new data folder */ }
@@ -78,6 +78,13 @@ const loadMeta = () => {
   try { return JSON.parse(fs.readFileSync(META_FILE, 'utf8')); } catch { return {}; }
 };
 const saveMeta = (m) => fs.writeFileSync(META_FILE, JSON.stringify(m, null, 2));
+// Lab was called Studio before: carry the mark on its chats over once.
+{
+  const meta = loadMeta();
+  let moved = false;
+  for (const m of Object.values(meta)) if (m && m.studio && !m.lab) { m.lab = m.studio; delete m.studio; moved = true; }
+  if (moved) saveMeta(meta);
+}
 
 // ---------- tmux ----------
 // The tmux server keeps the folder and environment of whatever first started it, for every later session.
@@ -208,13 +215,13 @@ async function branchOf(cwd) {
   return value;
 }
 
-let studio = null; // set once Studio is mounted
-async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, studio: studioSlug } = {}) {
+let lab = null; // set once Lab is mounted
+async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug } = {}) {
   const id = reuseId || `s${crypto.randomBytes(4).toString('hex')}`;
-  // A Studio chat keeps being one when it is resumed: its own settings, briefing and environment.
-  studioSlug = studioSlug || loadMeta()[id]?.studio || null;
-  const launch = studioSlug ? studio?.launch(studioSlug) : null;
-  if (studioSlug && !launch) throw new Error('This Studio idea no longer exists.');
+  // A Lab chat keeps being one when it is resumed: its own settings, briefing and environment.
+  labSlug = labSlug || loadMeta()[id]?.lab || null;
+  const launch = labSlug ? lab?.launch(labSlug) : null;
+  if (labSlug && !launch) throw new Error('This Lab idea no longer exists.');
   const prompts = [];
   // An indexed project: put the "use the code index" guidance in Claude's system prompt, so it
   // survives /clear and compaction and needs no message from the user.
@@ -234,7 +241,7 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, stu
   );
   await tmux('set-option', '-t', id, 'status', 'off');
   const meta = loadMeta();
-  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(studioSlug ? { studio: studioSlug } : {}) };
+  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}) };
   saveMeta(meta);
   return id;
 }
@@ -599,7 +606,7 @@ async function buildState() {
       name: m.name,
       color: m.color || null,
       cwd: m.cwd,
-      studio: m.studio || null,
+      lab: m.lab || null,
       createdAt: m.createdAt,
       alive,
       status: alive ? statusOf(id) : 'stopped',
@@ -627,7 +634,7 @@ async function buildState() {
 const app = express();
 app.disable('x-powered-by');
 // Small bodies everywhere, except chat messages, which can be long pastes.
-const SEND_PATH = /^\/api\/(sessions\/[^/]+\/send|flows\/[^/]+|studio\/notebook)$/; // long messages and whole flow graphs
+const SEND_PATH = /^\/api\/(sessions\/[^/]+\/send|flows\/[^/]+|lab\/notebook)$/; // long messages and whole flow graphs
 const jsonSmall = express.json({ limit: '10kb' }), jsonBig = express.json({ limit: '1mb' });
 app.use((req, res, next) => (SEND_PATH.test(req.path) ? jsonBig : jsonSmall)(req, res, next));
 
@@ -677,7 +684,8 @@ app.post('/api/adopt', async (req, res) => {
     const probe = await canStartIn(ext.cwd);
     if (!probe.ok) return res.status(500).json({ error: `Not adopted, your session was left running. Qubic could not start a new one in this folder: ${probe.why || 'no output'}` });
 
-    process.kill(pid, 'SIGTERM');
+    // It may have ended on its own since it was listed; then there is nothing to stop.
+    try { process.kill(pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     const deadline = Date.now() + 8000;
     const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } }; // works without /proc (macOS)
     while (alive() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
@@ -1389,8 +1397,8 @@ app.get('/api/sessions/:id/diff', async (req, res) => {
     const LIMIT = 300 * 1024;
     if (f.untracked) {
       const abs = path.join(root, f.path);
-      const st = fs.statSync(abs);
-      if (!st.isFile()) return res.json({ file: f, diff: '', note: 'Not a regular file.' });
+      const st = fs.lstatSync(abs); // a link is shown as a link, never followed
+      if (!st.isFile()) return res.json({ file: f, diff: '', note: st.isSymbolicLink() ? `Link to ${fs.readlinkSync(abs)}` : 'Not a regular file.' });
       const buf = fs.readFileSync(abs).subarray(0, LIMIT);
       if (buf.includes(0)) return res.json({ file: f, diff: '', note: 'Binary file.' });
       const lines = buf.toString('utf8').split('\n');
@@ -1664,7 +1672,7 @@ mountRelay(app, {
   HOME, ID_RE, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, sendToSession, replyMark, replySince, replyAfter, lastReply,
 });
 
-// Stop a session and forget it entirely (used when a Studio idea is deleted with its folder).
+// Stop a session and forget it entirely (used when a Lab idea is deleted with its folder).
 async function forgetSession(id) {
   try { await tmux('kill-session', '-t', id); } catch { /* already gone */ }
   paneState.delete(id);
@@ -1677,22 +1685,22 @@ async function forgetSession(id) {
 
 const mods = mountMods(app, { HOME, ROOT, SAFE, buildState });
 
-studio = mountStudio(app, {
+lab = mountLab(app, {
   HOME, ROOT, ISOLATED, SNAP_DIR, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, sendToSession, startSession, forgetSession,
   paneTail: (id) => paneState.get(id)?.tail || '',
   sendKeys: (id, ...keys) => tmux('send-keys', '-t', id, ...keys),
 });
 const version = mountVersion(app, {
-  HOME, ROOT, PORT, ISOLATED, SAFE, dataFormat, availability: studio.availability, getBuild: studio.getBuild, saveBuilds: studio.saveBuilds,
+  HOME, ROOT, PORT, ISOLATED, SAFE, dataFormat, availability: lab.availability, getBuild: lab.getBuild, saveBuilds: lab.saveBuilds,
 });
 mountShare(app, {
-  HOME, ROOT, NOTE_DIR: studio.NOTE_DIR, MY_BRANCH, stockBranch: version.stockBranch, availability: studio.availability,
-  getBuild: studio.getBuild, createIdea: studio.createIdea, screenshots: studio.screenshots,
+  HOME, ROOT, NOTE_DIR: lab.NOTE_DIR, MY_BRANCH, stockBranch: version.stockBranch, availability: lab.availability,
+  getBuild: lab.getBuild, createIdea: lab.createIdea, screenshots: lab.screenshots,
 });
 
 // Keep an idea that only adds mods/<name>: install it as a mod that survives updates (still to approve).
-app.post('/api/studio/builds/:slug/install-mod', (req, res) => {
-  const b = studio.getBuild(req.params.slug), name = String(req.body?.name || '');
+app.post('/api/lab/builds/:slug/install-mod', (req, res) => {
+  const b = lab.getBuild(req.params.slug), name = String(req.body?.name || '');
   const from = b && path.join(b.dir, 'mods', name);
   if (!b || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(name) || !fs.existsSync(path.join(from, 'mod.json'))) return res.status(404).json({ error: 'No such mod in this idea.' });
   try { mods.install(from, name); res.json({ installed: name }); } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
@@ -1704,3 +1712,6 @@ server.listen(PORT, HOST, () => {
   fs.writeFileSync(path.join(HOME, 'server.pid'), String(process.pid));
 });
 // (A stale server.pid is harmless: the guard also checks the process is Qubic's server.)
+// A forgotten promise (for example in a mod's server code) is logged rather than stopping Qubic, which
+// would take every open window down with it. Sessions live in tmux and are not affected either way.
+process.on('unhandledRejection', (e) => console.error('Unhandled error:', e?.stack || e));

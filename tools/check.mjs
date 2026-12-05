@@ -9,7 +9,7 @@ import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { ROOT, startMock, sleep } from './mock.mjs';
 import { launch } from './chrome.mjs';
-import { checkStudio } from './check-studio.mjs';
+import { checkLab } from './check-lab.mjs';
 import { checkKeep } from './check-keep.mjs';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
@@ -165,13 +165,22 @@ const SCREENS = [
   { name: 'terminal', go: click('#tabTerm'), ready: `${shown('#term .xterm')} && document.querySelector('#term .xterm-rows')?.textContent.trim()`, see: ['#tabTerm', '#term .xterm'] },
   { name: 'settings', go: `${click('#back')}; ${click('#settingsBtn')}`, ready: "document.querySelector('#settings').open", see: ['#settings'], after: "document.querySelector('#settings').close()" },
   { name: 'new session', go: click('#new'), ready: "document.querySelector('#dlg').open", see: ['#dlg', '#fName', '#fCwd', '#fOk'], vertical: true, after: "document.querySelector('#dlg').close()" },
+  { name: 'question', go: "[...document.querySelectorAll('#active .card')].find((c) => c.textContent.includes('unit-tests')).click()", ready: `${shown('#attn')} && document.querySelector('#attn .btns button')`, see: ['#attn .btns'], after: click('#back') },
 ];
+
+// Any control or text block that sticks out sideways (canvases, terminals and the scrolling dock excepted).
+function overflow() {
+  return [...document.querySelectorAll('button, input, textarea, select, .card, h2, h3, p')].filter((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width && (r.right > innerWidth + 1 || r.left < -1) && !e.closest('.hidden, #dock, #fWorld, #idxCanvas, .xterm') && getComputedStyle(e).visibility !== 'hidden';
+  }).slice(0, 3).map((e) => `${e.tagName.toLowerCase()} "${e.textContent.trim().slice(0, 30)}" sticks out sideways (${Math.round(e.getBoundingClientRect().left)} to ${Math.round(e.getBoundingClientRect().right)} in ${innerWidth}px)`);
+}
 
 async function openHome(page, url) {
   await page.goto(url);
   await page.waitFor(`location.origin === ${JSON.stringify(url)} && document.readyState === 'complete'`, 'the page to load');
   // Start from a clean browser each time: Qubic remembers the last tab of every session.
-  await page.js("localStorage.clear(); localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, anim: false, studioNudge: 'off' }))");
+  await page.js("localStorage.clear(); localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, anim: false, labNudge: 'off' }))");
   await page.js('window.__old = true');
   await page.reload();
   await page.waitFor("!window.__old && document.readyState === 'complete'", 'the page to reload');
@@ -191,6 +200,7 @@ async function checkScreens(page, mock, daily, out) {
         await page.waitFor(s.ready, `the ${s.name} screen`);
         await sleep(450);
         problems.push(...await page.js(`(${inspect})(${JSON.stringify(s.see)}, ${JSON.stringify({ vertical: !!s.vertical })})`));
+        problems.push(...await page.js(`(${overflow})()`));
       } catch (e) { problems.push(e.message.split('\n')[0]); }
       problems.push(...page.takeProblems());
       const shot = path.join(out, `${size}-${s.name.replace(' ', '-')}.png`);
@@ -234,8 +244,8 @@ try {
     const page = await launch();
     cleanups.push(page.close);
     await checkScreens(page, mock, daily, out);
-    console.log('4. Studio');
-    await checkStudio({ step, assert, second: mock, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
+    console.log('4. Lab');
+    await checkLab({ step, assert, second: mock, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
     await checkKeep({ step, assert, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
   }
 } catch (e) {

@@ -11,7 +11,12 @@ done
 BIN="$(cd -P "$(dirname "$src")" && pwd)"
 PORT="${QUBIC_PORT:-7777}"
 
-pids() { lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null; }
+# The process listening on Qubic's port. lsof is missing on many Linux installs; ss is almost always there.
+pids() {
+  if command -v lsof >/dev/null; then lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null
+  elif command -v ss >/dev/null; then ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u
+  fi
+}
 
 stop() {
   p="$(pids)"
@@ -22,7 +27,12 @@ stop() {
 }
 
 case "${1:-}" in
-  start)   [ "${2:-}" = --safe ] && export QUBIC_SAFE=1; exec "$BIN/qubic.sh" ;;
+  start)
+    if [ "${2:-}" = --safe ]; then
+      [ -n "$(pids)" ] && { echo "Qubic is already running. Stop it first (qubic stop), then start it with --safe." >&2; exit 1; }
+      export QUBIC_SAFE=1
+    fi
+    exec "$BIN/qubic.sh" ;;
   rescue)  exec "${QUBIC_HOME:-$HOME/.qubic}/guard/qubic-rescue" ;;
   stop)    stop ;;
   restart) stop; exec "$BIN/qubic.sh" ;;

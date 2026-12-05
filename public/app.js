@@ -279,7 +279,19 @@ function quickAnswer(s) {
   };
   yes.onclick = answer('enter'); no.onclick = answer('escape');
   yes.title = 'Confirm the highlighted option (the one marked ❯)';
-  if (promptOptions(s.prompt)) btns.append(...arrowButtons(s.id), yes, no); // ↑ ↓ move the highlight, Accept confirms it
+  const menu = promptOptions(s.prompt);
+  // Some questions start on "No" (Claude's "trust this folder" question has "No, exit" highlighted).
+  // Accept means yes, so move to the first "Yes" option before confirming.
+  const yesAt = menu ? menu.labels.findIndex((l) => /^yes\b/i.test(l)) : -1;
+  if (menu && yesAt >= 0 && !/^yes\b/i.test(menu.labels[menu.cur])) {
+    yes.title = `Answer "${menu.labels[yesAt]}"`;
+    yes.onclick = async (e) => {
+      e.stopPropagation(); yes.disabled = no.disabled = true;
+      try { await pickOption(menu.cur, yesAt, s.id); } catch (err) { toast(err.message); }
+      setTimeout(refresh, 600);
+    };
+  }
+  if (menu) btns.append(...arrowButtons(s.id), yes, no); // ↑ ↓ move the highlight, Accept confirms it
   else btns.append(yes, no);
   box.append(btns);
   box.onclick = (e) => e.stopPropagation();
@@ -1267,7 +1279,6 @@ function kv(rows) {
   });
   return dl;
 }
-const drSection = (title, ...kids) => { const d = el('section'); d.append(el('h3', null, title), ...kids); return d; };
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : null);
 
 const TITLES = { time: 'Time spent', git: 'Git', project: 'Project', convo: 'This conversation', session: 'Session' };

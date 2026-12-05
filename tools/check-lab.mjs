@@ -1,9 +1,10 @@
-// Studio checks for `npm run check`. They run an everyday-looking Qubic from a throwaway git clone of
+// Lab checks for `npm run check`. They run an everyday-looking Qubic from a throwaway git clone of
 // this folder, inside the sandbox, so ideas, branches and previews never touch your real repository.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import net from 'node:net';
+import { execFileSync, spawn } from 'node:child_process';
 import { ROOT, startMock, sleep } from './mock.mjs';
 
 const PREVIEW_PORTS = new Set([7790, 7791, 7792, 7793, 7794, 7795, 7796, 7797, 7798, 7799]);
@@ -26,22 +27,22 @@ function makeClone() {
   return { dir, git, env, remove: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) };
 }
 
-export async function checkStudio({ step, assert, second, page, out, inspect, openHome, sizes, cleanups, takeProblems, fail, ok }) {
+export async function checkLab({ step, assert, second, page, out, inspect, openHome, sizes, cleanups, takeProblems, fail, ok }) {
   const clone = makeClone();
   cleanups.push(clone.remove);
   const daily = await startMock({ root: clone.dir, isDefault: true });
   cleanups.push(daily.stop);
-  // Studio's short tmux folder in /tmp belongs to this sandbox: remove it afterwards.
-  const tmuxBase = path.dirname((await (await fetch(`${daily.url}/api/studio`)).json()).tmux.chats);
-  if (/^\/tmp\/qubic-studio-\d+-[0-9a-f]{8}$/.test(tmuxBase)) cleanups.push(() => fs.rmSync(tmuxBase, { recursive: true, force: true }));
-  else throw new Error(`unexpected Studio tmux folder ${tmuxBase}`);
+  // Lab's short tmux folder in /tmp belongs to this sandbox: remove it afterwards.
+  const tmuxBase = path.dirname((await (await fetch(`${daily.url}/api/lab`)).json()).tmux.chats);
+  if (/^\/tmp\/qubic-lab-\d+-[0-9a-f]{8}$/.test(tmuxBase)) cleanups.push(() => fs.rmSync(tmuxBase, { recursive: true, force: true }));
+  else throw new Error(`unexpected Lab tmux folder ${tmuxBase}`);
   const call = async (base, method, url, body) => {
     const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(60000) });
     return { status: r.status, body: await r.json().catch(() => ({})) };
   };
   const api = (method, url, body) => call(daily.url, method, url, body);
-  const studio = async () => (await api('GET', '/api/studio')).body;
-  const build = async (slug) => (await studio()).builds.find((b) => b.slug === slug);
+  const lab = async () => (await api('GET', '/api/lab')).body;
+  const build = async (slug) => (await lab()).builds.find((b) => b.slug === slug);
   const until = async (what, fn, ms = 15000) => {
     const end = Date.now() + ms;
     for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await sleep(250); }
@@ -56,21 +57,42 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
   let idea = null;
   const used = new Set();
 
-  await step('Studio is refused in a second copy', async () => {
-    const s = (await call(second.url, 'GET', '/api/studio')).body;
+  await step('data from before Lab was renamed (it was called Studio) is carried over', async () => {
+    const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()).length > 60 ? '/tmp' : os.tmpdir(), 'qchk-rename-'));
+    cleanups.push(() => fs.rmSync(home, { recursive: true, force: true }));
+    const data = path.join(home, 'data'), old = path.join(data, 'studio');
+    fs.mkdirSync(path.join(old, 'notebook'), { recursive: true });
+    fs.writeFileSync(path.join(old, 'notebook', 'notebook.md'), 'Notes from before.\n');
+    fs.writeFileSync(path.join(old, 'builds.json'), '{}');
+    fs.writeFileSync(path.join(data, 'sessions.json'), JSON.stringify({ sold0001: { name: 'Studio: old idea', cwd: home, createdAt: 1, studio: 'old-idea' } }));
+    const port = await new Promise((resolve) => { const srv = net.createServer().listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)); }); });
+    const env = { PATH: process.env.PATH, HOME: home, QUBIC_HOME: data, QUBIC_PORT: String(port), QUBIC_SOCKET: `qchk-rn-${process.pid}`, TMUX_TMPDIR: home };
+    const srv = spawn(process.execPath, [path.join(clone.dir, 'server', 'index.js')], { env, cwd: home, stdio: 'ignore' });
+    cleanups.push(() => { try { srv.kill('SIGKILL'); } catch { /* gone */ } });
+    await until('the server', async () => (await fetch(`http://127.0.0.1:${port}/api/state`).catch(() => null))?.ok, 15000);
+    const note = (await call(`http://127.0.0.1:${port}`, 'GET', '/api/lab/notebook')).body.text;
+    srv.kill('SIGKILL');
+    assert(note === 'Notes from before.\n', `the notebook did not come over: ${JSON.stringify(note)}`);
+    assert(fs.lstatSync(old).isSymbolicLink() && fs.readlinkSync(old) === 'lab', 'no link left for chats started under the old name');
+    const m = JSON.parse(fs.readFileSync(path.join(data, 'sessions.json'), 'utf8')).sold0001;
+    assert(m.lab === 'old-idea' && !('studio' in m), `the chat's mark was not carried over: ${JSON.stringify(m)}`);
+  });
+
+  await step('Lab is refused in a second copy', async () => {
+    const s = (await call(second.url, 'GET', '/api/lab')).body;
     assert(s.available === false && /second copy/i.test(s.why || ''), `got ${JSON.stringify(s).slice(0, 200)}`);
-    const r = await call(second.url, 'POST', '/api/studio/builds', { name: 'x' });
+    const r = await call(second.url, 'POST', '/api/lab/builds', { name: 'x' });
     assert(r.status === 409, `creating answered ${r.status}`);
   });
 
-  await step('Studio is available in an everyday clone', async () => {
-    const s = await studio();
+  await step('Lab is available in an everyday clone', async () => {
+    const s = await lab();
     assert(s.available === true, s.why || 'not available');
     assert(s.dirty === 0, `the clone looks changed (${s.dirty}): node_modules is not excluded?`);
   });
 
   await step('a new idea gets its own copy on its own branch', async () => {
-    const r = await api('POST', '/api/studio/builds', { prompt: GOAL });
+    const r = await api('POST', '/api/lab/builds', { prompt: GOAL });
     assert(r.status === 200, `create answered ${r.status} ${r.body.error || ''}`);
     idea = { slug: r.body.slug, id: r.body.id, dir: path.join(dataDir, 'build', r.body.slug) };
     assert(idea.slug === 'make-the-chat-text', `slug ${idea.slug}`);
@@ -87,11 +109,11 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
     const env = Object.fromEntries(read(path.join(runs, `${idea.id}.env`)).split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
     assert(args[args.indexOf('--permission-mode') + 1] === 'plan', 'not started in plan mode');
     assert(!args.some((a) => /dangerously|bypassPermissions/.test(a)), 'started with a bypass option');
-    assert(args.some((a) => a.includes('You are in Qubic Studio')), 'no Studio briefing');
+    assert(args.some((a) => a.includes('You are in Qubic Lab')), 'no Lab briefing');
     const settings = JSON.parse(read(args[args.indexOf('--settings') + 1]) || '{}');
     assert(settings.permissions?.disableBypassPermissionsMode === 'disable', 'bypass mode is not disabled in its settings');
     assert(settings.permissions?.deny?.some((r) => r.includes('git push')), 'git push is not denied');
-    assert(env.QUBIC_HOME?.startsWith(path.join(dataDir, 'studio', 'run') + path.sep), `QUBIC_HOME is ${env.QUBIC_HOME}`);
+    assert(env.QUBIC_HOME?.startsWith(path.join(dataDir, 'lab', 'run') + path.sep), `QUBIC_HOME is ${env.QUBIC_HOME}`);
     assert(env.QUBIC_SOCKET && env.QUBIC_SOCKET !== 'qubic', `QUBIC_SOCKET is ${env.QUBIC_SOCKET}`);
     assert(env.QUBIC_PORT && env.QUBIC_PORT !== '7777' && env.QUBIC_PORT !== String(daily.port), `QUBIC_PORT is ${env.QUBIC_PORT}`);
     assert(!('TMUX' in env), 'TMUX is set inside the chat, so tmux commands would reach Qubic\'s own sessions');
@@ -107,7 +129,7 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
   });
 
   await step('after trusting, the idea arrives exactly once', async () => {
-    const r = await api('POST', `/api/studio/builds/${idea.slug}/trust`);
+    const r = await api('POST', `/api/lab/builds/${idea.slug}/trust`);
     assert(r.status === 200, `Trust this folder answered ${r.status} ${r.body.error || ''}`);
     await until('the idea to be sent', async () => (await build(idea.slug))?.goalState === 'sent', 25000);
     await sleep(3000);
@@ -118,11 +140,11 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
     const argsFile = path.join(runs, `${idea.id}.args`);
     fs.rmSync(argsFile, { force: true });
     assert((await api('DELETE', `/api/sessions/${idea.id}`)).status === 200, 'could not close the chat');
-    const r = await api('POST', `/api/studio/builds/${idea.slug}/open`);
+    const r = await api('POST', `/api/lab/builds/${idea.slug}/open`);
     assert(r.status === 200 && r.body.id === idea.id, `open answered ${r.status} ${JSON.stringify(r.body)}`);
     const args = (await until('the chat to restart', () => read(argsFile))).split('\n');
     assert(args[args.indexOf('--permission-mode') + 1] === 'plan', 'reopened without plan mode');
-    assert(args.some((a) => a.includes('You are in Qubic Studio')), 'reopened without the briefing');
+    assert(args.some((a) => a.includes('You are in Qubic Lab')), 'reopened without the briefing');
     assert(!read(path.join(runs, `${idea.id}.env`)).split('\n').some((l) => l.startsWith('TMUX=')), 'reopened with TMUX set');
     await sleep(12000); // long enough for a resend to happen, if anything would send one
     assert(goalCount(idea.id) === 1, `the idea arrived ${goalCount(idea.id)} times`);
@@ -130,7 +152,7 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
   });
 
   await step('a sample-data preview runs the idea in the made-up world', async () => {
-    const r = await api('POST', `/api/studio/builds/${idea.slug}/preview`, { kind: 'sample' });
+    const r = await api('POST', `/api/lab/builds/${idea.slug}/preview`, { kind: 'sample' });
     assert(r.status === 200 && r.body.state === 'running', `preview: ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`);
     assert(PREVIEW_PORTS.has(r.body.port), `port ${r.body.port} is outside 7790-7799`);
     used.add(r.body.port);
@@ -142,8 +164,8 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
   });
 
   await step('a real-Claude preview needs confirming, and has its own data and tmux', async () => {
-    assert((await api('POST', `/api/studio/builds/${idea.slug}/preview`, { kind: 'real' })).status === 400, 'started without confirmation');
-    const r = await api('POST', `/api/studio/builds/${idea.slug}/preview`, { kind: 'real', confirm: true });
+    assert((await api('POST', `/api/lab/builds/${idea.slug}/preview`, { kind: 'real' })).status === 400, 'started without confirmation');
+    const r = await api('POST', `/api/lab/builds/${idea.slug}/preview`, { kind: 'real', confirm: true });
     assert(r.status === 200 && r.body.state === 'running', `preview: ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`);
     assert(PREVIEW_PORTS.has(r.body.port), `port ${r.body.port}`);
     used.add(r.body.port);
@@ -152,14 +174,14 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
     assert(s.instance?.isolated && s.sessions.length === 0, `it sees ${s.sessions.length} session(s)`);
     const made = await call(r.body.url, 'POST', '/api/sessions', { name: 'p', cwd: daily.world.playground });
     assert(made.status === 200, `starting a session in it answered ${made.status} ${made.body.error || ''}`);
-    const sock = path.join((await studio()).tmux.previews, `tmux-${process.getuid()}`, `pv-${idea.slug}`);
-    assert(fs.existsSync(sock), 'its tmux is not in Studio\'s private folder');
+    const sock = path.join((await lab()).tmux.previews, `tmux-${process.getuid()}`, `pv-${idea.slug}`);
+    assert(fs.existsSync(sock), 'its tmux is not in Lab\'s private folder');
     assert(!daily.tmux('list-sessions', '-F', '#{session_name}').split('\n').includes(made.body.id), 'its session landed in Qubic\'s own tmux');
     idea.realUrl = r.body.url; idea.sock = sock;
   });
 
   await step('stopping a preview ends it and its tmux', async () => {
-    assert((await api('DELETE', `/api/studio/builds/${idea.slug}/preview`)).status === 200, 'stop failed');
+    assert((await api('DELETE', `/api/lab/builds/${idea.slug}/preview`)).status === 200, 'stop failed');
     assert(!(await fetch(`${idea.realUrl}/api/state`).then(() => true, () => false)), 'still answering');
     let up = true;
     try { execFileSync('tmux', ['-S', idea.sock, 'list-sessions'], { stdio: 'pipe' }); } catch { up = false; }
@@ -170,22 +192,22 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
   const stub = (code) => fs.writeFileSync(path.join(idea.dir, 'tools', 'check.mjs'), code);
   await step('the check runner reports a pass, a failure, and a changed check', async () => {
     stub("console.log('stub ok');\n");
-    assert((await api('POST', `/api/studio/builds/${idea.slug}/check`)).status === 200, 'could not start');
-    assert((await api('POST', `/api/studio/builds/${idea.slug}/check`)).status === 409, 'a second check started at the same time');
+    assert((await api('POST', `/api/lab/builds/${idea.slug}/check`)).status === 200, 'could not start');
+    assert((await api('POST', `/api/lab/builds/${idea.slug}/check`)).status === 409, 'a second check started at the same time');
     let c = await until('the check', async () => { const b = await build(idea.slug); return b.check?.state === 'done' && b.check; }, 60000);
     assert(c.ok && c.output.includes('stub ok'), `pass not reported: ${JSON.stringify(c).slice(0, 300)}`);
     assert(c.changedCheck, 'a changed check was not flagged');
     stub("console.log('stub broke'); process.exit(1);\n");
-    await api('POST', `/api/studio/builds/${idea.slug}/check`);
+    await api('POST', `/api/lab/builds/${idea.slug}/check`);
     c = await until('the check', async () => { const b = await build(idea.slug); return b.check?.state === 'done' && b.check.output.includes('broke') && b.check; }, 60000);
     assert(c.ok === false, 'a failure was reported as a pass');
   });
 
   await step('deleting an idea with uncommitted work asks first, then removes it all', async () => {
-    const r = await api('DELETE', `/api/studio/builds/${idea.slug}`);
+    const r = await api('DELETE', `/api/lab/builds/${idea.slug}`);
     assert(r.status === 409 && r.body.dirty === 1, `answered ${r.status} ${JSON.stringify(r.body)}`);
     assert(fs.existsSync(idea.dir), 'the copy was removed without asking');
-    const r2 = await api('DELETE', `/api/studio/builds/${idea.slug}`, { discard: 1 });
+    const r2 = await api('DELETE', `/api/lab/builds/${idea.slug}`, { discard: 1 });
     assert(r2.status === 200 && !r2.body.keptBranch, `answered ${r2.status} ${JSON.stringify(r2.body)}`);
     assert(!fs.existsSync(idea.dir), 'the copy is still there');
     assert(!branches().includes(`mine/${idea.slug}`), 'the empty branch was kept');
@@ -195,22 +217,22 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
   });
 
   await step('a branch with commits is kept, and a new idea never reuses its name', async () => {
-    const a = (await api('POST', '/api/studio/builds', { prompt: 'Keep me' })).body;
+    const a = (await api('POST', '/api/lab/builds', { prompt: 'Keep me' })).body;
     assert(a.slug === 'keep-me', `slug ${a.slug}`);
-    assert((await api('POST', '/api/studio/builds', { prompt: '  ' })).status === 400, 'an empty prompt was accepted');
+    assert((await api('POST', '/api/lab/builds', { prompt: '  ' })).status === 400, 'an empty prompt was accepted');
     const dir = path.join(dataDir, 'build', 'keep-me');
     fs.writeFileSync(path.join(dir, 'NOTE.md'), 'kept\n');
     gitIn(dir, 'add', 'NOTE.md'); gitIn(dir, 'commit', '-qm', 'A change worth keeping');
-    const r = await api('DELETE', '/api/studio/builds/keep-me');
+    const r = await api('DELETE', '/api/lab/builds/keep-me');
     assert(r.status === 200 && r.body.keptBranch === 'mine/keep-me' && r.body.commits === 1, `answered ${JSON.stringify(r.body)}`);
     assert(branches().includes('mine/keep-me') && !fs.existsSync(dir), 'branch lost or folder left');
-    const b = (await api('POST', '/api/studio/builds', { prompt: 'Keep me' })).body;
+    const b = (await api('POST', '/api/lab/builds', { prompt: 'Keep me' })).body;
     assert(b.slug === 'keep-me-2', `slug ${b.slug}`);
-    assert((await api('DELETE', '/api/studio/builds/keep-me-2')).status === 200, 'could not delete');
+    assert((await api('DELETE', '/api/lab/builds/keep-me-2')).status === 200, 'could not delete');
   });
 
   // ---------- the dialog ----------
-  const shot = (await api('POST', '/api/studio/builds', { prompt: 'Show me around.' })).body;
+  const shot = (await api('POST', '/api/lab/builds', { prompt: 'Show me around.' })).body;
   const before = failuresAt();
   function failuresAt() { return fail.count(); }
   for (const [w, h] of sizes) {
@@ -220,37 +242,51 @@ export async function checkStudio({ step, assert, second, page, out, inspect, op
       await page.resize(w, h);
       await openHome(page, daily.url);
       // The occasional question: it fits, and Not now closes it.
-      await page.js('window.studioNudge()');
-      await page.waitFor("document.getElementById('nudge')", 'the Studio question');
+      await page.js('window.labNudge()');
+      await page.waitFor("document.getElementById('nudge')", 'the Lab question');
       problems.push(...await page.js(`(${inspect})(${JSON.stringify(['#nudge', '#nudge textarea', '#nudge .solid', '#nudge .ghost'])}, { vertical: true })`));
       await page.js("document.querySelector('#nudge .ghost').click()");
       if (await page.js("!!document.getElementById('nudge')")) problems.push('Not now did not close the question');
       await page.js("document.getElementById('madeby').scrollIntoView({ block: 'center' })");
       problems.push(...await page.js(`(${inspect})(['#madeby'], { vertical: true })`));
-      await page.js("document.getElementById('studioBtn').click()");
-      await page.waitFor("document.getElementById('studio').open && document.querySelector('#studio .st-idea')", 'the Studio dialog');
+      await page.js("document.getElementById('labBtn').click()");
+      await page.waitFor("document.getElementById('lab').open && document.querySelector('#lab .st-idea')", 'the Lab dialog');
       await sleep(400);
       // Each part must be reachable: scrolled to, it is visible and not covered.
       const see = async (sel) => {
         await page.js(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'center' })`);
         problems.push(...await page.js(`(${inspect})(${JSON.stringify([sel])}, { vertical: true })`));
       };
-      for (const sel of ['#studio .shead2', '#stPrompt', '#stCreate', '#studio .st-idea .st-actions', '#stNote', '#studio > menu .solid', '#studio > menu .madeby']) await see(sel);
-      await page.js("[...document.querySelectorAll('#studio .st-idea button')].find((b) => b.textContent.startsWith('Try with real')).click()");
-      await page.waitFor("document.querySelector('#studio .st-confirm')", 'the real-preview question');
+      for (const sel of ['#lab .shead2', '#stPrompt', '#stCreate', '#lab .st-idea .st-actions', '#stNote', '#lab > menu .solid', '#lab > menu .madeby']) await see(sel);
+      await page.js("[...document.querySelectorAll('#lab .st-idea button')].find((b) => b.textContent.startsWith('Try with real')).click()");
+      await page.waitFor("document.querySelector('#lab .st-confirm')", 'the real-preview question');
       await sleep(300);
-      problems.push(...await page.js(`(${inspect})(${JSON.stringify(['#studio .st-confirm .solid'])}, { vertical: true })`));
+      problems.push(...await page.js(`(${inspect})(${JSON.stringify(['#lab .st-confirm .solid'])}, { vertical: true })`));
     } catch (e) { problems.push(e.message.split('\n')[0]); }
     problems.push(...takeProblems());
-    await page.screenshot(path.join(out, `${size}-studio.png`));
-    await page.js("document.getElementById('studio').close()").catch(() => {});
-    for (const p of problems) fail(`${size} studio`, p);
+    await page.screenshot(path.join(out, `${size}-lab.png`));
+    await page.js("document.getElementById('lab').close()").catch(() => {});
+    for (const p of problems) fail(`${size} lab`, p);
   }
-  if (fail.count() === before) ok(`studio dialog at ${sizes.map(([w, h]) => `${w}x${h}`).join(', ')}`);
-  await api('DELETE', `/api/studio/builds/${shot.slug}`);
+  if (fail.count() === before) ok(`lab dialog at ${sizes.map(([w, h]) => `${w}x${h}`).join(', ')}`);
+  await api('DELETE', `/api/lab/builds/${shot.slug}`);
 
-  await step('nothing from Studio is left running', async () => {
+  await step('Accept on a card answers "Yes, I trust this folder", not the highlighted "No, exit"', async () => {
+    const r = await api('POST', '/api/lab/builds', { prompt: 'Accept from the card.' });
+    assert(r.status === 200, `idea not made: ${r.body.error}`);
+    await until('the trust question', async () => (await build(r.body.slug))?.goalState === 'trust', 20000);
+    await page.resize(1366, 768);
+    await openHome(page, daily.url);
+    await page.waitFor(`document.querySelector('#active .card[data-id="${r.body.id}"] .qa .solid')`, 'Accept on the card', 15000);
+    await page.js(`document.querySelector('#active .card[data-id="${r.body.id}"] .qa .solid').click()`);
+    await until('the idea to be sent after Accept', async () => (await build(r.body.slug))?.goalState === 'sent', 25000);
+    assert((await call(daily.url, 'GET', '/api/state')).body.sessions.some((s) => s.id === r.body.id), 'the chat exited');
+    takeProblems();
+    await api('DELETE', `/api/lab/builds/${r.body.slug}`);
+  });
+
+  await step('nothing from Lab is left running', async () => {
     for (const p of used) assert(!(await fetch(`http://127.0.0.1:${p}/api/state`).then(() => true, () => false)), `port ${p} still answers`);
-    assert((await studio()).builds.length === 0, 'ideas are left');
+    assert((await lab()).builds.length === 0, 'ideas are left');
   });
 }

@@ -9,7 +9,7 @@ const qubicMods = (() => {
     if (errors.has(name)) return;
     errors.set(name, String(e?.message || e));
     console.warn(`[mod ${name}]`, e);
-    toast(`The mod "${name}" had an error. See Studio → Mods.`);
+    toast(`The mod "${name}" had an error. See Lab → Mods.`);
   };
   const guarded = (name, fn) => (...a) => { try { return fn(...a); } catch (e) { report(name, e); return undefined; } };
 
@@ -20,12 +20,12 @@ const qubicMods = (() => {
       name,
       // Events: 'state' (each refresh, with the dashboard state) and 'open' (a session was opened, with its id).
       on(event, cb) { if (handlers[event] && typeof cb === 'function') handlers[event].push(guarded(name, cb)); },
-      // A button in the top bar, before Studio and Settings.
+      // A button in the top bar, before Lab and Settings.
       addButton({ label, title, onClick }) {
         const b = el('button', 'ghost modbtn', String(label || name).slice(0, 30)); b.type = 'button';
         b.title = title || `${label} (mod: ${name})`; b.dataset.mod = name;
         b.onclick = guarded(name, () => onClick?.());
-        $('studioBtn').before(b);
+        $('labBtn').before(b);
         return b;
       },
       toast: (msg) => toast(String(msg).slice(0, 200)),

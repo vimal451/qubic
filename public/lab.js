@@ -1,9 +1,9 @@
-// Studio: reshape Qubic from inside Qubic. Each idea gets its own copy and a Claude chat; nothing here
+// Lab: reshape Qubic from inside Qubic. Each idea gets its own copy and a Claude chat; nothing here
 // changes the Qubic you are using. Loaded last (shares app.js globals: $, el, api, refresh, openSession).
 const MADE_BY = 'Proudly made with AI, to work with AI';
 (() => {
-  const dlg = $('studio');
-  $('studioBtn').innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.2 2.2a3.3 3.3 0 0 0-3.9 4.4L2.2 10.7a1.4 1.4 0 0 0 2 2l4.1-4.1a3.3 3.3 0 0 0 4.4-3.9l-2 2-1.6-.4-.4-1.6z"/></svg>';
+  const dlg = $('lab');
+  $('labBtn').innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 1.6h4.8M6.6 1.6v4.3L2.8 12.5a1.2 1.2 0 0 0 1 1.9h8.4a1.2 1.2 0 0 0 1-1.9L9.4 5.9V1.6"/><path d="M4.5 9.6h7"/></svg>';
 
   let data = null, ver = null, mods = null, timer = null, lastKey = '', confirm = null, waiting = null;
   const openOut = new Set(); // ideas whose check output is unfolded
@@ -31,9 +31,9 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
 
   async function load() {
     if (waiting) return;
-    try { data = await api('GET', '/api/studio'); } catch (e) { data = { available: false, why: e.message, builds: [] }; }
+    try { data = await api('GET', '/api/lab'); } catch (e) { data = { available: false, why: e.message, builds: [] }; }
     [ver, mods] = await Promise.all([
-      data.available ? api('GET', '/api/studio/version').catch((e) => ({ error: e.message })) : null,
+      data.available ? api('GET', '/api/lab/version').catch((e) => ({ error: e.message })) : null,
       api('GET', '/api/mods').catch((e) => ({ error: e.message, mods: [] })),
     ]);
     draw();
@@ -46,7 +46,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     waiting = what; redraw();
     const tick = async () => {
       try {
-        const v = await api('GET', '/api/studio/version');
+        const v = await api('GET', '/api/lab/version');
         if (v.guard && v.guard.state !== 'switching' && v.guard.at >= t0 - 1000) { location.reload(); return; }
       } catch { /* restarting */ }
       if (Date.now() - t0 > 90000) { waiting = null; toast('Qubic took long to restart. Reload the page.'); redraw(); return; }
@@ -55,7 +55,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     setTimeout(tick, 1500);
   }
   async function createIdea(text) {
-    const r = await api('POST', '/api/studio/builds', { prompt: text });
+    const r = await api('POST', '/api/lab/builds', { prompt: text });
     await goChat(r.id);
   }
   async function goChat(id) {
@@ -67,7 +67,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
   function shell() {
     const head = el('div', 'shead2');
     const x = el('button', 'sclose', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.onclick = () => dlg.close();
-    head.append(el('h2', null, 'Studio'), x);
+    head.append(el('h2', null, 'Lab'), x);
     const body = el('div', 'sbody');
     const intro = el('p', 'st-intro', 'Change Qubic itself. Each idea gets its own copy of Qubic and a Claude chat to design it with. Try it, check it, keep the parts you like. Nothing here changes the Qubic you are using now.');
     notice = el('div', 'st-notice hidden');
@@ -91,7 +91,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     const rpath = el('input'); rpath.id = 'stRecipe'; rpath.placeholder = 'Folder of a recipe someone shared, e.g. ~/Downloads/bigger-chat-text';
     const rgo = button('ghost', 'Start', async () => {
       if (!rpath.value.trim()) { rpath.focus(); return; }
-      const r = await api('POST', '/api/studio/recipes/import', { path: rpath.value }); rpath.value = ''; await goChat(r.id);
+      const r = await api('POST', '/api/lab/recipes/import', { path: rpath.value }); rpath.value = ''; await goChat(r.id);
     });
     rbox.append(rpath, rgo);
     fromRecipe.onclick = () => { rbox.classList.toggle('hidden'); rpath.focus(); };
@@ -103,7 +103,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     noteBox = el('textarea', 'st-note'); noteBox.id = 'stNote'; noteBox.rows = 8; noteBox.spellcheck = true;
     noteMsg = el('span', 'st-dim');
     const saveNote = button('ghost', 'Save notebook', async () => {
-      await api('PUT', '/api/studio/notebook', { text: noteBox.value }); noteMsg.textContent = 'Saved.';
+      await api('PUT', '/api/lab/notebook', { text: noteBox.value }); noteMsg.textContent = 'Saved.';
     });
     noteBox.oninput = () => { noteMsg.textContent = 'Not saved yet.'; };
     const nrow = el('div', 'st-row'); nrow.append(noteMsg, saveNote);
@@ -114,7 +114,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       section('Your ideas', null, list),
       section('Your Qubic', 'the version you run; you can always go back', verBox),
       section('Mods', 'small additions that survive updates', modBox),
-      section('Notebook', 'who you are and what you decided; every Studio chat reads it', note));
+      section('Notebook', 'who you are and what you decided; every Lab chat reads it', note));
     const menu = el('menu'); const done = el('button', 'solid', 'Done'); done.type = 'button'; done.onclick = () => dlg.close();
     menu.append(el('span', 'madeby', MADE_BY), done);
     dlg.replaceChildren(head, body, menu);
@@ -147,27 +147,27 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     if (!b.exists) card.append(el('div', 'st-warn', 'Its folder is gone. Delete the idea to clean up.'));
     if (GOAL[b.goalState]) {
       const g = el('div', 'st-warn', GOAL[b.goalState]);
-      if (b.goalState === 'unsent' && b.chat !== 'closed') g.append(' ', button('st-link', 'Send it now', () => api('POST', `/api/studio/builds/${b.slug}/goal`).then(load)));
-      if (b.goalState === 'trust') g.append(' ', button('st-link', 'Trust this folder', () => api('POST', `/api/studio/builds/${b.slug}/trust`).then(load), 'Answers "Yes, I trust this folder" (Enter alone would pick "No, exit")'));
+      if (b.goalState === 'unsent' && b.chat !== 'closed') g.append(' ', button('st-link', 'Send it now', () => api('POST', `/api/lab/builds/${b.slug}/goal`).then(load)));
+      if (b.goalState === 'trust') g.append(' ', button('st-link', 'Trust this folder', () => api('POST', `/api/lab/builds/${b.slug}/trust`).then(load), 'Answers "Yes, I trust this folder" (Enter alone would pick "No, exit")'));
       card.append(g);
     }
 
     const acts = el('div', 'st-actions');
-    acts.append(button('solid', 'Open chat', async () => goChat((await api('POST', `/api/studio/builds/${b.slug}/open`)).id)));
+    acts.append(button('solid', 'Open chat', async () => goChat((await api('POST', `/api/lab/builds/${b.slug}/open`)).id)));
     if (b.preview && b.preview.state !== 'failed') {
       const a = el('a', 'ghost st-a', 'Open preview ↗'); a.href = b.preview.url; a.target = '_blank'; a.rel = 'noopener';
       if (b.preview.state !== 'running') a.classList.add('off');
-      acts.append(a, button('ghost', 'Stop preview', () => api('DELETE', `/api/studio/builds/${b.slug}/preview`).then(load)));
+      acts.append(a, button('ghost', 'Stop preview', () => api('DELETE', `/api/lab/builds/${b.slug}/preview`).then(load)));
     } else {
-      acts.append(button('ghost', 'Try it', () => api('POST', `/api/studio/builds/${b.slug}/preview`, { kind: 'sample' }).then(load), 'Run this copy with made-up sessions'));
+      acts.append(button('ghost', 'Try it', () => api('POST', `/api/lab/builds/${b.slug}/preview`, { kind: 'sample' }).then(load), 'Run this copy with made-up sessions'));
       acts.append(button('ghost', 'Try with real Claude…', async () => { confirm = { slug: b.slug, kind: 'real' }; draw(); }));
     }
     const running = b.check?.state === 'running';
-    acts.append(button('ghost', running ? 'Checking…' : 'Run check', () => api('POST', `/api/studio/builds/${b.slug}/check`).then(load)));
+    acts.append(button('ghost', running ? 'Checking…' : 'Run check', () => api('POST', `/api/lab/builds/${b.slug}/check`).then(load)));
     if (running || data.checking) acts.lastChild.disabled = true;
     if (b.commits > 0 && b.onlyMods?.length) {
       acts.append(button('ghost', 'Install as mod', async () => {
-        for (const name of b.onlyMods) await api('POST', `/api/studio/builds/${b.slug}/install-mod`, { name });
+        for (const name of b.onlyMods) await api('POST', `/api/lab/builds/${b.slug}/install-mod`, { name });
         kept[b.slug] = `Installed as mod: ${b.onlyMods.join(', ')}. Approve it under Mods to turn it on.`; await load();
       }, 'This idea only adds a mod. Installed mods survive updates; you approve it before it runs'));
     }
@@ -175,7 +175,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       acts.append(button('ghost', 'Keep it', async () => {
         kept[b.slug] = 'Combining it with your version and checking it…'; redraw();
         try {
-          const r = await api('POST', `/api/studio/builds/${b.slug}/keep`);
+          const r = await api('POST', `/api/lab/builds/${b.slug}/keep`);
           kept[b.slug] = `Kept in your version (${r.commit}). Use "Use my version" below to run it.`;
         } catch (e) { kept[b.slug] = `Not kept: ${e.message}`; throw e; } finally { await load(); }
       }, 'Add this idea\'s commits to your own version of Qubic (checked first)'));
@@ -219,6 +219,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     if (waiting) { box.append(el('div', 'st-warn', `${waiting} Qubic restarts; this page reloads by itself. Your sessions keep running.`)); verBox.replaceChildren(box); return; }
     const r = ver.running;
     box.append(el('div', null, `Running ${LABEL[r.label] || r.label} (${r.commit})${r.safe ? ', without mods' : ''}.`));
+    if (r.label === 'mine') box.append(el('div', 'st-dim', 'While your version runs, Qubic\'s folder is on it rather than on a branch. Change Qubic through Lab ideas, or go back to stock before editing its code by hand.'));
     box.append(el('div', 'st-dim', ver.mine ? `Your version: ${ver.mine.ahead} commit${ver.mine.ahead === 1 ? '' : 's'} on top of stock (${ver.stock.branch}).` : 'You have no version of your own yet. Keep an idea to start one.'));
     const g = ver.guard;
     if (g?.state === 'failed') {
@@ -235,9 +236,9 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     if (ver.mine && r.label !== 'mine') acts.append(button('solid', 'Use my version…', sw('mine')));
     if (r.label !== 'stock') acts.append(button('ghost', 'Back to stock…', sw('stock')));
     acts.append(button('ghost', r.safe ? 'Restart with mods' : 'Restart without mods', async () => {
-      await api('POST', '/api/studio/version/restart', { safe: !r.safe }); waitRestart(r.safe ? 'Turning mods back on.' : 'Turning mods off.');
+      await api('POST', '/api/lab/version/restart', { safe: !r.safe }); waitRestart(r.safe ? 'Turning mods back on.' : 'Turning mods off.');
     }));
-    if (ver.upstream) acts.append(button('ghost', 'Look for updates', async () => { ver = await api('POST', '/api/studio/version/fetch'); redraw(); }, 'Asks where Qubic came from for new commits (needs the network)'));
+    if (ver.upstream) acts.append(button('ghost', 'Look for updates', async () => { ver = await api('POST', '/api/lab/version/fetch'); redraw(); }, 'Asks where Qubic came from for new commits (needs the network)'));
     if (ver.upstream?.behind) acts.append(button('ghost', 'Update…', async () => { confirm = { kind: 'update' }; redraw(); }));
     if (ver.mine) acts.append(button('ghost', 'Share my version…', () => openShare('mine')));
     box.append(acts);
@@ -266,20 +267,20 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       box.append(el('p', null, `Qubic restarts on ${LABEL[confirm.to]}. Your sessions keep running. Your data is saved first, and if this version does not start within 30 seconds, Qubic goes back by itself.`));
       row.append(cancel, button('solid', confirm.to === 'mine' ? 'Use my version' : 'Back to stock', async () => {
         const to = confirm.to; confirm = null;
-        await api('POST', '/api/studio/version/switch', { to }); waitRestart(`Switching to ${LABEL[to]}.`);
+        await api('POST', '/api/lab/version/switch', { to }); waitRestart(`Switching to ${LABEL[to]}.`);
       }));
     } else if (confirm.kind === 'update') {
       box.append(el('p', null, `Take ${ver.upstream.behind} update(s) from ${ver.upstream.ref}.${ver.mine ? ' They are combined with your version and checked first; if that fails, nothing changes.' : ''} Then Qubic restarts.`));
       row.append(cancel, button('solid', 'Update', async () => {
         confirm = null;
-        const r = await api('POST', '/api/studio/version/update');
+        const r = await api('POST', '/api/lab/version/update');
         if (r.switching) waitRestart('Updating.'); else { toast(r.updated ? 'Updated.' : r.why); await load(); }
       }));
     } else {
       box.append(el('p', null, `Put back the data saved at ${confirm.backup}? Your current data is saved first. Qubic restarts.`));
       row.append(cancel, button('solid', 'Restore', async () => {
         const backup = confirm.backup; confirm = null;
-        await api('POST', '/api/studio/version/restore', { backup }); waitRestart('Restoring your data.');
+        await api('POST', '/api/lab/version/restore', { backup }); waitRestart('Restoring your data.');
       }));
     }
     box.append(row);
@@ -291,7 +292,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     const kids = [];
     if (mods?.safe) kids.push(el('div', 'st-notice', 'Safe mode: no mods are loaded. "Restart with mods" under Your Qubic turns them back on.'));
     const list2 = mods?.mods || [];
-    if (!list2.length) kids.push(el('div', 'scard st-empty', `No mods. Ask a Studio chat to make one, or put a mod folder in ${mods?.dir || '~/.qubic/mods'}.`));
+    if (!list2.length) kids.push(el('div', 'scard st-empty', `No mods. Ask a Lab chat to make one, or put a mod folder in ${mods?.dir || '~/.qubic/mods'}.`));
     for (const m of list2) {
       const card = el('div', 'scard st-idea st-mod'); card.dataset.mod = m.name;
       const top = el('div', 'st-top');
@@ -344,7 +345,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
 
   // ---------- Share ----------
   async function openShare(ref) {
-    const r = await api('GET', `/api/studio/share/${ref}`);
+    const r = await api('GET', `/api/lab/share/${ref}`);
     const origin = r.remotes.find((x) => x.name === 'origin');
     sh = { ref, info: r, title: r.description.title, body: r.description.body, remote: (origin || r.remotes[0])?.name || '', branch: r.suggestedBranch, reviewed: false, secretsOk: false, access: {}, fork: '', result: null, recipe: null };
     confirm = ref === 'mine' ? { kind: 'share', mine: true } : { slug: ref, kind: 'share' };
@@ -373,7 +374,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     if (sh.ref !== 'mine') {
       const rrow = el('div', 'st-row');
       rrow.append(el('span', 'st-dim', sh.recipe ? `Recipe saved in ${sh.recipe}` : 'A recipe shares the idea, not the code: anyone can rebuild it in their own Qubic.'),
-        button('ghost', 'Make a recipe', async () => { const x = await api('POST', `/api/studio/builds/${sh.ref}/recipe`); sh.recipe = x.dir; redraw(); }));
+        button('ghost', 'Make a recipe', async () => { const x = await api('POST', `/api/lab/builds/${sh.ref}/recipe`); sh.recipe = x.dir; redraw(); }));
       box.append(rrow);
     }
 
@@ -387,7 +388,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     for (const x of r.remotes) { const o = el('option', null, `${x.name}  ${x.url}`); o.value = x.name; o.selected = x.name === sh.remote; sel.append(o); }
     sel.onchange = () => { sh.remote = sel.value; redraw(); };
     where.append(el('span', 'st-dim', 'Send to'), sel, button('ghost', 'Can I push there?', async () => {
-      sh.access[sh.remote] = await api('POST', '/api/studio/share/access', { remote: sh.remote }); redraw();
+      sh.access[sh.remote] = await api('POST', '/api/lab/share/access', { remote: sh.remote }); redraw();
     }));
     if (r.remotes.length) box.append(where);
     const acc = sh.access[sh.remote];
@@ -397,8 +398,8 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       fi.oninput = () => { sh.fork = fi.value; };
       if (r.forkPage) { const a = el('a', 'st-link', 'Make a fork ↗'); a.href = r.forkPage; a.target = '_blank'; a.rel = 'noopener'; frow.append(a); }
       frow.append(fi, button('ghost', 'Add', async () => {
-        const x = await api('POST', '/api/studio/share/remote', { url: sh.fork }); sh.remote = x.name;
-        sh.info = await api('GET', `/api/studio/share/${sh.ref}`); redraw();
+        const x = await api('POST', '/api/lab/share/remote', { url: sh.fork }); sh.remote = x.name;
+        sh.info = await api('GET', `/api/lab/share/${sh.ref}`); redraw();
       }));
       box.append(frow);
     }
@@ -409,7 +410,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       err.textContent = '';
       if (!sh.reviewed) { err.textContent = 'Read the changes first.'; return; }
       if (r.findings.length && !sh.secretsOk) { err.textContent = 'Confirm the scan findings are safe, or remove them.'; return; }
-      const x = await api('POST', '/api/studio/share/push', { ref: sh.ref, remote: sh.remote, branch: sh.branch, reviewed: true, secretsOk: sh.secretsOk, title: sh.title });
+      const x = await api('POST', '/api/lab/share/push', { ref: sh.ref, remote: sh.remote, branch: sh.branch, reviewed: true, secretsOk: sh.secretsOk, title: sh.title });
       sh.result = x; redraw();
       if (x.prUrl) { try { await navigator.clipboard.writeText(sh.body); } catch { /* clipboard blocked */ } }
     }, 'Sends these commits to the chosen place. Never forced.'));
@@ -433,7 +434,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       box.append(el('p', null, 'Sessions you start in this preview run the real Claude Code with your login, in real folders. Its sessions list, data and tmux are separate from your everyday Qubic.'));
       row.append(cancel, button('solid', 'Start real preview', async () => {
         confirm = null; draw();
-        await api('POST', `/api/studio/builds/${b.slug}/preview`, { kind: 'real', confirm: true }); await load();
+        await api('POST', `/api/lab/builds/${b.slug}/preview`, { kind: 'real', confirm: true }); await load();
       }));
     } else {
       const files = confirm.files?.length ? `\n${confirm.files.join('\n')}${confirm.dirty > confirm.files.length ? '\n…' : ''}` : '';
@@ -443,7 +444,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       if (files) box.append(el('pre', 'st-out', files.trim()));
       row.append(cancel, button('solid st-danger', confirm.dirty ? `Discard ${confirm.dirty} file(s) and delete` : 'Delete', async () => {
         // Not api(): a refusal carries the list of files that would be lost.
-        const r = await fetch(`/api/studio/builds/${b.slug}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify(confirm.dirty ? { discard: confirm.dirty } : {}) });
+        const r = await fetch(`/api/lab/builds/${b.slug}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify(confirm.dirty ? { discard: confirm.dirty } : {}) });
         const j = await r.json().catch(() => ({}));
         if (r.status === 409 && j.dirty) { confirm = { slug: b.slug, kind: 'delete', dirty: j.dirty, files: j.files }; draw(); return; }
         if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
@@ -457,12 +458,12 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
   }
 
   async function loadNote() {
-    try { const n = await api('GET', '/api/studio/notebook'); noteBox.value = n.text; noteMsg.textContent = ''; } catch (e) { noteMsg.textContent = e.message; }
+    try { const n = await api('GET', '/api/lab/notebook'); noteBox.value = n.text; noteMsg.textContent = ''; } catch (e) { noteMsg.textContent = e.message; }
   }
 
   function open() {
     confirm = null; lastKey = ''; data = null; sh = null;
-    dlg.classList.add('settings', 'studio');
+    dlg.classList.add('settings', 'lab');
     shell();
     dlg.showModal();
     load(); loadNote();
@@ -470,7 +471,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
   }
   dlg.addEventListener('close', () => { clearInterval(timer); timer = null; });
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-  $('studioBtn').onclick = open;
+  $('labBtn').onclick = open;
 
   // ---------- now and then, ask whether something should change ----------
   const ASKS = [
@@ -489,18 +490,18 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
   async function nudge(force = false) {
     if ($('nudge')) return;
     if (!force) {
-      if (prefs.get('studioNudge') === 'off' || Date.now() - (prefs.get('nudgeAt') || 0) < NUDGE_GAP || Math.random() < 0.5) return;
+      if (prefs.get('labNudge') === 'off' || Date.now() - (prefs.get('nudgeAt') || 0) < NUDGE_GAP || Math.random() < 0.5) return;
       if (document.querySelector('dialog[open]')) { setTimeout(() => nudge(), 60000); return; }
     }
-    let s; try { s = await api('GET', '/api/studio'); } catch { return; }
+    let s; try { s = await api('GET', '/api/lab'); } catch { return; }
     if (!s.available) return;
     let i = Math.floor(Math.random() * ASKS.length);
     if (i === prefs.get('nudgeLast')) i = (i + 1) % ASKS.length;
     prefs.set('nudgeAt', Date.now()); prefs.set('nudgeLast', i);
 
-    const card = el('div', 'nudge'); card.id = 'nudge'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', 'Qubic Studio');
-    const head = el('div', 'nudge-h'); const ic = el('span', 'nudge-ic'); ic.innerHTML = $('studioBtn').innerHTML;
-    head.append(ic, el('span', null, 'Qubic Studio'));
+    const card = el('div', 'nudge'); card.id = 'nudge'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', 'Qubic Lab');
+    const head = el('div', 'nudge-h'); const ic = el('span', 'nudge-ic'); ic.innerHTML = $('labBtn').innerHTML;
+    head.append(ic, el('span', null, 'Qubic Lab'));
     const box = el('textarea'); box.rows = 2; box.placeholder = 'Type it here…';
     const err = el('p', 'err');
     const close = () => card.remove();
@@ -513,11 +514,11 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     box.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go.click(); } else if (e.key === 'Escape') close(); };
     const later = el('button', 'ghost', 'Not now'); later.type = 'button'; later.onclick = close;
     const stop = el('button', 'st-link', 'Stop asking'); stop.type = 'button';
-    stop.onclick = () => { prefs.set('studioNudge', 'off'); close(); toast('Turned off. Settings → Studio reminders turns it back on.'); };
+    stop.onclick = () => { prefs.set('labNudge', 'off'); close(); toast('Turned off. Settings → Lab reminders turns it back on.'); };
     const row = el('div', 'st-row'); row.append(stop, later, go);
     card.append(head, el('p', 'nudge-q', ASKS[i]), box, el('p', 'nudge-sub', 'Claude makes it in a separate copy. Nothing changes until you choose.'), err, row);
     document.body.append(card);
   }
-  window.studioNudge = () => nudge(true); // used by npm run check
+  window.labNudge = () => nudge(true); // used by npm run check
   setTimeout(() => nudge(), 6000 + Math.random() * 20000);
 })();

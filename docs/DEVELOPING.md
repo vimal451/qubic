@@ -9,7 +9,7 @@ Plain JavaScript, no build step. Edit a file, then refresh the browser (front en
 | `server/` | Node + Express. `index.js` starts everything; `flows.js`, `relay.js`, `indexer.js` are features. |
 | `public/` | Classic browser scripts sharing one global scope, loaded in this order: `prefs.js`, `app.js`, `features.js`, `flows.js`, `indexview.js`. Styles in `style.css`. |
 | `bin/` | Launchers, the status line wrapper and the code index command line. |
-| `tools/` | `mock.mjs`, `chrome.mjs`, `check.mjs`, `check-studio.mjs`. |
+| `tools/` | `mock.mjs`, `chrome.mjs`, `check.mjs`, `check-lab.mjs`. |
 
 Because the browser scripts share a scope, a top-level `const` or `let` name may be declared only once across all of them.
 
@@ -25,7 +25,7 @@ npm run check -- --keep  # also keep the screenshots
 1. **Syntax:** server, tools, browser scripts (each, and all together), shell scripts, JSON, CSS braces.
 2. **Throwaway server:** the state it reports, isolation of a second copy, refused requests, starting and closing a session.
 3. **Screens:** home, chat, Changes, Flow, Index, Terminal, Settings and New session at 1920x1080, 1366x768, 1024x768, 820x900 and 420x800. It fails on page or console errors, failed requests, missing, hidden or covered controls, and anything sticking out sideways.
-4. **Studio:** on a throwaway git clone of this folder inside the sandbox: a new idea's copy and branch, the chat's start options and environment, the idea waiting for the trust question and arriving once, reopening, both kinds of preview, the check runner, deleting (with and without commits or uncommitted files), and the dialog at all five sizes.
+4. **Lab:** on a throwaway git clone of this folder inside the sandbox: a new idea's copy and branch, the chat's start options and environment, the idea waiting for the trust question and arriving once, reopening, both kinds of preview, the check runner, deleting (with and without commits or uncommitted files), and the dialog at all five sizes.
 
 On failure it prints where the screenshots and server log are. It needs `tmux`, `git`, and Chrome, Chromium, Edge or Brave (`CHROME=/path/to/browser` to choose). It does not need Claude Code or a network.
 
@@ -44,31 +44,31 @@ node tools/mock.mjs --default  # the same, looking like an everyday copy
 
 The real server runs on invented data: its own home folder, data folder, tmux socket directory and port, with a fake `claude` and a fake process list. Ctrl+C removes it all. New fixtures go in `fixtures()`.
 
-## Studio
+## Lab
 
-`server/studio.js` and `public/studio.js`. Each idea is a git worktree in `$QUBIC_HOME/build/<slug>` on the branch `mine/<slug>`, with `node_modules` linked to this copy's and excluded in `.git/info/exclude`. Records are in `$QUBIC_HOME/studio/builds.json`, the notebook in `$QUBIC_HOME/studio/notebook/`.
+`server/lab.js` and `public/lab.js`. Each idea is a git worktree in `$QUBIC_HOME/build/<slug>` on the branch `mine/<slug>`, with `node_modules` linked to this copy's and excluded in `.git/info/exclude`. Records are in `$QUBIC_HOME/lab/builds.json`, the notebook in `$QUBIC_HOME/lab/notebook/`.
 
 | Part | How it is kept apart |
 |---|---|
-| Chat | A normal Qubic session marked `studio`, started with `--permission-mode plan`, its own settings (bypass mode disabled, `git push` denied) and a briefing. `TMUX` is removed and `TMUX_TMPDIR` points at a private folder, so tmux commands Claude runs reach neither Qubic's sessions nor yours. `QUBIC_HOME`, `QUBIC_SOCKET` and `QUBIC_PORT` point at throwaway values; `QUBIC_SNAP_DIR` keeps the status line working. Resuming applies all of this again. |
+| Chat | A normal Qubic session marked `lab`, started with `--permission-mode plan`, its own settings (bypass mode disabled, `git push` denied) and a briefing. `TMUX` is removed and `TMUX_TMPDIR` points at a private folder, so tmux commands Claude runs reach neither Qubic's sessions nor yours. `QUBIC_HOME`, `QUBIC_SOCKET` and `QUBIC_PORT` point at throwaway values; `QUBIC_SNAP_DIR` keeps the status line working. Resuming applies all of this again. |
 | Idea | Typed into the chat only when Claude shows its own empty input box and has been quiet, so never into the trust question. Waits up to 10 minutes. |
 | Preview, sample data | This copy's `tools/mock.mjs --root <idea> --port <779x>`. |
-| Preview, real Claude | The idea's server with its own data folder, socket and tmux folder (`/tmp/qubic-studio-<uid>-<hash>/p`; tmux socket paths must stay short). |
+| Preview, real Claude | The idea's server with its own data folder, socket and tmux folder (`/tmp/qubic-lab-<uid>-<hash>/p`; tmux socket paths must stay short). |
 | Check | The idea's `npm run check` with a minimal environment, one at a time. |
 | Delete | Only folders inside `$QUBIC_HOME/build/`. Refused while files are uncommitted unless the caller states how many will be lost. |
 
-Previews survive a restart of Qubic and are picked up again if the process is still the one Studio started (checked through `/proc` or `/bin/ps`, never a `ps` from `PATH`).
+Previews survive a restart of Qubic and are picked up again if the process is still the one Lab started (checked through `/proc` or `/bin/ps`, never a `ps` from `PATH`).
 
 ### Your version, updates and the guard (`server/version.js`)
 
 | Part | How it works |
 |---|---|
-| Stock | The branch Qubic was installed on (usually `main`), recorded in `$QUBIC_HOME/studio/version.json`. |
+| Stock | The branch Qubic was installed on (usually `main`), recorded in `$QUBIC_HOME/lab/version.json`. |
 | Your version | The branch `my-qubic`. **Keep it** merges an idea's branch into it in a scratch worktree, runs `tools/check.mjs --quick` there, and only then moves the branch. A conflict or a failed check changes nothing. |
 | Switching | `$QUBIC_HOME/guard/qubic-guard`, written by Qubic but outside its code, so a broken version cannot remove it. It saves the data files to `guard/backups/` (last 10), stops the server, checks out the version (detached), starts it and waits 30 seconds for it to answer. If it does not, it checks out the previous version, puts the data back and starts that. Refused while Qubic's folder has uncommitted changes. |
 | Rescue | `qubic rescue` (or `guard/qubic-rescue`): stops the server, puts uncommitted changes in a stash, checks out stock and starts it without mods. |
 | Updates | **Look for updates** fetches the remote that stock follows. **Update** moves stock forward (fast-forward only), merges it into `my-qubic` with the same check, and restarts on what you were running. All or nothing. |
-| Data | `$QUBIC_HOME/data-format.json` holds the data format (`DATA_FORMAT` in `server/index.js`). Raise it when a change would confuse an older Qubic. An older Qubic leaves a newer marker alone and Studio warns, pointing to the backups. |
+| Data | `$QUBIC_HOME/data-format.json` holds the data format (`DATA_FORMAT` in `server/index.js`). Raise it when a change would confuse an older Qubic. An older Qubic leaves a newer marker alone and Lab warns, pointing to the backups. |
 
 ### Mods (`server/mods.js`, `public/mods.js`)
 

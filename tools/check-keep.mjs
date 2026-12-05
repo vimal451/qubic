@@ -41,8 +41,8 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
   // After a switch the server is started by the guard, not by the mock: stop that one too.
   cleanups.push(() => { try { process.kill(Number(fs.readFileSync(path.join(data, 'server.pid'), 'utf8')), 'SIGKILL'); } catch { /* gone */ } });
   cleanups.push(mock.stop);
-  const tmuxBase = path.dirname((await (await fetch(`${mock.url}/api/studio`)).json()).tmux.chats);
-  if (/^\/tmp\/qubic-studio-\d+-[0-9a-f]{8}$/.test(tmuxBase)) cleanups.push(() => fs.rmSync(tmuxBase, { recursive: true, force: true }));
+  const tmuxBase = path.dirname((await (await fetch(`${mock.url}/api/lab`)).json()).tmux.chats);
+  if (/^\/tmp\/qubic-lab-\d+-[0-9a-f]{8}$/.test(tmuxBase)) cleanups.push(() => fs.rmSync(tmuxBase, { recursive: true, force: true }));
 
   const api = async (method, url, body, ms = 240000) => {
     const r = await fetch(mock.url + url, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(ms) });
@@ -52,7 +52,7 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     const end = Date.now() + ms;
     for (;;) { let v; try { v = await fn(); } catch { v = null; } if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await sleep(300); }
   };
-  const version = async () => (await api('GET', '/api/studio/version', null, 10000)).body;
+  const version = async () => (await api('GET', '/api/lab/version', null, 10000)).body;
   const head = () => git(dir, 'rev-parse', 'HEAD').trim();
   const sha = (ref) => git(dir, 'rev-parse', ref).trim();
   // Wait for the guard to finish what it started after t0, and for the server to answer again.
@@ -63,7 +63,7 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     return v.running ? { st, v } : null;
   }, ms);
   const newIdea = async (prompt) => {
-    const r = await api('POST', '/api/studio/builds', { prompt });
+    const r = await api('POST', '/api/lab/builds', { prompt });
     assert(r.status === 200, `idea not made: ${r.status} ${JSON.stringify(r.body)}`);
     return { slug: r.body.slug, dir: path.join(data, 'build', r.body.slug) };
   };
@@ -76,13 +76,13 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
   let good;
   await step('Keep it: refused without commits or with uncommitted work, then combined and checked', async () => {
     good = await newIdea('Add a note to the readme.');
-    let r = await api('POST', `/api/studio/builds/${good.slug}/keep`);
+    let r = await api('POST', `/api/lab/builds/${good.slug}/keep`);
     assert(r.status === 409 && /no commits/.test(r.body.error), `kept an idea with no commits: ${r.status} ${r.body.error}`);
     fs.appendFileSync(path.join(good.dir, 'README.md'), '\nKept from an idea.\n');
-    r = await api('POST', `/api/studio/builds/${good.slug}/keep`);
+    r = await api('POST', `/api/lab/builds/${good.slug}/keep`);
     assert(r.status === 409 && /uncommitted/.test(r.body.error), `kept an idea with uncommitted work: ${r.status}`);
     git(good.dir, 'commit', '-qam', 'A note');
-    r = await api('POST', `/api/studio/builds/${good.slug}/keep`);
+    r = await api('POST', `/api/lab/builds/${good.slug}/keep`);
     assert(r.status === 200 && r.body.kept, `keep failed: ${r.status} ${JSON.stringify(r.body).slice(0, 400)}`);
     assert(git(dir, 'show', 'my-qubic:README.md').includes('Kept from an idea.'), 'my-qubic does not hold the idea');
     assert(sha('main') === head(), 'keeping moved the running copy or stock');
@@ -93,10 +93,10 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     const bad = await newIdea('Break the server.');
     commitIn(bad.dir, 'server/index.js', `${fs.readFileSync(path.join(bad.dir, 'server/index.js'), 'utf8')}\nthis is not javascript(\n`, 'Broken');
     const before = sha('my-qubic');
-    const r = await api('POST', `/api/studio/builds/${bad.slug}/keep`);
+    const r = await api('POST', `/api/lab/builds/${bad.slug}/keep`);
     assert(r.status === 409 && /quick check/.test(r.body.error), `a broken idea was kept: ${r.status} ${r.body.error}`);
     assert(sha('my-qubic') === before, 'my-qubic moved anyway');
-    await api('DELETE', `/api/studio/builds/${bad.slug}`);
+    await api('DELETE', `/api/lab/builds/${bad.slug}`);
   });
 
   // ---------- switching ----------
@@ -106,7 +106,7 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     const sessions = mock.tmux('list-sessions', '-F', '#S').trim();
     fs.writeFileSync(path.join(data, 'marker.json'), '{"kept":1}');
     const t0 = Date.now();
-    const r = await api('POST', '/api/studio/version/switch', { to: 'mine' });
+    const r = await api('POST', '/api/lab/version/switch', { to: 'mine' });
     assert(r.status === 200 && r.body.switching, `switch refused: ${r.status} ${r.body.error}`);
     const { st, v } = await settled(t0);
     assert(st.state === 'ok' && v.running.label === 'mine' && head() === sha('my-qubic'), `not on my version: ${JSON.stringify(st)}`);
@@ -118,7 +118,7 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     // Something the quick check cannot catch: the server stops at startup.
     const wt = path.join(top, 'wt-broken');
     git(dir, 'worktree', 'add', '-q', '--detach', wt, 'my-qubic');
-    commitIn(wt, 'server/index.js', `if (!process.env.QUBIC_STUDIO_TEST_NEVER) process.exit(3);\n${fs.readFileSync(path.join(wt, 'server/index.js'), 'utf8')}`, 'Does not start');
+    commitIn(wt, 'server/index.js', `if (!process.env.QUBIC_LAB_TEST_NEVER) process.exit(3);\n${fs.readFileSync(path.join(wt, 'server/index.js'), 'utf8')}`, 'Does not start');
     const broken = git(wt, 'rev-parse', 'HEAD').trim();
     git(dir, 'worktree', 'remove', '--force', wt);
     const good2 = sha('my-qubic');
@@ -126,10 +126,10 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     git(dir, 'checkout', '-q', '--detach', good2); // the running copy, unchanged
     fs.writeFileSync(path.join(data, 'marker.json'), '{"kept":2}');
     const t0 = Date.now();
-    await api('POST', '/api/studio/version/switch', { to: 'stock' }).then(async () => settled(t0));
+    await api('POST', '/api/lab/version/switch', { to: 'stock' }).then(async () => settled(t0));
     // From stock, try the broken version.
     const t1 = Date.now();
-    await api('POST', '/api/studio/version/switch', { to: 'mine' });
+    await api('POST', '/api/lab/version/switch', { to: 'mine' });
     const { st, v } = await settled(t1, 90000);
     assert(st.state === 'failed' && st.tried === 'mine', `the broken version was not reported: ${JSON.stringify(st)}`);
     assert(v.running.label === 'stock' && head() === sha('main'), `not back on the previous version: ${v.running.label}`);
@@ -140,8 +140,16 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
 
   await step('qubic-rescue brings back stock without mods, whatever state Qubic is in', async () => {
     let t0 = Date.now();
-    await api('POST', '/api/studio/version/switch', { to: 'mine' });
-    await settled(t0);
+    await api('POST', '/api/lab/version/switch', { to: 'mine' });
+    const onMine = await settled(t0);
+    assert(onMine.v.running.label === 'mine', `not on my version before the test: ${JSON.stringify(onMine.st)}`);
+    // A commit made by hand while your version runs is on no branch: switching is refused, not lost.
+    commitIn(dir, 'docs/by-hand.md', 'by hand\n', 'By hand');
+    const handMade = head();
+    const refused = await api('POST', '/api/lab/version/switch', { to: 'stock' });
+    assert(refused.status === 409 && /no branch/.test(refused.body.error), `switched away from a commit on no branch: ${refused.status}`);
+    git(dir, 'checkout', '-q', '--detach', sha('my-qubic'));
+    assert(git(dir, 'cat-file', '-t', handMade).trim() === 'commit', 'the hand-made commit is gone');
     fs.writeFileSync(path.join(dir, 'stray.txt'), 'left over');
     t0 = Date.now();
     const said = execFileSync(path.join(data, 'guard', 'qubic-rescue'), { env: mock.env, timeout: 90000 }).toString();
@@ -150,7 +158,7 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     assert(git(dir, 'symbolic-ref', '-q', '--short', 'HEAD').trim() === 'main', 'stock is not checked out as its branch');
     assert(!fs.existsSync(path.join(dir, 'stray.txt')) && git(dir, 'stash', 'list').includes('qubic-rescue'), 'uncommitted work was not put aside');
     t0 = Date.now();
-    await api('POST', '/api/studio/version/restart', { safe: false });
+    await api('POST', '/api/lab/version/restart', { safe: false });
     assert(!(await settled(t0)).v.running.safe, 'did not restart with mods');
   });
 
@@ -159,16 +167,16 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     assert(name, 'no backup with the marker');
     fs.unlinkSync(path.join(data, 'marker.json'));
     const t0 = Date.now();
-    assert((await api('POST', '/api/studio/version/restore', { backup: name })).status === 200, 'restore refused');
+    assert((await api('POST', '/api/lab/version/restore', { backup: name })).status === 200, 'restore refused');
     await settled(t0);
     assert(fs.existsSync(path.join(data, 'marker.json')), 'the backup was not restored');
-    assert((await api('POST', '/api/studio/version/restore', { backup: '../../etc' })).status === 404, 'a path outside the backups was accepted');
+    assert((await api('POST', '/api/lab/version/restore', { backup: '../../etc' })).status === 404, 'a path outside the backups was accepted');
   });
 
   await step('data written by a newer Qubic is kept as it is and reported', async () => {
     fs.writeFileSync(path.join(data, 'data-format.json'), '{"format":99}');
     const t0 = Date.now();
-    await api('POST', '/api/studio/version/restart', {});
+    await api('POST', '/api/lab/version/restart', {});
     const { v } = await settled(t0);
     assert(v.data.newer && v.data.stored === 99, `not reported: ${JSON.stringify(v.data)}`);
     assert(JSON.parse(fs.readFileSync(path.join(data, 'data-format.json'), 'utf8')).format === 99, 'the newer format marker was overwritten');
@@ -181,20 +189,20 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     git(top, 'clone', '-q', `file://${upstream}`, other);
     commitIn(other, 'docs/NEWS.md', 'Something new upstream.\n', 'Upstream change');
     git(other, 'push', '-q', 'origin', 'main');
-    let r = await api('POST', '/api/studio/version/fetch');
+    let r = await api('POST', '/api/lab/version/fetch');
     assert(r.status === 200 && r.body.upstream.behind === 1, `update not found: ${r.status} ${JSON.stringify(r.body.upstream || r.body.error)}`);
     // A broken update is refused and changes nothing.
     commitIn(other, 'server/index.js', `${fs.readFileSync(path.join(other, 'server/index.js'), 'utf8')}\n)broken(\n`, 'Broken upstream');
     git(other, 'push', '-q', 'origin', 'main');
-    await api('POST', '/api/studio/version/fetch');
+    await api('POST', '/api/lab/version/fetch');
     const [m0, s0] = [sha('main'), sha('my-qubic')];
-    r = await api('POST', '/api/studio/version/update');
+    r = await api('POST', '/api/lab/version/update');
     assert(r.status === 409 && sha('main') === m0 && sha('my-qubic') === s0, `a broken update went in: ${r.status} ${r.body.error}`);
     assert(git(dir, 'symbolic-ref', '-q', '--short', 'HEAD').trim() === 'main', 'a refused update left the folder off its branch');
     git(other, 'revert', '--no-edit', 'HEAD'); git(other, 'push', '-q', 'origin', 'main');
-    await api('POST', '/api/studio/version/fetch');
+    await api('POST', '/api/lab/version/fetch');
     const t0 = Date.now();
-    r = await api('POST', '/api/studio/version/update');
+    r = await api('POST', '/api/lab/version/update');
     assert(r.status === 200 && r.body.updated, `update failed: ${r.status} ${r.body.error}`);
     if (r.body.switching) await settled(t0);
     assert(git(dir, 'show', 'my-qubic:docs/NEWS.md').includes('upstream') && git(dir, 'show', 'my-qubic:README.md').includes('Kept from an idea.'), 'my-qubic lacks the update or the idea');
@@ -253,14 +261,14 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
 
   await step('safe mode loads no mods', async () => {
     let t0 = Date.now();
-    await api('POST', '/api/studio/version/restart', { safe: true });
+    await api('POST', '/api/lab/version/restart', { safe: true });
     await settled(t0);
     assert(!(await ping()) && (await api('GET', '/api/mods/active')).body.length === 0, 'mods run in safe mode');
     await openHome(page, mock.url);
     await sleep(800);
     assert(await page.js("!document.querySelector('.modbtn')"), 'the mod button is there in safe mode');
     t0 = Date.now();
-    await api('POST', '/api/studio/version/restart', { safe: false });
+    await api('POST', '/api/lab/version/restart', { safe: false });
     await settled(t0);
     assert((await ping()) === 'hello', 'mods did not come back');
     takeProblems();
@@ -277,12 +285,12 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     writeMod(path.join(idea.dir, 'mods', 'greeter'));
     fs.writeFileSync(path.join(idea.dir, 'mods', 'greeter', 'client.js'), "qubicMod('greeter', () => {});\n");
     git(idea.dir, 'add', '-A'); git(idea.dir, 'commit', '-qm', 'Greeter mod');
-    const b = (await api('GET', '/api/studio')).body.builds.find((x) => x.slug === idea.slug);
+    const b = (await api('GET', '/api/lab')).body.builds.find((x) => x.slug === idea.slug);
     assert(b.onlyMods.join() === 'greeter', `not seen as mod-only: ${JSON.stringify(b.onlyMods)}`);
-    assert((await api('POST', `/api/studio/builds/${idea.slug}/install-mod`, { name: 'greeter' })).status === 200, 'install failed');
+    assert((await api('POST', `/api/lab/builds/${idea.slug}/install-mod`, { name: 'greeter' })).status === 200, 'install failed');
     const g = (await mods()).find((x) => x.name === 'greeter' && x.source === 'user');
     assert(g && !g.approved, 'an installed mod is approved without asking');
-    await api('DELETE', `/api/studio/builds/${idea.slug}`, { discard: 0 });
+    await api('DELETE', `/api/lab/builds/${idea.slug}`, { discard: 0 });
   });
 
   // ---------- sharing ----------
@@ -291,47 +299,54 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     const f = scanDiff(diff);
     assert(f.some((x) => x.kind === 'GitHub token' && x.line === 1) && f.some((x) => /home folder/.test(x.kind) && x.line === 2) && f.some((x) => x.file === '.env'), `scan missed: ${JSON.stringify(f)}`);
     assert(!f.some((x) => x.text.includes('ghp_abcdefghijkl')), 'the scan repeats the secret');
-    assert(prUrl('https://github.com/up/qubic.git', 'https://github.com/me/qubic.git', 'main', 'studio/x', 'T') === 'https://github.com/up/qubic/compare/main...me%3Astudio%2Fx?expand=1&title=T', 'fork PR address');
+    assert(prUrl('https://github.com/up/qubic.git', 'https://github.com/me/qubic.git', 'main', 'lab/x', 'T') === 'https://github.com/up/qubic/compare/main...me%3Alab%2Fx?expand=1&title=T', 'fork PR address');
     assert(prUrl('git@github.com:up/qubic.git', 'git@github.com:up/qubic.git', 'main', 'b') === 'https://github.com/up/qubic/compare/main...b?expand=1', 'same-repo PR address');
   });
 
   await step('push happens only when asked, after review and the scan, never forced', async () => {
     commitIn(good.dir, 'docs/token.md', 'token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"\n', 'Oops');
-    const info = (await api('GET', `/api/studio/share/${good.slug}`)).body;
+    const info = (await api('GET', `/api/lab/share/${good.slug}`)).body;
     assert(info.commits === 2 && info.findings.length === 1 && info.description.body.includes('A note'), `share info: ${JSON.stringify({ c: info.commits, f: info.findings, e: info.error })}`);
     assert(git(fork, 'branch').trim() === '', 'something reached the fork before Push');
-    let r = await api('POST', '/api/studio/share/remote', { url: `file://${fork}` });
+    let r = await api('POST', '/api/lab/share/remote', { url: `file://${fork}` });
     assert(r.status === 200 && r.body.name === 'fork', `fork not added: ${r.body.error}`);
-    r = await api('POST', '/api/studio/share/access', { remote: 'fork' });
+    r = await api('POST', '/api/lab/share/access', { remote: 'fork' });
     assert(r.body.canPush === true, `access check: ${JSON.stringify(r.body)}`);
     git(dir, 'remote', 'add', 'nowhere', `file://${top}/missing.git`);
-    assert((await api('POST', '/api/studio/share/access', { remote: 'nowhere' })).body.canPush === false, 'a missing remote looks pushable');
-    const push = (extra) => api('POST', '/api/studio/share/push', { ref: good.slug, remote: 'fork', branch: 'studio/note', ...extra });
+    assert((await api('POST', '/api/lab/share/access', { remote: 'nowhere' })).body.canPush === false, 'a missing remote looks pushable');
+    const push = (extra) => api('POST', '/api/lab/share/push', { ref: good.slug, remote: 'fork', branch: 'lab/note', ...extra });
     assert((await push({})).status === 400, 'pushed without review');
     r = await push({ reviewed: true });
     assert(r.status === 409 && r.body.findings?.length === 1, `pushed past the scan: ${r.status}`);
     assert(git(fork, 'branch').trim() === '', 'something reached the fork before it was allowed');
     r = await push({ reviewed: true, secretsOk: true });
-    assert(r.status === 200 && r.body.pushed && git(fork, 'rev-parse', 'studio/note').trim() === sha(`mine/${good.slug}`), `push failed: ${r.status} ${r.body.error}`);
+    assert(r.status === 200 && r.body.pushed && git(fork, 'rev-parse', 'lab/note').trim() === sha(`mine/${good.slug}`), `push failed: ${r.status} ${r.body.error}`);
     // Never forced: a branch there with other history is not overwritten.
     git(good.dir, 'reset', '-q', '--hard', 'HEAD~1'); commitIn(good.dir, 'docs/other.md', 'x\n', 'Different');
     r = await push({ reviewed: true });
-    assert(r.status === 502 && git(fork, 'log', '-1', '--format=%s', 'studio/note').trim() === 'Oops', `a push overwrote history: ${r.status}`);
+    assert(r.status === 502 && git(fork, 'log', '-1', '--format=%s', 'lab/note').trim() === 'Oops', `a push overwrote history: ${r.status}`);
     assert((await push({ reviewed: true, branch: '../x' })).status === 400, 'a bad branch name was accepted');
   });
 
   await step('a recipe holds the idea, the changes and screenshots, and starts a new idea elsewhere', async () => {
-    const r = await api('POST', `/api/studio/builds/${good.slug}/recipe`);
+    const r = await api('POST', `/api/lab/builds/${good.slug}/recipe`);
     assert(r.status === 200, `recipe failed: ${r.body.error}`);
     const md = fs.readFileSync(path.join(r.body.dir, 'recipe.md'), 'utf8');
     for (const f of ['recipe.md', 'changes.patch', 'home.png', 'chat.png']) assert(r.body.files.includes(f), `recipe lacks ${f}: ${r.body.files} ${md.match(/No screenshots.*/)?.[0] || ''}`);
     assert(md.includes('Add a note to the readme.') && md.includes('![home.png](home.png)'), 'recipe.md lacks the idea or screenshots');
-    const im = await api('POST', '/api/studio/recipes/import', { path: r.body.dir });
+    const im = await api('POST', '/api/lab/recipes/import', { path: r.body.dir });
     assert(im.status === 200 && im.body.slug, `import failed: ${im.body.error}`);
-    const b = (await api('GET', '/api/studio')).body.builds.find((x) => x.slug === im.body.slug);
+    const b = (await api('GET', '/api/lab')).body.builds.find((x) => x.slug === im.body.slug);
     assert(b.name.startsWith('Recipe:') && /recipe/.test(b.goal) && fs.existsSync(b.goal.match(/It is in (\S+)/)[1]), `imported idea: ${b.name} ${b.goal}`);
-    assert((await api('POST', '/api/studio/recipes/import', { path: '/etc/passwd' })).status === 400, 'a non-recipe file was imported');
-    await api('DELETE', `/api/studio/builds/${im.body.slug}`);
+    assert((await api('POST', '/api/lab/recipes/import', { path: '/etc/passwd' })).status === 400, 'a non-recipe file was imported');
+    // A single recipe file next to other files brings only itself.
+    fs.writeFileSync(path.join(top, 'loose-recipe.md'), '# Qubic recipe: Loose\n\nJust this.\n');
+    fs.writeFileSync(path.join(top, 'private-notes.md'), 'not part of it\n');
+    const one = await api('POST', '/api/lab/recipes/import', { path: path.join(top, 'loose-recipe.md') });
+    const oneDir = (await api('GET', '/api/lab')).body.builds.find((x) => x.slug === one.body.slug).goal.match(/It is in (\S+)/)[1];
+    assert(fs.readdirSync(oneDir).join() === 'loose-recipe.md', `a single recipe file brought others: ${fs.readdirSync(oneDir)}`);
+    await api('DELETE', `/api/lab/builds/${one.body.slug}`);
+    await api('DELETE', `/api/lab/builds/${im.body.slug}`);
   });
 
   // ---------- the dialog ----------
@@ -341,58 +356,58 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
     try {
       await page.resize(w, h);
       await openHome(page, mock.url);
-      await page.js("document.getElementById('studioBtn').click()");
-      await page.waitFor("document.querySelector('#stVersion .st-actions') && document.querySelector('#studio .st-mod')", 'Your Qubic and Mods');
+      await page.js("document.getElementById('labBtn').click()");
+      await page.waitFor("document.querySelector('#stVersion .st-actions') && document.querySelector('#lab .st-mod')", 'Your Qubic and Mods');
       await sleep(300);
       const see = async (sel) => {
         await page.js(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'center' })`);
         problems.push(...await page.js(`(${inspect})(${JSON.stringify([sel])}, { vertical: true })`));
       };
-      for (const sel of ['#stVersion .st-actions', '#studio .st-mod .st-actions']) await see(sel);
-      await page.js("[...document.querySelectorAll('#studio .st-idea button')].find((b) => b.textContent === 'Share…').click()");
-      await page.waitFor("document.querySelector('#studio .st-share')", 'the share panel');
+      for (const sel of ['#stVersion .st-actions', '#lab .st-mod .st-actions']) await see(sel);
+      await page.js("[...document.querySelectorAll('#lab .st-idea button')].find((b) => b.textContent === 'Share…').click()");
+      await page.waitFor("document.querySelector('#lab .st-share')", 'the share panel');
       await sleep(300);
-      for (const sel of ['#studio .st-share .st-check', '#studio .st-share textarea', '#studio .st-share .solid']) await see(sel);
-      await page.screenshot(path.join(out, `${size}-studio-share.png`));
+      for (const sel of ['#lab .st-share .st-check', '#lab .st-share textarea', '#lab .st-share .solid']) await see(sel);
+      await page.screenshot(path.join(out, `${size}-lab-share.png`));
     } catch (e) { problems.push(e.message.split('\n')[0]); }
     problems.push(...takeProblems().filter((p) => !/boom|mod "broken"/.test(p)));
-    await page.js("document.getElementById('studio').close()").catch(() => {});
-    for (const p of problems) fail(`${size} studio keep/share`, p);
+    await page.js("document.getElementById('lab').close()").catch(() => {});
+    for (const p of problems) fail(`${size} lab keep/share`, p);
   }
   if (fail.count() === before) ok(`Your Qubic, Mods and Share at ${sizes.length} sizes`);
 
   await step('the Push button in the dialog needs review first and links to the pull request page', async () => {
     await page.resize(1366, 768);
     await openHome(page, mock.url);
-    await page.js("document.getElementById('studioBtn').click()");
-    await page.waitFor("[...document.querySelectorAll('#studio .st-idea button')].some((b) => b.textContent === 'Share…')", 'Share');
-    await page.js("[...document.querySelectorAll('#studio .st-idea button')].find((b) => b.textContent === 'Share…').click()");
-    await page.waitFor("document.querySelector('#studio .st-share')", 'the share panel');
-    await page.js("document.querySelector('#studio .st-share .solid').click()");
-    await page.waitFor("/Read the changes/.test(document.querySelector('#studio .st-share .err').textContent)", 'the review warning');
+    await page.js("document.getElementById('labBtn').click()");
+    await page.waitFor("[...document.querySelectorAll('#lab .st-idea button')].some((b) => b.textContent === 'Share…')", 'Share');
+    await page.js("[...document.querySelectorAll('#lab .st-idea button')].find((b) => b.textContent === 'Share…').click()");
+    await page.waitFor("document.querySelector('#lab .st-share')", 'the share panel');
+    await page.js("document.querySelector('#lab .st-share .solid').click()");
+    await page.waitFor("/Read the changes/.test(document.querySelector('#lab .st-share .err').textContent)", 'the review warning');
     // GitHub-looking addresses, so the pull request link can be made; git sends the push to the local fork.
     git(dir, 'remote', 'set-url', 'origin', 'https://github.com/example/qubic.git');
     git(dir, 'remote', 'add', 'ghfork', 'https://github.com/me/qubic.git');
     git(dir, 'config', `url.file://${fork}.pushInsteadOf`, 'https://github.com/me/qubic.git');
-    await page.js("document.getElementById('studio').close()");
-    await page.js("document.getElementById('studioBtn').click()");
-    await page.waitFor("[...document.querySelectorAll('#studio .st-idea button')].some((b) => b.textContent === 'Share…')", 'Share');
-    await page.js("[...document.querySelectorAll('#studio .st-idea button')].find((b) => b.textContent === 'Share…').click()");
+    await page.js("document.getElementById('lab').close()");
+    await page.js("document.getElementById('labBtn').click()");
+    await page.waitFor("[...document.querySelectorAll('#lab .st-idea button')].some((b) => b.textContent === 'Share…')", 'Share');
+    await page.js("[...document.querySelectorAll('#lab .st-idea button')].find((b) => b.textContent === 'Share…').click()");
     await page.waitFor("document.getElementById('stRemote')", 'the share panel again');
     await page.js(`(() => { const s = document.getElementById('stRemote'); s.value = 'ghfork'; s.dispatchEvent(new Event('change')); })()`);
-    await page.js("[...document.querySelectorAll('#studio .st-share .st-field input')].pop().value = 'studio/from-dialog'; [...document.querySelectorAll('#studio .st-share .st-field input')].pop().dispatchEvent(new Event('input'))");
-    await page.js("document.querySelector('#studio .st-share .st-check input').click()");
-    await page.js("document.querySelector('#studio .st-share .solid').click()");
+    await page.js("[...document.querySelectorAll('#lab .st-share .st-field input')].pop().value = 'lab/from-dialog'; [...document.querySelectorAll('#lab .st-share .st-field input')].pop().dispatchEvent(new Event('input'))");
+    await page.js("document.querySelector('#lab .st-share .st-check input').click()");
+    await page.js("document.querySelector('#lab .st-share .solid').click()");
     await page.waitFor("document.getElementById('stPr')", 'the pull request link', 30000);
     const href = await page.js("document.getElementById('stPr').href");
-    assert(href.startsWith('https://github.com/example/qubic/compare/main...me%3Astudio%2Ffrom-dialog'), `link: ${href}`);
-    assert(git(fork, 'rev-parse', 'studio/from-dialog').trim() === sha(`mine/${good.slug}`), 'the dialog push did not arrive');
-    await page.js("document.getElementById('studio').close()");
+    assert(href.startsWith('https://github.com/example/qubic/compare/main...me%3Alab%2Ffrom-dialog'), `link: ${href}`);
+    assert(git(fork, 'rev-parse', 'lab/from-dialog').trim() === sha(`mine/${good.slug}`), 'the dialog push did not arrive');
+    await page.js("document.getElementById('lab').close()");
     takeProblems();
   });
 
   await step('nothing is left running', async () => {
-    assert((await api('DELETE', `/api/studio/builds/${good.slug}`)).status === 200, 'the idea could not be deleted');
+    assert((await api('DELETE', `/api/lab/builds/${good.slug}`)).status === 200, 'the idea could not be deleted');
     assert(!git(dir, 'worktree', 'list').includes('build/'), 'idea worktrees left');
   });
 }

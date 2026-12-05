@@ -1,4 +1,4 @@
-// Studio: redesign Qubic from inside Qubic. Each idea gets its own copy of Qubic (a git worktree on
+// Lab: redesign Qubic from inside Qubic. Each idea gets its own copy of Qubic (a git worktree on
 // the branch mine/<slug>), a Claude chat that starts by talking and planning, a preview on a port in
 // 7790-7799, and a check runner. Your everyday Qubic is never changed: nothing is activated or pushed.
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ const clip = (s) => (s.length > OUT_MAX ? `…${s.slice(-OUT_MAX)}` : s);
 
 const NOTEBOOK_TEMPLATE = `# My Qubic notebook
 
-Claude reads this at the start of every Studio chat. Keep it short.
+Claude reads this at the start of every Lab chat. Keep it short.
 
 ## Who I am
 
@@ -74,8 +74,8 @@ async function commandOf(pid) {
   try { return ps ? (await run(ps, ['-o', 'command=', '-p', String(pid)])).stdout.trim() : ''; } catch { return ''; }
 }
 
-export function mountStudio(app, d) {
-  const DATA = path.join(d.HOME, 'studio');
+export function mountLab(app, d) {
+  const DATA = path.join(d.HOME, 'lab');
   const BUILD_DIR = path.join(d.HOME, 'build');
   const RUN_DIR = path.join(DATA, 'run');
   const FILE = path.join(DATA, 'builds.json');
@@ -84,15 +84,23 @@ export function mountStudio(app, d) {
   const SETTINGS = path.join(DATA, 'settings.json');
   // Private tmux folders for build chats and real-Claude previews. tmux socket paths must stay under
   // about 100 characters, so they live in a short folder in /tmp that only you can open.
-  const TMUX_BASE = path.join('/tmp', `qubic-studio-${process.getuid()}-${crypto.createHash('sha1').update(DATA).digest('hex').slice(0, 8)}`);
+  const TMUX_BASE = path.join('/tmp', `qubic-lab-${process.getuid()}-${crypto.createHash('sha1').update(DATA).digest('hex').slice(0, 8)}`);
   const CHAT_TMUX = path.join(TMUX_BASE, 'c');
   const PREVIEW_TMUX = path.join(TMUX_BASE, 'p');
+  // Lab was called Studio before: move its folder once, and leave a link for chats started under the old name.
+  const OLD_DATA = path.join(d.HOME, 'studio');
+  try {
+    if (!fs.existsSync(DATA) && fs.lstatSync(OLD_DATA).isDirectory()) {
+      fs.renameSync(OLD_DATA, DATA);
+      fs.symlinkSync('lab', OLD_DATA);
+    }
+  } catch { /* nothing to move */ }
   for (const dir of [DATA, BUILD_DIR, RUN_DIR, NOTE_DIR]) fs.mkdirSync(dir, { recursive: true });
   const tmuxDir = (dir) => { // made when first needed
     for (const d of [TMUX_BASE, dir]) {
       fs.mkdirSync(d, { recursive: true, mode: 0o700 });
       const st = fs.lstatSync(d);
-      if (!st.isDirectory() || st.uid !== process.getuid()) throw new Error(`Studio: ${d} is not a folder of yours.`);
+      if (!st.isDirectory() || st.uid !== process.getuid()) throw new Error(`Lab: ${d} is not a folder of yours.`);
       fs.chmodSync(d, 0o700);
     }
     return dir;
@@ -122,18 +130,18 @@ export function mountStudio(app, d) {
   }
   save();
 
-  // ---------- can Studio be used here? ----------
+  // ---------- can Lab be used here? ----------
   let availCache = null;
   async function availability() {
     if (availCache && Date.now() - availCache.at < 5000) return availCache.value;
     let value;
     try {
-      if (d.ISOLATED) throw new Error('This is a second copy of Qubic. Use Studio from your everyday Qubic.');
+      if (d.ISOLATED) throw new Error('This is a second copy of Qubic. Use Lab from your everyday Qubic.');
       let top;
       try { top = (await git(d.ROOT, 'rev-parse', '--show-toplevel')).trim(); } catch { throw new Error('Qubic\'s folder is not a git clone, so it cannot make copies of itself.'); }
       if (realOr(top) !== realOr(d.ROOT)) throw new Error('Qubic\'s folder is inside another git repository. Clone Qubic on its own.');
       if ((await git(d.ROOT, 'rev-parse', '--git-dir')).trim() !== (await git(d.ROOT, 'rev-parse', '--git-common-dir')).trim()) {
-        throw new Error('This Qubic runs from a Studio copy. Use Studio from your everyday Qubic.');
+        throw new Error('This Qubic runs from a Lab copy. Use Lab from your everyday Qubic.');
       }
       let head = '';
       try { head = await git(d.ROOT, 'show', 'HEAD:server/index.js'); await git(d.ROOT, 'cat-file', '-e', 'HEAD:tools/mock.mjs'); } catch { /* not committed */ }
@@ -148,18 +156,18 @@ export function mountStudio(app, d) {
   // ---------- build chats ----------
   const portFor = (slug) => 7780 + ([...slug].reduce((a, c) => a + c.charCodeAt(0), 0) % 10);
   const runDir = (slug) => path.join(RUN_DIR, slug);
-  const briefing = (b) => `You are in Qubic Studio. The current folder is a separate copy of Qubic (branch ${b.branch}) made so the user can reshape Qubic into what they want. The Qubic they use every day runs from another folder and must not be changed.
+  const briefing = (b) => `You are in Qubic Lab. The current folder is a separate copy of Qubic (branch ${b.branch}) made so the user can reshape Qubic into what they want. The Qubic they use every day runs from another folder and must not be changed.
 - First read docs/DEVELOPING.md and the user's notebook at ${NOTEBOOK}. Keep the notebook up to date with what you learn about the user and what you decide together.
 - Talk first. Ask what you need, then propose a plan. Change files only after the user agrees.
-- After a change run \`npm run check\` and report the result honestly, including what you could not test. The user previews the copy from the Studio dialog in Qubic.
+- After a change run \`npm run check\` and report the result honestly, including what you could not test. The user previews the copy from the Lab dialog in Qubic.
 - Never touch the user's real data (~/.qubic), port 7777, or the tmux socket "qubic" of their everyday Qubic. If you start a server yourself, use the environment already set here: it points at throwaway values.
 - Never push, and never add a git remote. Commit on this branch only when the user asks.
 - node_modules is a link to the everyday copy's. Remove the link before any npm install, so the everyday copy is not changed.
 - Keep the existing look unless the user asks to change it.
 - A small addition (a button, a panel, a style, an extra API route) can be a mod instead of a change to Qubic's code: put it in mods/<name>/ in this copy, following docs/MODS.md. Mods survive updates. Prefer a mod when it is enough; say which you chose and why.
-- When the user is happy, commit, and tell them to use Keep it in the Studio dialog.`;
+- When the user is happy, commit, and tell them to use Keep it in the Lab dialog.`;
 
-  // Called by startSession for a session marked as a Studio chat: how to launch Claude.
+  // Called by startSession for a session marked as a Lab chat: how to launch Claude.
   function launch(slug) {
     const b = builds[slug];
     if (!b) return null;
@@ -175,7 +183,7 @@ export function mountStudio(app, d) {
       wrap: ['env', '-u', 'TMUX', '-u', 'TMUX_PANE'],
       env: {
         QUBIC_HOME: path.join(rd, 'home'), QUBIC_SOCKET: `chat-${slug}`, QUBIC_PORT: String(portFor(slug)),
-        QUBIC_INSTANCE: slug, QUBIC_SNAP_DIR: d.SNAP_DIR, QUBIC_STUDIO: slug, TMUX_TMPDIR: tmuxDir(CHAT_TMUX),
+        QUBIC_INSTANCE: slug, QUBIC_SNAP_DIR: d.SNAP_DIR, QUBIC_LAB: slug, TMUX_TMPDIR: tmuxDir(CHAT_TMUX),
       },
     };
   }
@@ -342,7 +350,7 @@ export function mountStudio(app, d) {
     return builds[slug];
   };
 
-  app.get('/api/studio', async (_req, res) => {
+  app.get('/api/lab', async (_req, res) => {
     try {
       const a = await availability();
       const list = await Promise.all(Object.values(builds).sort((x, y) => y.createdAt - x.createdAt).map(view));
@@ -376,26 +384,26 @@ export function mountStudio(app, d) {
     fs.symlinkSync(path.join(d.ROOT, 'node_modules'), path.join(dir, 'node_modules'));
     builds[slug] = { slug, name, goal, dir, branch, base, createdAt: Date.now(), session: null, goalState: goal ? 'waiting' : 'none', preview: null, check: null };
     save();
-    builds[slug].session = await d.startSession(`Studio: ${name}`.slice(0, 40), dir, [], { studio: slug });
+    builds[slug].session = await d.startSession(`Lab: ${name}`.slice(0, 40), dir, [], { lab: slug });
     save();
     if (goal) deliverGoal(slug);
     return { slug, id: builds[slug].session };
   }
 
-  app.post('/api/studio/builds', async (req, res) => {
+  app.post('/api/lab/builds', async (req, res) => {
     try { res.json(await createIdea({ name: req.body?.name, prompt: req.body?.prompt ?? req.body?.goal })); }
     catch (e) { bad(res, e.code >= 400 ? e.code : 500, String(e.stderr || e.message || e)); }
   });
 
   // Open the idea's chat, starting it again if it was closed.
-  app.post('/api/studio/builds/:slug/open', async (req, res) => {
+  app.post('/api/lab/builds/:slug/open', async (req, res) => {
     try {
       const b = getBuild(req, res); if (!b) return;
       if (!fs.existsSync(b.dir)) return bad(res, 410, 'This idea\'s folder is gone.');
       if (await sessionLive(b)) return res.json({ id: b.session });
       const m = b.session && d.loadMeta()[b.session];
       const args = m?.sessionId && /^[0-9a-f-]{36}$/i.test(m.sessionId) ? ['--resume', m.sessionId] : [];
-      b.session = await d.startSession(`Studio: ${b.name}`.slice(0, 40), b.dir, args, { studio: b.slug, ...(m ? { reuseId: b.session, sessionId: m.sessionId } : {}) });
+      b.session = await d.startSession(`Lab: ${b.name}`.slice(0, 40), b.dir, args, { lab: b.slug, ...(m ? { reuseId: b.session, sessionId: m.sessionId } : {}) });
       save();
       if (b.goal && b.goalState !== 'sent') deliverGoal(b.slug);
       res.json({ id: b.session });
@@ -404,7 +412,7 @@ export function mountStudio(app, d) {
 
   // Answer Claude's "trust this folder?" with Yes. The real question has no numbers and may start on
   // "No, exit", so pressing Enter on it would quit Claude: move to the Yes line first.
-  app.post('/api/studio/builds/:slug/trust', async (req, res) => {
+  app.post('/api/lab/builds/:slug/trust', async (req, res) => {
     try {
       const b = getBuild(req, res); if (!b) return;
       if (!(await sessionLive(b))) return bad(res, 409, 'Open the chat first.');
@@ -427,7 +435,7 @@ export function mountStudio(app, d) {
     } catch (e) { bad(res, 500, String(e.stderr || e.message || e)); }
   });
 
-  app.post('/api/studio/builds/:slug/goal', async (req, res) => {
+  app.post('/api/lab/builds/:slug/goal', async (req, res) => {
     const b = getBuild(req, res); if (!b) return;
     if (!b.goal) return bad(res, 400, 'This idea has no goal to send.');
     if (!(await sessionLive(b))) return bad(res, 409, 'Open the chat first.');
@@ -435,7 +443,7 @@ export function mountStudio(app, d) {
     res.json({ ok: true });
   });
 
-  app.post('/api/studio/builds/:slug/preview', async (req, res) => {
+  app.post('/api/lab/builds/:slug/preview', async (req, res) => {
     try {
       const b = getBuild(req, res); if (!b) return;
       const kind = req.body?.kind === 'real' ? 'real' : 'sample';
@@ -446,13 +454,13 @@ export function mountStudio(app, d) {
     } catch (e) { bad(res, 500, String(e.message || e)); }
   });
 
-  app.delete('/api/studio/builds/:slug/preview', async (req, res) => {
+  app.delete('/api/lab/builds/:slug/preview', async (req, res) => {
     const b = getBuild(req, res); if (!b) return;
     await stopPreview(b.slug);
     res.json({ ok: true });
   });
 
-  app.post('/api/studio/builds/:slug/check', async (req, res) => {
+  app.post('/api/lab/builds/:slug/check', async (req, res) => {
     const b = getBuild(req, res); if (!b) return;
     if (checking) return bad(res, 409, checking === b.slug ? 'The check is already running.' : 'Another idea\'s check is running. Try again when it is done.');
     if (!fs.existsSync(b.dir)) return bad(res, 410, 'This idea\'s folder is gone.');
@@ -460,13 +468,13 @@ export function mountStudio(app, d) {
     res.json({ ok: true });
   });
 
-  app.delete('/api/studio/builds/:slug', async (req, res) => {
+  app.delete('/api/lab/builds/:slug', async (req, res) => {
     try {
       const b = getBuild(req, res); if (!b) return;
       if (checking === b.slug) return bad(res, 409, 'Wait for the check to finish.');
       const real = realOr(b.dir);
       const exists = fs.existsSync(b.dir);
-      if (exists && !inside(real, realOr(BUILD_DIR))) return bad(res, 400, 'Refusing to delete a folder outside Studio.');
+      if (exists && !inside(real, realOr(BUILD_DIR))) return bad(res, 400, 'Refusing to delete a folder outside Lab.');
       let dirty = [];
       if (exists) dirty = (await git(b.dir, 'status', '--porcelain')).split('\n').filter(Boolean);
       if (dirty.length && req.body?.discard !== dirty.length) {
@@ -490,17 +498,17 @@ export function mountStudio(app, d) {
     } catch (e) { bad(res, 500, String(e.stderr || e.message || e)); }
   });
 
-  app.get('/api/studio/notebook', (_req, res) => {
+  app.get('/api/lab/notebook', (_req, res) => {
     try { res.json({ text: fs.readFileSync(NOTEBOOK, 'utf8'), path: NOTEBOOK }); } catch { res.json({ text: '', path: NOTEBOOK }); }
   });
-  app.put('/api/studio/notebook', (req, res) => {
+  app.put('/api/lab/notebook', (req, res) => {
     const text = req.body?.text;
     if (typeof text !== 'string' || text.length > 100000) return bad(res, 400, 'bad request');
     fs.writeFileSync(`${NOTEBOOK}.tmp`, text); fs.renameSync(`${NOTEBOOK}.tmp`, NOTEBOOK);
     res.json({ ok: true });
   });
 
-  // Studio's own previews end with Qubic.
+  // Lab's own previews end with Qubic.
   const stopAll = () => { for (const proc of previews.values()) { try { process.kill(-proc.pid, 'SIGTERM'); } catch { /* gone */ } } };
   process.once('exit', stopAll);
 
@@ -515,7 +523,7 @@ export function mountStudio(app, d) {
       await page.resize(1366, 768);
       await page.goto(mock.url);
       await page.waitFor("document.querySelectorAll('#active .card').length > 0", 'the home screen', 15000);
-      await page.js("localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, studioNudge: 'off' }))");
+      await page.js("localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, labNudge: 'off' }))");
       await sleep(600);
       await page.screenshot(path.join(outDir, 'home.png'));
       await page.js("document.querySelector('#active .card').click()");

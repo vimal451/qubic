@@ -4,6 +4,9 @@
   "description": "Unified dashboard for managing multiple Claude Code sessions",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server/index.js",
     "check": "node tools/check.mjs"

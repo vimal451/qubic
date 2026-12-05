@@ -71,7 +71,7 @@ function highlight(code, lang) {
 }
 
 // ---------- settings dialog ----------
-$('settingsBtn').innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>';
+$('settingsBtn').innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M12.99 5.93 L13.32 7.07 L14.96 7.29 L14.96 8.71 L13.32 8.93 L12.99 10.07 L12.42 11.11 L13.43 12.42 L12.42 13.43 L11.11 12.42 L10.07 12.99 L8.93 13.32 L8.71 14.96 L7.29 14.96 L7.07 13.32 L5.93 12.99 L4.89 12.42 L3.58 13.43 L2.57 12.42 L3.58 11.11 L3.01 10.07 L2.68 8.93 L1.04 8.71 L1.04 7.29 L2.68 7.07 L3.01 5.93 L3.58 4.89 L2.57 3.58 L3.58 2.57 L4.89 3.58 L5.93 3.01 L7.07 2.68 L7.29 1.04 L8.71 1.04 L8.93 2.68 L10.07 3.01 L11.11 3.58 L12.42 2.57 L13.43 3.58 L12.42 4.89Z"/><circle cx="8" cy="8" r="2.1"/></svg>';
 $('attachBtn').innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5l-5.2 5.2a3 3 0 0 1-4.2-4.2l5.4-5.4a2 2 0 0 1 2.8 2.8L6.9 11.3a1 1 0 0 1-1.4-1.4L10 5.4"/></svg>';
 
 function segControl(options, current, onPick) {
@@ -176,7 +176,7 @@ function openSettings() {
     settingSection('Sessions', null,
       settingRow('Default view', 'Where a session opens the first time. After that it reopens where you left it', segControl([['chat', 'Chat'], ['term', 'Terminal']], prefs.get('defaultView'), (v) => { prefs.set('defaultView', v); })),
       settingRow('Previous chat shortcut', 'Flip between this chat and the one before it. Press it again to come back', shortcutPicker()),
-      settingRow('Studio reminders', 'Now and then, ask whether you would like to change something in Qubic', segControl([['sometimes', 'Sometimes'], ['off', 'Off']], prefs.get('studioNudge'), (v) => prefs.set('studioNudge', v))),
+      settingRow('Lab reminders', 'Now and then, ask whether you would like to change something in Qubic', segControl([['sometimes', 'Sometimes'], ['off', 'Off']], prefs.get('labNudge'), (v) => prefs.set('labNudge', v))),
       settingRow('Compact button on cards', 'On every card, or only above 70% context', segControl([['always', 'Always'], ['over70', 'Above 70%']], prefs.get('compactCards'), (v) => { prefs.set('compactCards', v); lastKey = ''; render(); })),
     ),
     settingSection('Alerts', 'When a session finishes or needs you',

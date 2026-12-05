@@ -8,12 +8,12 @@ code instead (see [DEVELOPING.md](DEVELOPING.md)).
 
 | Folder | What it is | Runs when |
 | --- | --- | --- |
-| `~/.qubic/mods/<name>/` | Installed by you | You approve its exact files in Studio → Mods. Any change to them asks again. |
+| `~/.qubic/mods/<name>/` | Installed by you | You approve its exact files in Lab → Mods. Any change to them asks again. |
 | `<qubic>/mods/<name>/` | Part of a version of Qubic's code, for example an idea you kept | That version runs |
 
 `<name>` is lowercase letters, digits and `-`, up to 32 characters.
 
-**Safe mode** loads no mods: `qubic start --safe`, **Restart without mods** under Studio → Your Qubic, or
+**Safe mode** loads no mods: `qubic start --safe`, **Restart without mods** under Lab → Your Qubic, or
 `qubic rescue` (which also goes back to stock Qubic). Adding `?safe` to the address loads the page without
 mods once.
 
@@ -51,7 +51,7 @@ qubicMod('hello', (q) => {
 | --- | --- |
 | `version`, `name` | `1`, and the mod's folder name |
 | `on('state' \| 'open', fn)` | Called on each refresh with the dashboard state, or when a session opens with its id |
-| `addButton({ label, title, onClick })` | A button in the top bar, before Studio. Returns the element |
+| `addButton({ label, title, onClick })` | A button in the top bar, before Lab. Returns the element |
 | `toast(text)` | A short message |
 | `fetch(path, init)` | This mod's own server routes: `/api/mod/<name><path>` |
 | `qubic(method, url, body)` | Qubic's own API, for example `q.qubic('GET', '/api/state')` |
@@ -59,7 +59,7 @@ qubicMod('hello', (q) => {
 | `el(tag, className, text)` | Make an element |
 | `state()`, `openId()` | The latest state, and the open session's id |
 
-An error in a mod is caught, shown once, and listed under Studio → Mods. It does not stop Qubic.
+An error in a mod is caught, shown once, and listed under Lab → Mods. It does not stop Qubic.
 
 ### Server: `server.js`
 
@@ -75,12 +75,12 @@ export default (q) => {
 | `log(...)` | To Qubic's log, marked with the mod's name |
 | `state()` | The dashboard state |
 
-The server part runs with your permissions: it can read your files and start programs. Studio says so
+The server part runs with your permissions: it can read your files and start programs. Lab says so
 before you approve it.
 
-## Making one with Studio
+## Making one with Lab
 
-Ask a Studio chat for the change; it chooses a mod when one is enough. It puts the mod in
+Ask a Lab chat for the change; it chooses a mod when one is enough. It puts the mod in
 `mods/<name>/` in its copy. An idea that only adds a mod shows **Install as mod**: the mod is copied to
 `~/.qubic/mods`, where it survives updates, and you approve it there. **Keep it** instead puts it in your
 version of Qubic's code.
