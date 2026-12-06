@@ -21,64 +21,66 @@ let lastKey = '';
 const seenCards = new Set();
 let kbd = false;        // show keyboard selection ring only after arrow-key use
 
-// ---------- sprites (static markup only; colours come from the palette below) ----------
-const GHOSTS = ['#ff4d4d', '#ff9ad5', '#4de1ff', '#ffa63d'];
-const GHOST_PICK = ['#ff4d4d', '#ff9ad5', '#4de1ff', '#ffa63d', '#6ee7a0', '#a78bfa', '#5b8cff', '#f5f5f5'];
-const ghostColor = (id, pick) => pick || GHOSTS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % GHOSTS.length];
+// ---------- sprites: the Ice buddy (static markup only; colours come from the palette below) ----------
+// Session colours. The saved value is a key (the colour's old hex code, so choices saved before the
+// buddies keep working); each maps to a name and the two shades of its ice tint.
+const TINTS = {
+  '#5b8cff': ['Frost blue', '#8cc0ec', '#3f78ad'],
+  '#ff4d4d': ['Coral', '#ffab9e', '#e0574a'],
+  '#ff9ad5': ['Pink', '#ffc2e3', '#e06bab'],
+  '#4de1ff': ['Aqua', '#9ef0ff', '#2fb3cf'],
+  '#ffa63d': ['Peach', '#ffcf98', '#e48a2c'],
+  '#6ee7a0': ['Mint', '#a9f2c8', '#3db878'],
+  '#a78bfa': ['Lilac', '#cdbcff', '#7f5fe0'],
+  '#f5f5f5': ['Snow', '#ffffff', '#b9c3cf'],
+};
+const FROST = '#5b8cff';
+const AUTO_COLORS = ['#ff4d4d', '#ff9ad5', '#4de1ff', '#ffa63d'];
+const COLOR_PICK = Object.keys(TINTS);
+const sessionColor = (id, pick) => (TINTS[pick] ? pick : AUTO_COLORS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % AUTO_COLORS.length]);
+const tintBg = (c) => { const t = TINTS[c] || TINTS[FROST]; return `linear-gradient(135deg, ${t[1]}, ${t[2]})`; };
 
-function ghostSVG(color, mood = 'normal', size = 22) {
-  const body = mood === 'scared' ? '#3a4bff' : mood === 'sleep' ? '#4a4a62' : color;
-  let face;
-  if (mood === 'scared') {
-    face = '<circle cx="5.5" cy="7" r="1.1" fill="#ffd0c8"/><circle cx="10.5" cy="7" r="1.1" fill="#ffd0c8"/>' +
-      '<path d="M3.5 11.5l1.3-1.4 1.4 1.4 1.4-1.4 1.4 1.4 1.4-1.4 1.3 1.4" fill="none" stroke="#ffd0c8" stroke-width=".9" stroke-linejoin="round"/>';
-  } else if (mood === 'sleep') {
-    face = '<path d="M4 8h3M9 8h3" stroke="#b4b4c8" stroke-width="1" stroke-linecap="round"/><text class="z" x="11" y="3">z</text>';
-  } else {
-    face = '<ellipse cx="5.5" cy="7" rx="2" ry="2.5" fill="#fff"/><ellipse cx="10.5" cy="7" rx="2" ry="2.5" fill="#fff"/>' +
-      '<circle cx="6.3" cy="7.6" r="1.1" fill="#1a2cff"/><circle cx="11.3" cy="7.6" r="1.1" fill="#1a2cff"/>';
-  }
-  const cls = { normal: 'g-float', work: 'g-work', scared: 'g-scared', sleep: 'g-sleep' }[mood];
-  return `<svg class="ghost-svg ${cls}" width="${size}" height="${size}" viewBox="0 0 16 16">` +
-    `<path d="M2 15V7a6 6 0 0 1 12 0v8l-2-2-2 2-2-2-2 2-2-2z" fill="${body}"/>${face}</svg>`;
+let buddyN = 0;
+// mood: normal | work | scared (needs you) | sleep. At 24 px and below a simpler face stays readable.
+// still: no movement (used where there can be hundreds, like message avatars). bare: the face only, without
+// speed lines, glow or badge.
+function buddySVG(color, mood = 'normal', size = 22, { still = false, cls = '', bare = false } = {}) {
+  const t = TINTS[color] || TINTS[FROST];
+  const [c1, c2] = mood === 'sleep' ? ['#a3abb8', '#5d6573'] : [t[1], t[2]];
+  const small = size <= 24, ink = '#10233a', sw = small ? 5 : 3.2, g = `bd${buddyN++}`;
+  const eye = (x) => mood === 'scared' ? `<circle cx="${x}" cy="50" r="${small ? 8.5 : 7.5}" fill="#fff"/><circle cx="${x}" cy="50.5" r="${small ? 4.6 : 3.6}" fill="${ink}"/>`
+    : mood === 'sleep' ? `<path d="M${x - 6} 51q6 5.5 12 0" stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`
+      : mood === 'work' ? `<path d="M${x - 6.5} 51q6.5-6.5 13 0" stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`
+        : small ? `<ellipse cx="${x}" cy="50" rx="7" ry="8.5" fill="${ink}"/>`
+          : `<ellipse cx="${x}" cy="50" rx="5" ry="6.5" fill="${ink}"/><circle cx="${x + 1.5}" cy="47.5" r="1.8" fill="#fff"/>`;
+  const mouth = mood === 'scared' ? `<ellipse cx="50" cy="66" rx="5" ry="6" fill="${ink}"/>`
+    : mood === 'normal' ? `<path d="M42 64q8 7 16 0" stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`
+      : `<path d="M44 66h12" stroke="${ink}" stroke-width="${sw}" stroke-linecap="round"/>`;
+  const extra = bare ? '' : mood === 'work' ? `<g stroke="${t[1]}" stroke-width="4" stroke-linecap="round" opacity=".85"><path d="M11 40H3M12 52H1M11 64H4"/></g>`
+    : mood === 'scared' ? `<rect x="9" y="13" width="82" height="78" rx="22" fill="none" stroke="#ffd23f" stroke-width="6" opacity=".7"/>` +
+      `<circle cx="87" cy="14" r="10" fill="#ffd23f"/><rect x="85.2" y="8" width="3.6" height="7.5" rx="1.7" fill="#08080d"/><circle cx="87" cy="18.6" r="1.9" fill="#08080d"/>`
+      : mood === 'sleep' && !small ? '<text class="bz" x="80" y="24">z</text>' : '';
+  const anim = still ? '' : { normal: 'b-float', work: 'b-work', scared: 'b-needs', sleep: 'b-sleep' }[mood];
+  return `<svg class="buddy ${anim} ${cls}" width="${size}" height="${size}" viewBox="0 2 100 96" aria-hidden="true">` +
+    `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>` +
+    `<rect x="14" y="18" width="72" height="68" rx="17" fill="url(#${g})"/>` +
+    `<rect class="b-edge" x="14" y="18" width="72" height="68" rx="17" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="${small ? 4 : 2.5}"/>` +
+    (small ? '' : '<path d="M24 30q4-6 12-6" stroke="rgba(255,255,255,.85)" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M60 80l20-26" stroke="rgba(255,255,255,.18)" stroke-width="9" stroke-linecap="round"/>') +
+    eye(38) + eye(62) + mouth + extra + '</svg>';
 }
-const PAC_OPEN = 'M7 7L12.73 2.98A7 7 0 1 0 12.73 11.02Z';
-const PAC_SHUT = 'M7 7L14 6.8A7 7 0 1 0 14 7.2Z';
-// Pac-Man is two half-discs that rotate (CSS transform), so the chomp runs on the GPU compositor
-// instead of re-rendering SVG path animations on the main thread every frame.
-const pacSVG = (size, cls = 'pac') =>
-  `<span class="pm ${cls}" style="width:${size}px;height:${size}px;--s:${size}px"><i class="pm-t"></i><i class="pm-b"></i></span>`;
 
-let logoN = 0;
-// Pac-Man frozen in an ice cube, struggling to break out (animated via CSS in style.css)
-function logoSVG(size = 30) {
-  const g = `ice${logoN++}`;
-  return `<svg class="logo" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">
-<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2fcff" stop-opacity=".95"/><stop offset=".5" stop-color="#9adcff" stop-opacity=".7"/><stop offset="1" stop-color="#4aa6ea" stop-opacity=".85"/></linearGradient></defs>
-<ellipse cx="20" cy="38.4" rx="10" ry="1.2" fill="#6cc3f0" fill-opacity=".25"/>
-<g class="lg-cube">
-<rect x="4" y="5" width="32" height="31" rx="7.5" fill="#1d4163"/>
-<rect x="4" y="5" width="32" height="31" rx="7.5" fill="url(#${g})" fill-opacity=".68"/>
-<g class="lg-pac"><g transform="translate(11.7 11.7) scale(1.19)"><path fill="#ffd23f" d="${PAC_OPEN}"/><circle cx="8" cy="3.8" r=".9" fill="#14110a"/></g></g>
-<rect x="4" y="5" width="32" height="31" rx="7.5" fill="#cdf1ff" fill-opacity=".14"/>
-<path d="M10 33 33 10" stroke="#fff" stroke-opacity=".16" stroke-width="5" stroke-linecap="round"/>
-<path d="M9.5 10.5Q10 8 13 7.5" stroke="#fff" stroke-opacity=".9" stroke-width="1.8" fill="none" stroke-linecap="round"/>
-<path class="lg-crack" d="M36 14 31 16.5 33.2 20 29.4 22.6 31 26" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="4" y="5" width="32" height="31" rx="7.5" fill="none" stroke="#dff7ff" stroke-opacity=".9" stroke-width="1.4"/>
-</g>
-<g class="lg-shard"><path d="M36 11l3.2-2.4.4 3.4z" fill="#dff7ff"/><path d="M36.5 23l3.4 1-2.4 2.2z" fill="#bfeaff"/></g>
-</svg>`;
-}
+// The logo: the Frost blue buddy, floating.
+const logoSVG = (size = 30) => buddySVG(FROST, 'normal', size, { cls: 'logo' });
 
 const moodOf = (s) =>
   s.status === 'working' ? 'work'
     : s.status === 'waiting' ? 'scared'
       : s.snapshotAt && state.now - s.snapshotAt > 5 * 60e3 ? 'sleep' : 'normal';
 
-const ghostEl = (s, size) => { const w = el('span'); w.style.display = 'inline-flex'; w.innerHTML = ghostSVG(ghostColor(s.id, s.color), moodOf(s), size); return w; };
+const buddyEl = (s, size) => { const w = el('span'); w.style.display = 'inline-flex'; w.innerHTML = buddySVG(sessionColor(s.id, s.color), moodOf(s), size); return w; };
 
-// pellet trail: Pac-Man eats his way along as the value grows
-function track(pct, { sm = false, active = true } = {}) {
+// Meter: a buddy slides along the dots as the value grows; passed dots go dim. Above 80% it looks worried.
+function track(pct, { sm = false, active = true, color = FROST } = {}) {
   const n = sm ? 12 : 18;
   const p = Math.max(0, Math.min(100, pct ?? 0));
   const t = el('div', `track${sm ? ' sm' : ''}${p >= 80 ? ' hi' : ''}`);
@@ -87,16 +89,15 @@ function track(pct, { sm = false, active = true } = {}) {
     if (((i + 0.5) / n) * 100 <= p) d.classList.add('eaten');
     t.append(d);
   }
-  t.insertAdjacentHTML('beforeend', pacSVG(sm ? 11 : 14));
+  t.insertAdjacentHTML('beforeend', `<span class="runner${active ? '' : ' still'}">${buddySVG(color, p >= 80 ? 'scared' : 'normal', sm ? 11 : 14, { still: true, bare: true })}</span>`);
   t.lastElementChild.style.left = `${p}%`;
-  if (!active) t.lastElementChild.classList.add('still'); // chomps only while the session is working
   return t;
 }
 
-function runRow(scared) {
-  const r = el('div', `run${scared ? ' scared' : ''}`);
-  const gs = GHOSTS.map((c) => ghostSVG(c, scared ? 'scared' : 'normal', 18)).join('');
-  r.innerHTML = scared ? pacSVG(18) + gs : gs + pacSVG(18);
+// A row of buddies sliding past (the bottom strip and the empty home screen).
+function runRow(colors) {
+  const r = el('div', 'run');
+  r.innerHTML = colors.map((c) => buddySVG(c, 'normal', 18)).join('');
   return r;
 }
 
@@ -168,14 +169,14 @@ const MODES = {
 const SVG_PEN = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 2.5l3 3L6 13l-3.5.5L3 10z"/></svg>';
 const sRename = $('sRename');
 sRename.innerHTML = SVG_PEN;
-$('sGhost').onclick = (e) => {
+$('sBuddy').onclick = (e) => {
   const s = currentSession(); if (!s) return; e.stopPropagation();
-  const old = document.getElementById('ghostPick'); if (old) { old.remove(); return; }
-  const pop = el('div', 'ghost-pick'); pop.id = 'ghostPick';
+  const old = document.getElementById('colorPick'); if (old) { old.remove(); return; }
+  const pop = el('div', 'color-pick'); pop.id = 'colorPick';
   const pick = async (c) => { pop.remove(); try { await api('PATCH', '/api/sessions/' + s.id, { color: c }); s.color = c || null; renderStage(); refresh && refresh(); } catch (er) { toast(er.message || 'Could not change colour'); } };
   const auto = el('button', 'ghost', 'Auto'); auto.onclick = () => pick('');
-  pop.append(...GHOST_PICK.map((c) => { const b = el('button', 'sw'); b.style.background = c; b.title = c; if (c === ghostColor(s.id, s.color)) b.classList.add('on'); b.onclick = () => pick(c); return b; }), auto);
-  $('sGhost').after(pop);
+  pop.append(...COLOR_PICK.map((c) => { const b = el('button', 'sw'); b.style.background = tintBg(c); b.title = TINTS[c][0]; b.setAttribute('aria-label', TINTS[c][0]); if (c === sessionColor(s.id, s.color)) b.classList.add('on'); b.onclick = () => pick(c); return b; }), auto);
+  $('sBuddy').after(pop);
   setTimeout(() => document.addEventListener('click', function f() { pop.remove(); document.removeEventListener('click', f); }, { once: true }), 0);
 };
 sRename.onclick = () => { const s = currentSession(); if (s) renameInline($('sName'), s.id, s.name); };
@@ -250,7 +251,7 @@ const markClass = (s) => (s.status === 'waiting' ? ' needs-you' : typeof unseenD
 function renderDock() {
   $('dock').replaceChildren(...state.sessions.map((s, i) => {
     const c = el('button', `chip${s.id === openId ? ' active' : ''}${markClass(s)}`);
-    c.append(el('i', 'chip-dot'), ghostEl(s, 18), el('span', null, s.name),
+    c.append(el('i', 'chip-dot'), buddyEl(s, 18), el('span', null, s.name),
       el('span', 'pct', s.contextPct == null ? '' : `${Math.round(s.contextPct)}%`));
     const mini = el('div', 'mini');
     const i2 = el('i'); i2.style.width = `${Math.min(100, s.contextPct ?? 0)}%`;
@@ -311,7 +312,7 @@ function renderActive() {
     const titles = el('div', 'titles');
     const nm = el('div', 'name', s.name);
     titles.append(nm, el('div', 'path', shortPath(s.cwd)));
-    head.append(ghostEl(s, 30), titles, stateEl(s));
+    head.append(buddyEl(s, 30), titles, stateEl(s));
     c.className += markClass(s);
     const x = el('button', 'x'); x.innerHTML = SVG_X; x.title = 'Close (keeps it under Recent)';
     x.onclick = (e) => { e.stopPropagation(); closeSession(s); };
@@ -343,7 +344,7 @@ function renderActive() {
     const tb = el('b', null, dur(s.activeMs));
     time.append(tb, el('span', null, 'active'));
     if (s.todayMs != null) time.append(el('span', 'sep', '·'), el('span', null, `${dur(s.todayMs)} today`));
-    c.append(rb, ib, x, head, ctx, track(s.contextPct, { active: s.status === 'working' }), time, foot);
+    c.append(rb, ib, x, head, ctx, track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }), time, foot);
     if (s.status === 'waiting' && s.prompt) c.append(quickAnswer(s));
     c.onclick = () => openSession(s.id);
     c.onkeydown = (e) => { if (e.key === 'Enter') openSession(s.id); };
@@ -418,7 +419,7 @@ setInterval(renderLimits, 30000);
 function renderStage() {
   const s = currentSession();
   if (!s) return;
-  $('sGhost').replaceChildren(ghostEl(s, 34)); $('sGhost').title = 'Change ghost colour'; $('sGhost').style.cursor = 'pointer';
+  $('sBuddy').replaceChildren(buddyEl(s, 34)); $('sBuddy').title = 'Change colour'; $('sBuddy').style.cursor = 'pointer';
   $('sName').textContent = s.name;
   const st = $('sState');
   st.textContent = stateText(s) || 'idle';
@@ -426,13 +427,13 @@ function renderStage() {
   $('sMeta').textContent = [shortPath(s.cwd), s.branch, [s.model, s.effort].filter(Boolean).join(' '),
     s.contextPct == null ? null : `context ${Math.round(s.contextPct)}%`,
     s.activeMs == null ? null : `${dur(s.activeMs)} active`].filter(Boolean).join(' · ');
-  $('sTrack').replaceChildren(track(s.contextPct, { active: s.status === 'working' }));
+  $('sTrack').replaceChildren(track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }));
 
   // "needs you" card: show what Claude is asking, with one-tap replies
   const attn = $('attn');
   if (s.prompt && tab === 'chat') {
     const t = el('div', 'at');
-    t.innerHTML = ghostSVG('#3a4bff', 'scared', 18);
+    t.innerHTML = buddySVG(sessionColor(s.id, s.color), 'scared', 18);
     t.append('Claude is waiting for you');
     const pend = typeof pendingOf === 'function' ? pendingOf(s.id) : null;
     // the exact change Claude wants to make (diff / command); the raw terminal text stays available underneath
@@ -470,7 +471,7 @@ function renderStage() {
   $('composer').classList.toggle('busy', working && ring && tab === 'chat');
   if (working && tab === 'chat' && !ring) {
     const what = s.background ? `Running in the background${s.bg?.text ? `: ${s.bg.text}` : ''}${s.bg?.agents?.length ? ` · ${s.bg.agents.length} agent${s.bg.agents.length > 1 ? 's' : ''} active` : ''}` : 'Claude is working…';
-    th.innerHTML = pacSVG(16) + '<span class="chomp"><i></i><i></i><i></i><i></i></span>';
+    th.innerHTML = buddySVG(sessionColor(s.id, s.color), 'work', 16) + '<span class="trail"><i></i><i></i><i></i><i></i></span>';
     th.append(el('span', null, what));
     th.classList.remove('hidden');
   } else th.classList.add('hidden');
@@ -500,7 +501,7 @@ function renderSide(s) {
   const ctxRows = s.ctxSize ? kvList([['Used', fmtTokens(s.ctxUsed)], ['Left', fmtTokens(Math.max(0, s.ctxSize - s.ctxUsed))], ['Window', fmtTokens(s.ctxSize)]]) : null;
   const compactBtn = typeof compactButton === 'function' ? compactButton(s, false) : null;
   const kids = [
-    card('Context', big, track(s.contextPct, { active: s.status === 'working' }), ...(ctxRows ? [ctxRows] : []), ...(compactBtn ? [compactBtn] : [])),
+    card('Context', big, track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }), ...(ctxRows ? [ctxRows] : []), ...(compactBtn ? [compactBtn] : [])),
     card('Time', kvList([['This conversation', dur(s.activeMs)], ['Today', s.todayMs != null ? dur(s.todayMs) : null],
       ['Whole project', sideData.time ? dur(sideData.time.projectMs) : null]])),
     card('Session', kvList([['Model', [s.model, s.effort].filter(Boolean).join(' ')], ['Branch', s.branch],
@@ -744,7 +745,7 @@ function appendEntries(entries) {
       add(userBubble(clean));
     } else if (e.k === 'assistant') {
       const row = el('div', 'msg assistant');
-      const av = el('div', 'av'); av.innerHTML = pacSVG(18, 'pac-av');
+      const av = el('div', 'av'); av.innerHTML = buddySVG(FROST, 'normal', 18, { still: true });
       const body = el('div', 'body'); body.append(md(e.text));
       if (animate && typeof speakReply === 'function') speakReply(e.text);
       row.append(av, body, msgActions([
@@ -1035,7 +1036,7 @@ let animating = false;
 let releaseGate = () => {};
 let animGate = Promise.resolve(); // chat rendering waits on this until the zoom has finished
 
-// Decorative motion (pellet chomping, ghosts, logo) is paused during the zoom so the GPU only has the zoom to do.
+// Decorative motion (the buddies, the logo) is paused during the zoom so the GPU only has the zoom to do.
 function setZooming(on) {
   document.body.classList.toggle('zooming', on);
   document.querySelectorAll('svg').forEach((v) => { try { on ? v.pauseAnimations() : v.unpauseAnimations(); } catch { /* not an animated svg */ } });
@@ -1092,7 +1093,7 @@ function showHome(keepStage = false) {
   openId = null;
   $('home').classList.remove('hidden');
   if (!keepStage) $('stage').classList.add('hidden');
-  $('arcade').classList.remove('hidden');
+  $('parade').classList.remove('hidden');
   $('back').classList.add('hidden');
   $('brand').classList.remove('hidden');
   render();
@@ -1141,7 +1142,7 @@ function doOpen(id, keepHome = false) {
   $('stage').classList.remove('hidden');
   loadDraft(id); // after the stage is visible, so the box can be measured
   if (typeof clearUnseen === 'function') clearUnseen(id, false); // you're looking at it now
-  $('arcade').classList.add('hidden');
+  $('parade').classList.add('hidden');
   $('back').classList.remove('hidden');
   $('brand').classList.add('hidden');
   render();
@@ -1297,7 +1298,7 @@ function openInfo(id) {
   t.append(el('h2', null, s?.name || 'Session'), el('div', 'p', s?.cwd || ''));
   const close = el('button', 'ghost icon'); close.innerHTML = SVG_X; close.title = 'Close';
   close.onclick = () => infoDlg.close();
-  if (s) head.append(ghostEl(s, 34));
+  if (s) head.append(buddyEl(s, 34));
   head.append(t, close);
   inner.append(head);
 
@@ -1397,8 +1398,8 @@ $('sInfo').onclick = () => openId && openInfo(openId);
 
 // ---------- decoration ----------
 $('logo').innerHTML = logoSVG(32);
-$('arcade').append(runRow(false), runRow(true));
-$('emptyArt').append(runRow(false));
+$('parade').append(runRow(AUTO_COLORS), runRow(['#6ee7a0', FROST, '#a78bfa', '#f5f5f5']));
+$('emptyArt').append(runRow([FROST, '#ff9ad5', '#6ee7a0', '#a78bfa']));
 
 refresh();
 setInterval(refresh, 1500);

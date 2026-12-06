@@ -61,25 +61,30 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chip .mini { position: absolute; left: 36px; right: 12px; bottom: 3px; height: 2px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .chip .mini i { display: block; height: 100%; background: var(--pac); opacity: .8; }
 
-/* ghosts */
-.ghost-svg { display: block; flex: none; overflow: visible; }
-.g-float { animation: bob 2.4s ease-in-out infinite; }
-.g-work { animation: bob .5s ease-in-out infinite; }
-.g-scared { animation: shake .35s linear infinite; }
-.g-sleep { animation: bob 4s ease-in-out infinite; opacity: .6; }
+/* the Ice buddy: idle floats, working bobs, needs you pulses, asleep rests */
+.buddy { display: block; flex: none; overflow: visible; }
+.b-float { animation: bob 2.4s ease-in-out infinite; }
+.b-work { animation: bob .5s ease-in-out infinite; }
+.b-needs { animation: needs 1s ease-in-out infinite; transform-origin: 50% 60%; }
+.b-sleep { opacity: .75; }
 @keyframes bob { 50% { transform: translateY(-2px); } }
-@keyframes shake { 25% { transform: translateX(-1px); } 75% { transform: translateX(1px); } }
-.z { font: 700 8px var(--mono); fill: var(--dim); animation: zz 2s ease-in-out infinite; }
-@keyframes zz { 0% { opacity: 0; transform: translate(0, 2px); } 50% { opacity: 1; } 100% { opacity: 0; transform: translate(2px, -4px); } }
+@keyframes needs { 50% { transform: scale(1.08); } }
+/* on the light theme the edge is dark, so light colours like Snow stand out from the page */
+:root[data-theme="light"] .buddy .b-edge { stroke: rgba(16, 35, 58, .3); }
+:root[data-theme="light"] .color-pick .sw:not(.on) { border-color: rgba(16, 35, 58, .18); }
+.bz { font: 700 22px var(--mono); fill: var(--dim); animation: zz 2s ease-in-out infinite; }
+@keyframes zz { 0% { opacity: 0; transform: translate(0, 6px); } 50% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -10px); } }
 
-/* pellet track: context meter where Pac-Man eats his way along */
+/* meter: a buddy slides along the dots as the value grows */
 .track { position: relative; display: flex; align-items: center; justify-content: space-between; height: 16px; }
 .track .pd { width: 3px; height: 3px; border-radius: 50%; background: var(--faint); transition: opacity .3s; }
 .track .pd.eaten { opacity: 0; }
-.track .pac { position: absolute; top: 1px; width: 14px; height: 14px; margin-left: -7px; transition: left .6s ease; }
+.track .runner { position: absolute; top: 1px; width: 14px; height: 14px; margin-left: -7px; transition: left .6s ease, filter .3s, opacity .3s; }
+.track .runner:not(.still) .buddy { animation: bob 1.2s ease-in-out infinite; }
+.track .runner.still { filter: grayscale(.85); opacity: .6; } /* the session is not working */
 .track.hi .pd { background: var(--hi-dot); }
 .track.sm { height: 12px; }
-.track.sm .pac { width: 11px; height: 11px; top: .5px; margin-left: -5.5px; }
+.track.sm .runner { width: 11px; height: 11px; top: .5px; margin-left: -5.5px; }
 .track.sm .pd { width: 2px; height: 2px; }
 
 /* home */
@@ -144,15 +149,15 @@ main { position: relative; min-height: 0; }
 .empty-art { position: relative; width: 300px; height: 44px; overflow: hidden; }
 .empty-art .run { position: absolute; left: 0; top: 4px; display: flex; gap: 10px; align-items: center; animation: runAcross 6s linear infinite; }
 
-/* arcade strip along the bottom of home */
-.arcade {
+/* strip along the bottom of home: buddies sliding past */
+.parade {
   position: fixed; left: 0; right: 0; bottom: 14px; height: 22px; overflow: hidden; pointer-events: none; opacity: .5;
   background: radial-gradient(circle, var(--faint) 1.4px, transparent 1.6px) 0 50% / 26px 22px repeat-x;
   -webkit-mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
   mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
 }
-.arcade .run { position: absolute; top: 2px; left: 0; display: flex; gap: 10px; align-items: center; animation: runAcross 26s linear infinite; }
-.arcade .run.scared { animation-delay: -13s; animation-direction: normal; }
+.parade .run { position: absolute; top: 2px; left: 0; display: flex; gap: 10px; align-items: center; animation: runAcross 26s linear infinite; }
+.parade .run + .run { animation-delay: -13s; }
 @keyframes runAcross { from { transform: translateX(-260px); } to { transform: translateX(calc(100vw + 40px)); } }
 .empty-art .run { animation-name: runLocal; }
 @keyframes runLocal { from { transform: translateX(-200px); } to { transform: translateX(320px); } }
@@ -223,9 +228,9 @@ main { position: relative; min-height: 0; }
 .attn pre { margin: 0 0 10px; font: 12px var(--mono); color: var(--text); white-space: pre-wrap; max-height: 180px; overflow: auto; }
 .attn .btns { display: flex; gap: 8px; }
 .thinking { display: flex; align-items: center; gap: 10px; height: 24px; margin: 0 0 8px 2px; color: var(--dim); font-size: 12px; }
-.thinking .chomp { display: flex; align-items: center; gap: 4px; }
-.thinking .chomp i { width: 4px; height: 4px; border-radius: 50%; background: var(--faint); animation: eat 1.2s linear infinite; }
-.thinking .chomp i:nth-child(2) { animation-delay: .2s; } .thinking .chomp i:nth-child(3) { animation-delay: .4s; } .thinking .chomp i:nth-child(4) { animation-delay: .6s; }
+.thinking .trail { display: flex; align-items: center; gap: 4px; }
+.thinking .trail i { width: 4px; height: 4px; border-radius: 50%; background: #8cc0ec; animation: eat 1.2s linear infinite; }
+.thinking .trail i:nth-child(2) { animation-delay: .2s; } .thinking .trail i:nth-child(3) { animation-delay: .4s; } .thinking .trail i:nth-child(4) { animation-delay: .6s; }
 @keyframes eat { 0%, 60% { opacity: 1; } 80%, 100% { opacity: .1; } }
 
 /* composer */
@@ -272,8 +277,8 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
   .strack { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .arcade .run, .empty-art .run, .g-float, .g-work, .g-scared, .g-sleep, .z { animation: none; }
-  .arcade .run { left: 50%; }
+  .parade .run, .empty-art .run, .buddy, .bz { animation: none; }
+  .parade .run { left: 50%; }
 }
 
 .body p { white-space: pre-wrap; }
@@ -337,29 +342,8 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, .55); }
 .files .f { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .files .n { color: var(--faint); }
 
-/* ---------- logo: Pac-Man frozen in an ice cube, fighting to get out ---------- */
+/* ---------- logo: the Frost blue buddy ---------- */
 #logo { display: inline-flex; }
-.logo { overflow: visible; }
-.lg-cube { transform-origin: 20px 22px; animation: struggle 3.6s ease-in-out infinite; }
-.lg-pac { animation: lunge 3.6s ease-in-out infinite; }
-.lg-crack { animation: crack 3.6s ease-in-out infinite; }
-.lg-shard { animation: shard 3.6s ease-out infinite; opacity: 0; }
-@keyframes struggle {
-  0%, 54%, 100% { transform: rotate(0); }
-  58% { transform: rotate(-4deg); } 63% { transform: rotate(4deg); }
-  68% { transform: rotate(-3deg); } 73% { transform: rotate(2.5deg); } 78% { transform: rotate(0); }
-}
-@keyframes lunge {
-  0%, 50% { transform: translateX(0); }
-  55% { transform: translateX(-1.6px); } 60% { transform: translateX(2.4px); } 64% { transform: translateX(0); }
-  69% { transform: translateX(-1.2px); } 74% { transform: translateX(2.4px); } 80%, 100% { transform: translateX(0); }
-}
-@keyframes crack { 0%, 52% { opacity: .35; } 60%, 80% { opacity: 1; } 100% { opacity: .35; } }
-@keyframes shard {
-  0%, 60% { opacity: 0; transform: translate(0, 0); }
-  66% { opacity: 1; }
-  92%, 100% { opacity: 0; transform: translate(5px, -5px) rotate(25deg); }
-}
 
 /* ---------- shared keyframes (the card <-> session zoom is done in JS with transforms) ---------- */
 @keyframes fadeIn { from { opacity: 0; } }
@@ -382,16 +366,14 @@ dialog[open]:not(.drawer) { animation: pop .22s cubic-bezier(.22, 1, .36, 1); }
 .skel { height: 64px; border-radius: 12px; background: linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 50%, var(--surface) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 dialog.drawer section { animation: fadeIn .25s ease-out; }
-body:has(dialog[open]) .arcade { display: none; }
+body:has(dialog[open]) .parade { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .lg-cube, .lg-pac, .lg-crack, .lg-shard, .card.enter, .msg.in, .tool.in { animation: none; }
-  .lg-shard { display: none; }
+  .card.enter, .msg.in, .tool.in { animation: none; }
 }
 
 /* paused during the card <-> session zoom */
-.zooming .arcade .run, .zooming .g-float, .zooming .g-work, .zooming .g-scared, .zooming .g-sleep, .zooming .z,
-.zooming .lg-cube, .zooming .lg-pac, .zooming .lg-crack, .zooming .lg-shard, .zooming .dot { animation-play-state: paused; }
+.zooming .parade .run, .zooming .buddy, .zooming .bz, .zooming .dot { animation-play-state: paused; }
 .stage { contain: layout paint; }
 
 .rename-input { font: inherit; font-weight: 600; color: var(--text); background: var(--bg); border: 1px solid var(--pac); border-radius: 7px; padding: 2px 7px; width: 100%; min-width: 0; outline: none; }
@@ -566,7 +548,7 @@ select.snd:focus { outline: none; border-color: var(--pac); }
 
 /* ===== animations off ===== */
 .no-anim *, .no-anim *::before, .no-anim *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-.no-anim .arcade { display: none !important; }
+.no-anim .parade { display: none !important; }
 
 /* ===== folder picker ===== */
 dialog#dlg { width: 480px; }
@@ -588,18 +570,6 @@ dialog#dlg { width: 480px; }
 .pk-hid input { display: inline; width: auto; margin: 0; }
 .pk-foot .solid { padding: 5px 14px; font-size: 13px; }
 
-/* ===== Pac-Man (compositor-only chomp) ===== */
-.pm { position: relative; display: inline-block; flex: none; vertical-align: middle; }
-.pm i { position: absolute; left: 0; width: 100%; height: 50%; background: #ffd23f; will-change: transform; }
-.pm-t { top: 0; border-radius: calc(var(--s) / 2) calc(var(--s) / 2) 0 0; transform-origin: 50% 100%; transform: rotate(-32deg); animation: chompT .5s ease-in-out infinite; }
-.pm-b { bottom: 0; border-radius: 0 0 calc(var(--s) / 2) calc(var(--s) / 2); transform-origin: 50% 0; transform: rotate(32deg); animation: chompB .5s ease-in-out infinite; }
-.pm::after { content: ''; position: absolute; left: 52%; top: 17%; width: 13%; height: 13%; border-radius: 50%; background: #14110a; }
-@keyframes chompT { 50% { transform: rotate(-2deg); } }
-@keyframes chompB { 50% { transform: rotate(2deg); } }
-.pm.still { filter: grayscale(.85); opacity: .6; transition: filter .3s, opacity .3s; }
-.pm.still i { animation: none; } /* idle session: the mouth rests half open */
-.pm.still .pm-t { transform: rotate(-16deg); } .pm.still .pm-b { transform: rotate(16deg); }
-.pm.pac-av i { animation: none; } /* message avatars stay still: there can be hundreds of them */
 
 /* ===== permission mode pill + menu ===== */
 .modepill { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px 3px 8px; border-radius: 14px; border: 1px solid var(--line-2); background: transparent; font-size: 12px; color: var(--dim); }
@@ -794,10 +764,10 @@ dialog#dlg { width: 480px; }
 .finsp textarea { resize: vertical; font-family: var(--mono); font-size: 12px; }
 .fout { margin: 0; max-height: 220px; overflow: auto; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: 11.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 900px) { .fbody { flex-direction: column; } .finsp { width: auto; max-height: 40%; } }
-.ghost-pick { position: absolute; z-index: 30; display: flex; gap: 6px; align-items: center; padding: 8px; margin-top: 40px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 6px 20px var(--shadow); }
-.ghost-pick .sw { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
-.ghost-pick .sw.on { border-color: var(--text); }
-.ghost-pick .ghost { font-size: 12px; padding: 3px 8px; }
+.color-pick { position: absolute; z-index: 30; display: flex; gap: 6px; align-items: center; padding: 8px; margin-top: 40px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 6px 20px var(--shadow); }
+.color-pick .sw { width: 20px; height: 20px; border-radius: 6px; border: 2px solid transparent; padding: 0; cursor: pointer; }
+.color-pick .sw.on { border-color: var(--text); }
+.color-pick .ghost { font-size: 12px; padding: 3px 8px; }
 
 .fadd-btn.decision, .fnode.decision { --c: #f472b6; }
 .fport.out.c0 { top: 8px; border-color: #4de1ff; } .fport.out.c1 { top: 26px; border-color: #a78bfa; } .fport.out.c2 { top: 44px; border-color: #ffa63d; } .fport.out.c3 { top: 62px; border-color: #f472b6; }

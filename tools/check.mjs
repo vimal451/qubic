@@ -219,6 +219,26 @@ async function checkScreens(page, mock, daily, out) {
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
   });
+  await step('the Ice buddy is everywhere, and nothing says Pac-Man, ghost, pellet or chomp', async () => {
+    const n = await page.js(`JSON.stringify({ cards: [...document.querySelectorAll('#active .card .buddy')].filter((b) => !b.closest('.track')).length, logo: document.querySelectorAll('#logo .buddy').length,
+      needs: document.querySelectorAll('#active .card .buddy.b-needs').length, meters: document.querySelectorAll('#active .card .track .runner .buddy').length,
+      parade: document.querySelectorAll('#parade .buddy').length, empty: document.querySelectorAll('#emptyArt .buddy').length })`);
+    assert(n === JSON.stringify({ cards: 4, logo: 1, needs: 1, meters: 4, parade: 8, empty: 4 }), `buddies found: ${n}`);
+    await page.js(click('#settingsBtn'));
+    await page.waitFor("document.querySelector('#settings').open", 'settings');
+    const words = await page.js(`[document.body.textContent, document.title, ...[...document.querySelectorAll('[title], [aria-label], option')].map((e) => [e.title, e.getAttribute('aria-label'), e.textContent].join(' ')),
+      ...Object.values(SOUNDS).flatMap((g) => Object.values(g).map((s) => s.label))].join('\\n').match(/pac-?man|ghosts?\\b|pellets?|chomp|waka/gi)`);
+    await page.js("document.querySelector('#settings').close()");
+    assert(!words, `still on screen: ${[...new Set(words || [])].join(', ')}`);
+  });
+  await step('colours and sounds chosen before the Ice buddy still work', async () => {
+    await page.js("localStorage.setItem('qubic.prefs', JSON.stringify({ sound: false, alerts: false, anim: false, labNudge: 'off', soundDone: 'waka', soundNeeds: 'death' }))");
+    await page.js('window.__old = true'); await page.reload();
+    await page.waitFor("!window.__old && document.readyState === 'complete' && typeof prefs !== 'undefined'", 'the page to reload');
+    const r = await page.js(`JSON.stringify({ done: prefs.get('soundDone'), needs: prefs.get('soundNeeds'),
+      colours: ['#ff4d4d', '#ff9ad5', '#4de1ff', '#ffa63d', '#6ee7a0', '#a78bfa', '#5b8cff', '#f5f5f5'].filter((c) => sessionColor('x', c) !== c || !buddySVG(c, 'normal', 30).includes(TINTS[c][1])) })`);
+    assert(r === JSON.stringify({ done: 'clink', needs: 'melt', colours: [] }), `after reload: ${r}`);
+  });
 }
 
 // ---------- run ----------

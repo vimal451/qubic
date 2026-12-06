@@ -42,9 +42,10 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
   const npmEnv = { npm_config_cache: path.join(top, 'npm-cache'), npm_config_offline: 'true', npm_config_update_notifier: 'false' };
   let mock = await startMock({ root: dir, isDefault: true, extraEnv: npmEnv });
   const data = path.join(mock.home, '.qubic');
-  // After a switch the server is started by the guard, not by the mock: stop that one too.
-  cleanups.push(() => { try { process.kill(Number(fs.readFileSync(path.join(data, 'server.pid'), 'utf8')), 'SIGKILL'); } catch { /* gone */ } });
   cleanups.push(mock.stop);
+  // After a switch the server is started by the guard, not by the mock: stop that one too. Cleanups run
+  // last-first, so this runs before mock.stop deletes the sandbox, and with it server.pid.
+  cleanups.push(() => { try { process.kill(Number(fs.readFileSync(path.join(data, 'server.pid'), 'utf8')), 'SIGKILL'); } catch { /* gone */ } });
   const tmuxBase = path.dirname((await (await fetch(`${mock.url}/api/lab`)).json()).tmux.chats);
   if (/^\/tmp\/qubic-lab-\d+-[0-9a-f]{8}$/.test(tmuxBase)) cleanups.push(() => fs.rmSync(tmuxBase, { recursive: true, force: true }));
 
