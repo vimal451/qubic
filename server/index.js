@@ -714,16 +714,16 @@ app.delete('/api/sessions/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-const GHOST_COLORS = ['#ff4d4d', '#ff9ad5', '#4de1ff', '#ffa63d', '#6ee7a0', '#a78bfa', '#5b8cff', '#f5f5f5'];
+const SESSION_COLORS = ['#ff4d4d', '#ff9ad5', '#4de1ff', '#ffa63d', '#6ee7a0', '#a78bfa', '#5b8cff', '#f5f5f5'];
 // Rename: display name only (tmux id and transcript untouched).
 app.patch('/api/sessions/:id', (req, res) => {
   const { id } = req.params;
   if (!ID_RE.test(id)) return res.status(400).end();
   const meta = loadMeta();
   if (!meta[id]) return res.status(404).end();
-  if (typeof req.body?.color === 'string') { // ghost colour: one of the palette, or '' for automatic
+  if (typeof req.body?.color === 'string') { // session colour: one of the palette, or '' for automatic
     const c = req.body.color;
-    if (c && !GHOST_COLORS.includes(c)) return res.status(400).json({ error: 'Unknown colour.' });
+    if (c && !SESSION_COLORS.includes(c)) return res.status(400).json({ error: 'Unknown colour.' });
     if (c) meta[id].color = c; else delete meta[id].color;
     saveMeta(meta);
     return res.json({ ok: true, color: c });

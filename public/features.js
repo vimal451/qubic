@@ -170,7 +170,7 @@ function openSettings() {
   body.append(
     settingSection('Appearance', null,
       settingRow('Theme', 'Dark, light, or follow your system', segControl([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], prefs.get('theme'), (v) => prefs.set('theme', v))),
-      settingRow('Animations', 'Ghosts, zoom and motion effects (reloads the page)', segControl([['on', 'On'], ['off', 'Off']], prefs.animOn() ? 'on' : 'off', (v) => { prefs.set('anim', v === 'on'); setTimeout(() => location.reload(), 120); })),
+      settingRow('Animations', 'Characters, zoom and motion effects (reloads the page)', segControl([['on', 'On'], ['off', 'Off']], prefs.animOn() ? 'on' : 'off', (v) => { prefs.set('anim', v === 'on'); setTimeout(() => location.reload(), 120); })),
       settingRow('While Claude works', 'A ring around the message box, or a line above it', segControl([['ring', 'Ring'], ['text', 'Text line']], prefs.get('workStyle'), (v) => { prefs.set('workStyle', v); render(); })),
     ),
     settingSection('Sessions', null,
@@ -217,13 +217,13 @@ const SOUNDS = {
     chime: { label: 'Chime (rising)', type: 'triangle', gain: 0.16, notes: [[523, 0, .22], [784, .13, .3]] },
     bell: { label: 'Soft bell', type: 'sine', gain: 0.2, notes: [[880, 0, .9], [1760, 0, .5]] },
     arpeggio: { label: 'Success arpeggio', type: 'sine', gain: 0.15, notes: [[523, 0, .2], [659, .09, .2], [784, .18, .2], [1047, .27, .4]] },
-    waka: { label: 'Pac-Man waka', type: 'square', gain: 0.07, notes: [[440, 0, .1], [220, .1, .1], [440, .22, .1], [220, .32, .1]] },
+    clink: { label: 'Ice clink', type: 'sine', gain: 0.14, notes: [[2093, 0, .09], [2637, .07, .2], [3136, .19, .28]] },
   },
   needs: {
     alert: { label: 'Alert (urgent)', type: 'square', gain: 0.09, notes: [[740, 0, .12], [740, .17, .12], [988, .34, .2], [740, .7, .12], [740, .87, .12], [988, 1.04, .2]] },
     siren: { label: 'Two-tone siren', type: 'sawtooth', gain: 0.07, notes: [[660, 0, .22], [880, .24, .22], [660, .56, .22], [880, .8, .22]] },
     knock: { label: 'Triple knock', type: 'triangle', gain: 0.3, notes: [[150, 0, .12], [150, .2, .12], [150, .4, .12], [150, .85, .12], [150, 1.05, .12], [150, 1.25, .12]] },
-    death: { label: 'Pac-Man oops', type: 'square', gain: 0.07, notes: [[988, 0, .1], [932, .1, .1], [880, .2, .1], [831, .3, .1], [784, .4, .1], [740, .5, .1], [698, .6, .1], [659, .7, .1], [622, .8, .1], [587, .9, .25]] },
+    melt: { label: 'Melting drips', type: 'triangle', gain: 0.22, notes: [[1175, 0, .1], [880, .12, .1], [659, .24, .16], [1175, .62, .1], [880, .74, .1], [659, .86, .16]] },
   },
 };
 const soundFor = (kind) => {
@@ -284,7 +284,7 @@ function showAlert(s, kind) {
   open.onclick = () => { dismissAlert(s.id); openSession(s.id); };
   const x = el('button', 'at-x', '×'); x.type = 'button'; x.title = 'Dismiss'; x.setAttribute('aria-label', 'Dismiss');
   x.onclick = () => dismissAlert(s.id);
-  a.append(ghostEl(s, 22), msg, open, x);
+  a.append(buddyEl(s, 22), msg, open, x);
   const ttl = kind === 'needs' ? 20000 : 10000;
   const arm = () => { clearTimeout(a._t); a._t = setTimeout(() => dismissAlert(s.id), ttl); };
   a.onmouseenter = () => clearTimeout(a._t); a.onmouseleave = arm; arm();

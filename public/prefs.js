@@ -8,6 +8,8 @@ const prefs = (() => {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
     if (saved.studioNudge && !saved.labNudge) saved.labNudge = saved.studioNudge; // Lab was called Studio before
     delete saved.studioNudge;
+    if (saved.soundDone === 'waka') saved.soundDone = 'clink'; // the sounds were renamed with the Ice buddy
+    if (saved.soundNeeds === 'death') saved.soundNeeds = 'melt';
     Object.assign(v, saved);
   } catch { /* storage blocked */ }
   const mq = matchMedia('(prefers-color-scheme: light)');

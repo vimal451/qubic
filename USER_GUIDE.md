@@ -7,7 +7,7 @@ What everything on screen means and how to use it.
 
 ## 1. The home screen
 
-- **Top dock** — one tab per running session, showing its ghost, name and context %. Click to jump straight in.
+- **Top dock** — one tab per running session, showing its buddy, name and context %. Click to jump straight in.
 - **Cards** — one per running session (the main area).
 - **Recent** — sessions you closed. Resume them any time.
 - **Running elsewhere** — Claude sessions started in other terminals. Adopt them to manage them here.
@@ -21,44 +21,45 @@ What everything on screen means and how to use it.
 
 | Part | Meaning |
 |---|---|
-| Ghost + name + folder | The session and where it runs. |
+| Buddy + name + folder | The session and where it runs. |
 | State text (right of the title) | `working` = busy, `needs you` = waiting on you. Blank = idle. |
-| **Context %** and pellet bar | How much of Claude's context window is used. |
+| **Context %** and meter | How much of Claude's context window is used. |
 | Clock row | **Active time** in this conversation, and active time **today**. Gaps longer than 10 minutes are not counted. |
 | Footer | Git branch, model (and effort), and the session's cost in USD. |
 | Hover buttons | ✎ rename, **i** project info, × close. |
 | Yellow box (only when Claude is waiting) | The question Claude is asking, with **Accept** and **Decline** (Esc) buttons so you can answer without opening the session. **Accept** confirms the highlighted option, except when a *No* option is highlighted and there is a *Yes*: then it answers *Yes* (Claude's *trust this folder* question starts on *No, exit*). ↑ ↓ move the highlight; for anything else, open the card. |
 
-## 3. The Pac-Man symbols
+## 3. The Ice buddy symbols
 
-### Ghosts — session state
+### Buddies — session state
 
-Each session has its own ghost colour, and the ghost's look tells you what the session is doing. Click the ghost at the top left of a session to pick its colour from 8 (or **Auto** to go back to the default). The choice is remembered.
+Each session has its own buddy, a little ice cube with a face. Its look tells you what the session is doing. Click the buddy at the top left of a session to pick its colour from 8 (Frost blue, Coral, Pink, Aqua, Peach, Mint, Lilac, Snow), or **Auto** to go back to the default. The choice is remembered.
 
-| Ghost | Means |
+| Buddy | Means |
 |---|---|
-| Normal, gently floating | **Idle.** Claude has finished and is waiting for your next message. |
-| Fast, busy | **Working.** Claude is running a prompt or tools. |
-| Blue and scared | **Needs you.** Claude is asking for permission or an answer. |
-| Grey with "z" | **Asleep.** No update from that session for over 5 minutes. |
+| Smiling, gently floating | **Idle.** Claude has finished and is waiting for your next message. |
+| Focused, with speed lines, bobbing fast | **Working.** Claude is running a prompt or tools. |
+| Wide-eyed, with a yellow glow and **!** | **Needs you.** Claude is asking for permission or an answer. |
+| Grey, eyes closed, with "z" | **Asleep.** No update from that session for over 5 minutes. |
 
-### Pellet bars — usage meters
+### Meters — context and usage
 
-A Pac-Man eats pellets from left to right as a value grows.
+A small buddy slides along a row of dots from left to right as a value grows.
 
-- On cards, the session header and the side panel the bar shows **context used**.
+- On cards, the session header and the side panel the meter shows **context used**.
 - Bottom right it shows your **Session** and **Weekly** usage limits.
-- Eaten pellets are dim, remaining ones bright.
-- At **80% and above** the remaining pellets turn reddish — you're close to full.
+- Dots it has passed are dim, remaining ones bright.
+- At **80% and above** the remaining dots turn reddish and the buddy looks worried — you're close to full.
+- On a card the buddy is grey while the session is not working.
 
 ### Other symbols
 
 | Symbol | Means |
 |---|---|
-| Pac-Man chasing dots under the chat ("Claude is working…") | Claude is busy on this session. |
-| Pac-Man trapped in an ice cube (logo and browser tab) | The Qubic logo. Just for fun. |
-| Ghosts and Pac-Man running along the bottom | Decoration only. Hidden when a dialog is open. |
-| Ghosts on the empty screen ("The ghosts are waiting.") | You have no sessions running. |
+| A buddy with a trail of dots under the chat ("Claude is working…") | Claude is busy on this session. |
+| The Frost blue buddy (logo and browser tab) | The Qubic logo. |
+| Buddies sliding along the bottom | Decoration only. Hidden when a dialog is open. |
+| Buddies on the empty screen ("The buddies are waiting.") | You have no sessions running. |
 
 ## 4. Working in a session
 
@@ -188,7 +189,7 @@ Click the gear (top right).
 **Appearance**
 
 - **Theme** — Dark, Light or System.
-- **Animations** — turn them off for a still, calm interface: no ghost movement, no chomping, no zoom, no arcade strip. The page reloads when you change this.
+- **Animations** — turn them off for a still, calm interface: no moving buddies, no zoom, no strip along the bottom. The page reloads when you change this.
 - **While Claude works** — a ring around the message box, or a text line above it.
 
 <img src="docs/animations/11-light-theme.gif" alt="The light theme" width="760">
@@ -204,7 +205,7 @@ Click the gear (top right).
 
 - **Highlight the session** — mark the card and dock tab, and show a pop-up with an **Open** button (see below).
 - **Desktop notifications** — the browser asks permission when you switch it on. You get an alert when a session **finishes** or **needs you**, but only if you are not already looking at that session. Clicking it jumps to the session.
-- **Sound** — on/off, and a separate sound for each event, each with a **Test** button. *Work finished* is soft and rising (Chime, Soft bell, Success arpeggio or Pac-Man waka). *Action required* is sharper and repeats (Alert, Two-tone siren, Triple knock or Pac-Man oops), so you can tell them apart without looking.
+- **Sound** — on/off, and a separate sound for each event, each with a **Test** button. *Work finished* is soft and rising (Chime, Soft bell, Success arpeggio or Ice clink). *Action required* is sharper and repeats (Alert, Two-tone siren, Triple knock or Melting drips), so you can tell them apart without looking.
 
 **Voice** — *Hold Space to talk*, *Send when I stop talking* and *Read replies aloud* (see the chat section).
 
@@ -254,7 +255,7 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 ## 6. Usage limits (bottom right)
 
 - **Session** is your Claude plan's usage in the current 5-hour session window; **Weekly** is the 7-day window. Both count all your Claude use, not only Qubic's sessions.
-- Each shows a pellet bar, the percentage used, and **↻** the time until it resets (hover for the exact reset time).
+- Each shows a meter, the percentage used, and **↻** the time until it resets (hover for the exact reset time).
 - They show `—` until a Qubic session has reported its first status update, and only where Claude Code reports rate limits for your plan.
 
 ## 7. Keyboard shortcuts
