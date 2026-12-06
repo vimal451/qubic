@@ -144,7 +144,8 @@ while :; do sleep 3600; done
 }
 
 // Start the world. `isDefault` makes it look like an everyday copy (still entirely inside the sandbox).
-export async function startMock({ root = ROOT, isDefault = false, port: wantPort = 0, name = 'sandbox', extraEnv = {} } = {}) {
+// onStop: receives the stop function as soon as it exists, so a caller can clean up even while it is still starting.
+export async function startMock({ root = ROOT, isDefault = false, port: wantPort = 0, name = 'sandbox', extraEnv = {}, onStop } = {}) {
   const dir = makeBase();
   const home = path.join(dir, 'home');
   const data = path.join(home, isDefault ? '.qubic' : 'second-copy');
@@ -164,6 +165,7 @@ export async function startMock({ root = ROOT, isDefault = false, port: wantPort
     try { tmux('kill-server'); } catch { /* never started */ }
     if (!keep) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   };
+  onStop?.(stop);
 
   try {
     fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
@@ -204,11 +206,14 @@ export async function startMock({ root = ROOT, isDefault = false, port: wantPort
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const opt = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
+  // Handle Ctrl+C and Lab's Stop from the very start: a preview can be stopped while it is still starting,
+  // and without a handler its tmux and sandbox folder would be left behind.
+  let stopMock = () => {};
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { stopMock(); process.exit(0); });
   const mock = await startMock({
     isDefault: process.argv.includes('--default'), root: opt('--root') ? path.resolve(opt('--root')) : ROOT,
-    port: Number(opt('--port')) || 0, name: opt('--name') || 'sandbox',
+    port: Number(opt('--port')) || 0, name: opt('--name') || 'sandbox', onStop: (stop) => { stopMock = stop; },
   });
   console.log(`Mock Qubic at ${mock.url}  (sandbox: ${mock.dir})\nCtrl+C to stop.`);
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { mock.stop(); process.exit(0); });
   setInterval(() => {}, 1000);
 }

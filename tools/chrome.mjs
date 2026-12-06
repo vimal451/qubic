@@ -23,12 +23,14 @@ export async function launch() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'qchk-browser-'));
   const proc = spawn(bin, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars',
     '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--use-mock-keychain', '--password-store=basic',
-    ...(process.getuid() === 0 ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
+    ...(process.getuid() === 0 ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore', detached: true });
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
-    try { proc.kill('SIGKILL'); } catch { /* gone */ }
+    // Its own process group: on Linux, Chromium's helper processes outlive the main one and keep writing
+    // to the profile, so stop them all before removing it.
+    try { process.kill(-proc.pid, 'SIGKILL'); } catch { try { proc.kill('SIGKILL'); } catch { /* gone */ } }
     try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* still shutting down */ }
   };
 
