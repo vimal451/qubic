@@ -43,7 +43,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ghost:hover { color: var(--text); border-color: var(--line-2); }
 .solid { background: var(--pac); color: #14110a; border-color: var(--pac); font-weight: 600; }
 .solid:hover { background: #ffe07a; }
-.solid:disabled { opacity: .45; cursor: default; }
+.solid:disabled, .ghost:disabled { opacity: .45; cursor: default; }
 
 /* top bar */
 .topbar { display: flex; align-items: center; gap: 16px; padding: 12px 24px; }
@@ -501,7 +501,7 @@ body:has(dialog[open]) .parade { display: none; }
 .dfr.ctx .tx::before { content: ' '; margin-right: 6px; }
 
 /* ===== toast + settings ===== */
-.toast { position: fixed; left: 50%; bottom: 74px; transform: translateX(-50%); z-index: 30; padding: 8px 16px; border-radius: 20px; background: var(--surface-2); border: 1px solid var(--line-2); box-shadow: 0 10px 30px var(--shadow); font-size: 13px; animation: pop .2s ease-out; max-width: 80vw; }
+.toast { position: fixed; inset: auto auto 74px 50%; margin: 0; color: var(--text); transform: translateX(-50%); z-index: 30; padding: 8px 16px; border-radius: 20px; background: var(--surface-2); border: 1px solid var(--line-2); box-shadow: 0 10px 30px var(--shadow); font-size: 13px; animation: pop .2s ease-out; max-width: 80vw; }
 dialog.settings { width: 540px; max-width: calc(100vw - 32px); max-height: min(86vh, 780px); padding: 0; display: none; flex-direction: column; overflow: hidden; }
 dialog.settings[open] { display: flex; }
 .srow2 { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; }
