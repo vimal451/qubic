@@ -173,7 +173,10 @@ function overflow() {
   return [...document.querySelectorAll('button, input, textarea, select, .card, h2, h3, p')].filter((e) => {
     const r = e.getBoundingClientRect();
     return r.width && (r.right > innerWidth + 1 || r.left < -1) && !e.closest('.hidden, #dock, #fWorld, #idxCanvas, .xterm') && getComputedStyle(e).visibility !== 'hidden';
-  }).slice(0, 3).map((e) => `${e.tagName.toLowerCase()} "${e.textContent.trim().slice(0, 30)}" sticks out sideways (${Math.round(e.getBoundingClientRect().left)} to ${Math.round(e.getBoundingClientRect().right)} in ${innerWidth}px)`);
+  }).slice(0, 3).map((e) => `${e.tagName.toLowerCase()} "${e.textContent.trim().slice(0, 30)}" sticks out sideways (${Math.round(e.getBoundingClientRect().left)} to ${Math.round(e.getBoundingClientRect().right)} in ${innerWidth}px)`)
+    // A row of choice buttons squeezed narrower than its buttons hides the last ones (Settings → Default view once lost "Terminal").
+    .concat([...document.querySelectorAll('.seg')].filter((s) => s.getClientRects().length && s.scrollWidth > s.clientWidth + 1 && !s.closest('.hidden'))
+      .slice(0, 3).map((s) => `choice buttons "${s.textContent.trim().slice(0, 30)}" are cut off (${s.scrollWidth}px of buttons in ${s.clientWidth}px)`));
 }
 
 async function openHome(page, url) {
