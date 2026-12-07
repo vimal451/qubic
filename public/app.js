@@ -256,7 +256,7 @@ function renderDock() {
     const mini = el('div', 'mini');
     const i2 = el('i'); i2.style.width = `${Math.min(100, s.contextPct ?? 0)}%`;
     mini.append(i2); c.append(mini);
-    c.title = `${s.name} · Alt+${i + 1}`;
+    c.title = `${s.name} · ${combo.label(`Alt+Digit${i + 1}`)}`;
     c.onclick = () => openSession(s.id);
     return c;
   }));
@@ -1247,6 +1247,7 @@ $('newForm').onsubmit = async (e) => {
   finally { $('fOk').disabled = false; }
 };
 $('back').onclick = goHome;
+$('back').title = `Back (${combo.label('Alt+ArrowLeft')})`;
 
 // ---------- keyboard (TV-remote style) ----------
 document.addEventListener('keydown', (e) => {

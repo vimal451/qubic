@@ -135,7 +135,7 @@ function shortcutPicker() {
     capturing = true; btn.classList.add('rec'); btn.textContent = 'Press the keys… (Esc to cancel)'; note.textContent = '';
     document.addEventListener('keydown', onKey, true);
   };
-  reset.onclick = () => { prefs.set('prevKey', 'Alt+Digit0'); note.textContent = 'Back to Alt + 0.'; note.className = 'keynote'; show(); };
+  reset.onclick = () => { prefs.set('prevKey', 'Alt+Digit0'); note.textContent = `Back to ${combo.label('Alt+Digit0')}.`; note.className = 'keynote'; show(); };
   // Test: with Settings open, pressing the saved combination only confirms it, instead of switching chats.
   const test = (e) => {
     if (capturing || !$('settings').open || !combo.matches(e, prefs.get('prevKey'))) return;

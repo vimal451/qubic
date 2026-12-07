@@ -41,18 +41,21 @@ const prefs = (() => {
 const combo = (() => {
   const NAMES = { Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
   const MODS = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']);
+  // Shown names for the modifier keys: a Mac keyboard says Option, Control and Command.
+  const MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent);
+  const modName = (m) => (MAC ? { Alt: 'Option', Ctrl: 'Control', Meta: 'Command' }[m] : null) || m;
   const keyName = (code) => NAMES[code] || code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
   const fromEvent = (e) => [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Meta', e.code].filter(Boolean).join('+');
-  const label = (str) => String(str || '').split('+').map((p, i, a) => (i === a.length - 1 ? keyName(p) : p)).join(' + ');
+  const label = (str) => String(str || '').split('+').map((p, i, a) => (i === a.length - 1 ? keyName(p) : modName(p))).join(' + ');
   // Why a combination can't be used, or null when it is fine.
   const problem = (str) => {
     const parts = str.split('+'), code = parts[parts.length - 1], mods = parts.slice(0, -1);
-    if (!mods.includes('Alt')) return 'Use Alt with a key (Shift is optional).';
+    if (!mods.includes('Alt')) return `Use ${modName('Alt')} with a key (Shift is optional).`;
     if (mods.includes('Meta')) return 'Leave the Windows/Command key out: the system often keeps it.';
     if (['Escape', 'Tab', 'Space', 'Enter', 'Backspace', 'Delete'].includes(code) || /^F\d+$/.test(code)) return `${keyName(code)} can't be used here.`;
     if (!mods.includes('Ctrl') && !mods.includes('Shift') && /^Digit[1-9]$/.test(code)) return `${label(str)} already jumps to session ${code.slice(5)}.`;
-    if (!mods.includes('Ctrl') && !mods.includes('Shift') && code === 'ArrowLeft') return 'Alt + ← already goes back to the home screen.';
+    if (!mods.includes('Ctrl') && !mods.includes('Shift') && code === 'ArrowLeft') return `${modName('Alt')} + ← already goes back to the home screen.`;
     return null;
   };
-  return { fromEvent, label, problem, isModifier: (e) => MODS.has(e.code), matches: (e, str) => !!str && fromEvent(e) === str };
+  return { fromEvent, label, problem, modName, isModifier: (e) => MODS.has(e.code), matches: (e, str) => !!str && fromEvent(e) === str };
 })();
