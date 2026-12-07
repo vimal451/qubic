@@ -63,7 +63,7 @@ A small buddy slides along a row of dots from left to right as a value grows.
 
 ## 4. Working in a session
 
-Click a card to zoom into it. **Back** (or **Alt+←**) zooms back out.
+Click a card to zoom into it. **Back** (or **Alt+←**; on a Mac, **Option+←**) zooms back out.
 
 <img src="docs/animations/02-chat.gif" alt="A session in the chat view with the side panel" width="760">
 
@@ -197,7 +197,7 @@ Click the gear (top right).
 **Sessions**
 
 - **Default view** — where a session opens the first time (Chat or Terminal). After that it reopens on the tab you last used.
-- **Previous chat shortcut** — change the keys that flip between your last two chats (default **Alt + 0**).
+- **Previous chat shortcut** — change the keys that flip between your last two chats (default **Alt + 0**; on a Mac, **Option + 0**).
 - **Lab reminders** — now and then, ask whether you would like to change something in Qubic (Sometimes / Off).
 - **Compact button on cards** — show it on every card, or only above 70% context.
 
@@ -267,6 +267,8 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 | Alt + ← | Back to the home screen. |
 | Alt + 1…9 | Jump to the 1st…9th session. |
 | Alt + 0 | Flip between this session and the one you were in before. Press again to come back. |
+
+On a Mac, Alt is the **Option (⌥)** key, and Qubic shows it as Option.
 | Enter / Shift+Enter | Send / new line in the chat box. |
 | Esc | Cancel a rename. |
 | Hold Space | Dictate while the chat box is empty; release to stop. |
