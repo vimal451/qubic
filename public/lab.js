@@ -18,9 +18,13 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     unsent: 'Your idea has not been sent to the chat yet.',
   };
   const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
-  const button = (cls, text, fn, title) => {
+  // busy: the label while it works, for buttons that wait on the network or a restart.
+  const button = (cls, text, fn, title, busy) => {
     const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title;
-    b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
+    b.onclick = async () => {
+      b.disabled = true; if (busy) b.textContent = busy;
+      try { await fn(); } catch (e) { toast(e.message); } finally { b.disabled = false; b.textContent = text; }
+    };
     return b;
   };
   const section = (title, hint, ...kids) => {
@@ -240,7 +244,11 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     acts.append(button('ghost', r.safe ? 'Restart with mods' : 'Restart without mods', async () => {
       await api('POST', '/api/lab/version/restart', { safe: !r.safe }); waitRestart(r.safe ? 'Turning mods back on.' : 'Turning mods off.');
     }));
-    if (ver.upstream) acts.append(button('ghost', 'Look for updates', async () => { ver = await api('POST', '/api/lab/version/fetch'); redraw(); }, 'Asks where Qubic came from for new commits (needs the network)'));
+    if (ver.upstream) acts.append(button('ghost', 'Look for updates', async () => {
+      ver = await api('POST', '/api/lab/version/fetch'); redraw();
+      const n = ver.upstream?.behind;
+      toast(n ? `${n} update${n === 1 ? '' : 's'} found.` : 'Qubic is up to date.');
+    }, 'Asks where Qubic came from for new commits (needs the network)', 'Looking…'));
     if (ver.upstream?.behind) acts.append(button('ghost', 'Update…', async () => { confirm = { kind: 'update' }; redraw(); }));
     if (ver.mine) acts.append(button('ghost', 'Share my version…', () => openShare('mine')));
     box.append(acts);
@@ -274,10 +282,10 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     } else if (confirm.kind === 'update') {
       box.append(el('p', null, `Take ${ver.upstream.behind} update(s) from ${ver.upstream.ref}.${ver.mine ? ' They are combined with your version and checked first; if that fails, nothing changes.' : ''} Then Qubic restarts. If the update needs other packages, they are installed first (this needs the internet and can take a minute).`));
       row.append(cancel, button('solid', 'Update', async () => {
-        confirm = null;
         const r = await api('POST', '/api/lab/version/update');
+        confirm = null;
         if (r.switching) waitRestart('Updating.'); else { toast(r.updated ? 'Updated.' : r.why); await load(); }
-      }));
+      }, null, 'Updating…'));
     } else {
       box.append(el('p', null, `Put back the data saved at ${confirm.backup}? Your current data is saved first. Qubic restarts.`));
       row.append(cancel, button('solid', 'Restore', async () => {
@@ -489,11 +497,12 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     'Did anything get in your way today? Tell Qubic and it can change itself.',
   ];
   const NUDGE_GAP = 2 * 86400000; // at most once every two days
+  const onHome = () => $('stage').classList.contains('hidden'); // the session view covers home while open
   async function nudge(force = false) {
     if ($('nudge')) return;
     if (!force) {
       if (prefs.get('labNudge') === 'off' || Date.now() - (prefs.get('nudgeAt') || 0) < NUDGE_GAP || Math.random() < 0.5) return;
-      if (document.querySelector('dialog[open]')) { setTimeout(() => nudge(), 60000); return; }
+      if (document.querySelector('dialog[open]') || !onHome()) { setTimeout(() => nudge(), 60000); return; }
     }
     let s; try { s = await api('GET', '/api/lab'); } catch { return; }
     if (!s.available) return;
@@ -506,7 +515,10 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     head.append(ic, el('span', null, 'Qubic Lab'));
     const box = el('textarea'); box.rows = 2; box.placeholder = 'Type it here…';
     const err = el('p', 'err');
-    const close = () => card.remove();
+    // It belongs to the home screen: hidden while a session is open, back when you return.
+    const follow = new MutationObserver(() => card.classList.toggle('hidden', !onHome()));
+    follow.observe($('stage'), { attributes: true, attributeFilter: ['class'] });
+    const close = () => { follow.disconnect(); card.remove(); };
     const go = el('button', 'solid', 'Change it'); go.type = 'button';
     go.onclick = async () => {
       if (!box.value.trim()) { box.focus(); return; }

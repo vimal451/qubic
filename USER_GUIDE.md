@@ -232,7 +232,7 @@ The flask button opens **Lab**. Qubic is a starting point: describe what you wan
 4. **Run check** runs the copy's `npm run check`. If the idea changed the check itself, Lab says so.
 5. **Delete…** removes the copy and its chat. Uncommitted files need a second confirmation. A branch with commits is kept.
 
-Now and then, when you open Qubic, a small card asks a question such as *What would make Qubic feel more like yours?* Answer it to start an idea, or choose **Not now** or **Stop asking**. It appears at most once every two days; turn it off or on in **Settings → Lab reminders**.
+Now and then, when you open Qubic, a small card on the home screen asks a question such as *What would make Qubic feel more like yours?* Answer it to start an idea, or choose **Not now** or **Stop asking**. It appears at most once every two days; turn it off or on in **Settings → Lab reminders**.
 
 The **Notebook** holds who you are, what you want and what you decided. Every Lab chat reads it and keeps it current.
 

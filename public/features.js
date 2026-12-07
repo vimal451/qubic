@@ -5,9 +5,12 @@ let toastTimer = 0;
 function toast(msg) {
   const t = $('toast');
   t.textContent = msg;
-  t.classList.remove('hidden');
+  // A popover sits in the top layer, so the message also shows over an open dialog such as Lab.
+  // Showing it again moves it above a dialog opened since.
+  if (t.matches(':popover-open')) t.hidePopover();
+  t.showPopover();
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add('hidden'), 2200);
+  toastTimer = setTimeout(() => { if (t.matches(':popover-open')) t.hidePopover(); }, 2200);
 }
 
 // ---------- syntax highlighting (small, dependency-free) ----------
