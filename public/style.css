@@ -617,8 +617,9 @@ dialog#dlg { width: 480px; }
 .modelmenu > .solid, .modelmenu > .ghost:not(.gn-ask) { width: 100%; }
 
 @property --gna { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
-.gnpill { position: relative; }
-.gnpill.busy::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; padding: 2px; pointer-events: none;
+.gnpill, .lab button.busy { position: relative; }
+.lab button.busy:disabled { opacity: .8; cursor: progress; }
+.gnpill.busy::after, .lab button.busy::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; padding: 2px; pointer-events: none;
   background: conic-gradient(from var(--gna), transparent 0 65%, var(--pac));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: gnspin 1s linear infinite; }

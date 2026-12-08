@@ -18,12 +18,28 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     unsent: 'Your idea has not been sent to the chat yet.',
   };
   const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
-  // busy: the label while it works, for buttons that wait on the network or a restart.
+  // While a button works it is dimmed with a spinning ring (as the index button does). busy: the label
+  // while it works, for buttons that wait on the network or a restart. Those stay busy for at least a
+  // moment, so a quick answer still shows, and through Lab's redraws every 2 s (the redrawn button
+  // starts busy too), so a long update does not look like nothing is happening.
+  const working = new Set(); // busy labels of buttons still working
+  const BUSY_MIN_MS = 600;
+  const setBusy = (b, on, text, busy) => { b.disabled = on; b.classList.toggle('busy', on); if (busy) b.textContent = on ? busy : text; };
   const button = (cls, text, fn, title, busy) => {
     const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title;
+    if (busy) { b.dataset.busy = busy; if (working.has(busy)) setBusy(b, true, text, busy); }
     b.onclick = async () => {
-      b.disabled = true; if (busy) b.textContent = busy;
-      try { await fn(); } catch (e) { toast(e.message); } finally { b.disabled = false; b.textContent = text; }
+      const t0 = Date.now();
+      setBusy(b, true, text, busy); if (busy) working.add(busy);
+      try {
+        await fn();
+        if (busy) await new Promise((r) => setTimeout(r, BUSY_MIN_MS - (Date.now() - t0)));
+      } catch (e) { toast(e.message); } finally {
+        working.delete(busy);
+        setBusy(b, false, text, busy);
+        // a redraw while it worked made a new copy of this button: settle that one too
+        if (busy) dlg.querySelectorAll(`button.busy[data-busy="${busy}"]`).forEach((x) => setBusy(x, false, text, busy));
+      }
     };
     return b;
   };
@@ -45,8 +61,10 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
   const redraw = () => { lastKey = ''; draw(); };
 
   // Qubic restarts on another version: wait for the guard to report, then reload the page.
-  function waitRestart(what) {
+  // done: said after the reload, once Qubic confirms the new version started.
+  function waitRestart(what, done) {
     const t0 = Date.now();
+    sessionStorage.setItem('qubic.restarted', done);
     waiting = what; redraw();
     const tick = async () => {
       try {
@@ -54,7 +72,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
         if (v.guard && v.guard.state !== 'switching' && v.guard.at >= t0 - 1000) { location.reload(); return; }
       } catch { /* restarting */ }
       // A version with other packages installs them before it starts: allow a few minutes.
-      if (Date.now() - t0 > 300000) { waiting = null; toast('Qubic is taking too long to restart. Reload the page.'); redraw(); return; }
+      if (Date.now() - t0 > 300000) { waiting = null; sessionStorage.removeItem('qubic.restarted'); toast('Qubic is taking too long to restart. Reload the page.'); redraw(); return; }
       setTimeout(tick, 1000);
     };
     setTimeout(tick, 1500);
@@ -131,6 +149,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     if (key === lastKey) return;
     lastKey = key;
     drawVersion(); drawMods();
+    if (confirm) verBox.querySelector('.st-confirm')?.scrollIntoView({ block: 'nearest' }); // Update…, Use my version…
     notice.classList.toggle('hidden', data.available && !data.dirty);
     notice.textContent = !data.available ? data.why
       : data.dirty ? `Qubic's folder has ${data.dirty} uncommitted change(s). New ideas start from the last commit (${data.head}), without them.` : '';
@@ -242,7 +261,7 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     if (ver.mine && r.label !== 'mine') acts.append(button('solid', 'Use my version…', sw('mine')));
     if (r.label !== 'stock') acts.append(button('ghost', 'Back to stock…', sw('stock')));
     acts.append(button('ghost', r.safe ? 'Restart with mods' : 'Restart without mods', async () => {
-      await api('POST', '/api/lab/version/restart', { safe: !r.safe }); waitRestart(r.safe ? 'Turning mods back on.' : 'Turning mods off.');
+      await api('POST', '/api/lab/version/restart', { safe: !r.safe }); waitRestart(r.safe ? 'Turning mods back on.' : 'Turning mods off.', r.safe ? 'Restarted with mods.' : 'Restarted without mods.');
     }));
     if (ver.upstream) acts.append(button('ghost', 'Look for updates', async () => {
       ver = await api('POST', '/api/lab/version/fetch'); redraw();
@@ -277,20 +296,20 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
       box.append(el('p', null, `Qubic restarts on ${LABEL[confirm.to]}. Your sessions keep running. Your data is saved first, and if this version does not start within 30 seconds, Qubic goes back by itself.`));
       row.append(cancel, button('solid', confirm.to === 'mine' ? 'Use my version' : 'Back to stock', async () => {
         const to = confirm.to; confirm = null;
-        await api('POST', '/api/lab/version/switch', { to }); waitRestart(`Switching to ${LABEL[to]}.`);
+        await api('POST', '/api/lab/version/switch', { to }); waitRestart(`Switching to ${LABEL[to]}.`, `Now running ${LABEL[to]}.`);
       }));
     } else if (confirm.kind === 'update') {
       box.append(el('p', null, `Take ${ver.upstream.behind} update(s) from ${ver.upstream.ref}.${ver.mine ? ' They are combined with your version and checked first; if that fails, nothing changes.' : ''} Then Qubic restarts. If the update needs other packages, they are installed first (this needs the internet and can take a minute).`));
       row.append(cancel, button('solid', 'Update', async () => {
         const r = await api('POST', '/api/lab/version/update');
         confirm = null;
-        if (r.switching) waitRestart('Updating.'); else { toast(r.updated ? 'Updated.' : r.why); await load(); }
+        if (r.switching) waitRestart('Updating.', 'Updated. Qubic is running the new version.'); else { toast(r.updated ? 'Updated.' : r.why); await load(); }
       }, null, 'Updating…'));
     } else {
       box.append(el('p', null, `Put back the data saved at ${confirm.backup}? Your current data is saved first. Qubic restarts.`));
       row.append(cancel, button('solid', 'Restore', async () => {
         const backup = confirm.backup; confirm = null;
-        await api('POST', '/api/lab/version/restore', { backup }); waitRestart('Restoring your data.');
+        await api('POST', '/api/lab/version/restore', { backup }); waitRestart('Restoring your data.', 'Your data is back.');
       }));
     }
     box.append(row);
@@ -534,5 +553,14 @@ const MADE_BY = 'Proudly made with AI, to work with AI';
     document.body.append(card);
   }
   window.labNudge = () => nudge(true); // used by npm run check
+
+  // After a Lab restart reloads the page: say how it went (it may have gone back by itself).
+  const restarted = sessionStorage.getItem('qubic.restarted');
+  if (restarted) {
+    sessionStorage.removeItem('qubic.restarted');
+    api('GET', '/api/lab/version').then((v) => {
+      toast(v.guard?.state === 'failed' ? 'The new version did not start, so Qubic went back. Lab → Your Qubic says why.' : restarted);
+    }).catch(() => {});
+  }
   setTimeout(() => nudge(), 6000 + Math.random() * 20000);
 })();
