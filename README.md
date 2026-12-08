@@ -57,6 +57,7 @@ The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for 
 - **Review before you approve**: when Claude asks to edit or create a file, see the exact diff (or the full command) and accept or decline, from the session or straight from its card.
 - **Notifications and sound** when a session finishes or needs your attention, with separate, selectable sounds, plus a `(n)` badge in the window title.
 - **Know which session**: the session that finished or needs you gets a marked card and dock tab, and a pop-up with an Open button.
+- **Same-file heads-up**: when two open sessions are on the same file and one of them is changing it, both cards warn you before their edits collide.
 
 ### Change Qubic itself
 - **Lab** (flask button): say what you want different in one sentence. You get your own copy of Qubic and a Claude chat that starts by planning with you. Try the copy with sample data or real Claude and run the checks, then keep it in your own version of Qubic, with one click back to stock. The Qubic you are using does not change until you choose.

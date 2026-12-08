@@ -198,6 +198,15 @@ const dur = (ms) => {
   const h = Math.floor(m / 60);
   return h < 100 ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${h}h`;
 };
+// Same-file heads-up: another open session is on a file this one is reading or changing.
+const fileBase = (f) => f.split('/').pop();
+function sameFileText(list) {
+  const names = [...new Set(list.flatMap((c) => c.with.map((w) => w.name)))].join(', ');
+  const what = list.length === 1 ? fileBase(list[0].file) : `${fileBase(list[0].file)} and ${list.length - 1} more file${list.length > 2 ? 's' : ''}`;
+  return `${what} ${list.length === 1 ? 'is' : 'are'} also open in ${names}`;
+}
+const sameFileTitle = (list) => `${list.map((c) => `${c.file}: also in ${c.with.map((w) => w.name).join(', ')}`).join('\n')}\nBoth may change it. Click to open the other session.`;
+const WARN_ICON = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 14.3 13H1.7z"/><path d="M8 6.6v2.9M8 11.4v.1"/></svg>';
 const stateText = (s) => (s.status === 'working' ? (s.background ? 'background' : 'working') : s.status === 'waiting' ? 'needs you' : '');
 const section = (title, note) => {
   const h = el('div', 'sect', title);
@@ -345,6 +354,13 @@ function renderActive() {
     time.append(tb, el('span', null, 'active'));
     if (s.todayMs != null) time.append(el('span', 'sep', '·'), el('span', null, `${dur(s.todayMs)} today`));
     c.append(rb, ib, x, head, ctx, track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }), time, foot);
+    if (s.sameFile?.length) {
+      const sf = el('button', 'samefile'); sf.type = 'button';
+      sf.innerHTML = WARN_ICON; sf.append(el('span', null, sameFileText(s.sameFile)));
+      sf.title = sameFileTitle(s.sameFile);
+      sf.onclick = (e) => { e.stopPropagation(); openSession(s.sameFile[0].with[0].id); };
+      c.append(sf);
+    }
     if (s.status === 'waiting' && s.prompt) c.append(quickAnswer(s));
     c.onclick = () => openSession(s.id);
     c.onkeydown = (e) => { if (e.key === 'Enter') openSession(s.id); };
@@ -428,6 +444,22 @@ function renderStage() {
     s.contextPct == null ? null : `context ${Math.round(s.contextPct)}%`,
     s.activeMs == null ? null : `${dur(s.activeMs)} active`].filter(Boolean).join(' · ');
   $('sTrack').replaceChildren(track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }));
+
+  // Same-file heads-up: which files, which sessions, and a way over to them.
+  const sfs = $('sameFile'), sfl = s.sameFile || [];
+  sfs.classList.toggle('hidden', !sfl.length);
+  const sfKey = JSON.stringify(sfl);
+  if (sfl.length && sfs.dataset.key !== sfKey) {
+    sfs.dataset.key = sfKey;
+    const t = el('div', 'sf-t'); t.innerHTML = WARN_ICON;
+    t.append(el('span', null, `${sfl.length === 1 ? 'This file is' : 'These files are'} also open in another session. Both may change ${sfl.length === 1 ? 'it' : 'them'}; you choose which one carries on.`));
+    const rows = sfl.map((c) => {
+      const r = el('div', 'sf-r'); r.append(el('code', null, c.file));
+      for (const w of c.with) { const b = el('button', 'st-link', `Open ${w.name}`); b.type = 'button'; b.onclick = () => openSession(w.id); r.append(b); }
+      return r;
+    });
+    sfs.replaceChildren(t, ...rows);
+  }
 
   // "needs you" card: show what Claude is asking, with one-tap replies
   const attn = $('attn');

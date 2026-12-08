@@ -1050,3 +1050,15 @@ dialog.lab > menu .madeby { margin-right: auto; }
   .diff-list { width: auto; max-height: 34%; }
   .diff-view { min-height: 240px; }
 }
+
+/* same-file heads-up: another open session is on the same file */
+.card .samefile { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; margin-top: 10px; padding: 6px 10px; border: 1px solid rgba(251, 191, 36, .35); border-radius: 10px; background: rgba(251, 191, 36, .07); color: var(--warn); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.card .samefile svg { flex: none; }
+.card .samefile span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .samefile:hover { border-color: rgba(251, 191, 36, .6); }
+.samefile-strip { flex: none; display: grid; gap: 4px; margin: 10px 0 0; padding: 8px 12px; border: 1px solid rgba(251, 191, 36, .35); border-radius: 12px; background: rgba(251, 191, 36, .07); font-size: 13px; min-width: 0; }
+.samefile-strip.hidden { display: none; }
+.samefile-strip .sf-t { display: flex; align-items: flex-start; gap: 7px; color: var(--warn); }
+.samefile-strip .sf-t svg { flex: none; margin-top: 2px; }
+.samefile-strip .sf-r { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-left: 20px; min-width: 0; }
+.samefile-strip code { min-width: 0; overflow-wrap: anywhere; color: var(--text); }

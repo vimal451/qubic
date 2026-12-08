@@ -11,6 +11,7 @@ import { ROOT, startMock, sleep } from './mock.mjs';
 import { launch } from './chrome.mjs';
 import { checkLab } from './check-lab.mjs';
 import { checkKeep } from './check-keep.mjs';
+import { sameFileClashes } from '../server/samefile.js';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
 const keep = process.argv.includes('--keep');
@@ -117,6 +118,24 @@ async function checkServer(mock, daily) {
     assert(await statusFor(mock.port, { host: 'evil.example' }) === 403, 'foreign Host accepted');
     assert(await statusFor(mock.port, { origin: 'http://evil.example' }) === 403, 'foreign Origin accepted');
   });
+  await step('same-file heads-up: two open sessions on a file one of them changed, both warned', async () => {
+    const s = (await state()).sessions, by = (n) => s.find((x) => x.name === n);
+    const show = (n) => JSON.stringify(by(n)?.sameFile);
+    assert(by('login-form')?.sameFile?.[0]?.file === 'src/auth.js' && by('login-form').sameFile[0].with[0]?.name === 'unit-tests', `login-form: ${show('login-form')}`);
+    assert(by('unit-tests')?.sameFile?.[0]?.with[0]?.name === 'login-form', `unit-tests: ${show('unit-tests')}`);
+    assert(!by('search-bug')?.sameFile?.length && !by('docs-site')?.sameFile?.length, 'a session on other files is warned');
+  });
+  await step('same-file heads-up rules: reads alone, old edits and other folders do not warn', () => {
+    const now = 1e12, min = 60000, f = '/p/app/src/a.js';
+    const run = (a, b) => sameFileClashes([{ id: 'A', name: 'a', cwd: '/p/app', touched: a }, { id: 'B', name: 'b', cwd: '/p/app', touched: b }], now);
+    const warned = (r) => Object.keys(r).sort().join(',');
+    assert(warned(run({ [f]: { read: 0, edit: now - 5 * min } }, { [f]: { read: now - min, edit: 0 } })) === 'A,B', 'an edit and a read of one file did not warn both');
+    assert(warned(run({ [f]: { read: 0, edit: now - 5 * min } }, { [f]: { read: 0, edit: now - min } })) === 'A,B', 'two edits of one file did not warn');
+    assert(warned(run({ [f]: { read: now - 2 * min, edit: 0 } }, { [f]: { read: now - min, edit: 0 } })) === '', 'two reads warned');
+    assert(warned(run({ [f]: { read: 0, edit: now - 25 * min } }, { [f]: { read: now - min, edit: 0 } })) === '', 'an edit 25 minutes ago warned');
+    assert(warned(run({ [f]: { read: 0, edit: now - min } }, { '/p/app-worktree/src/a.js': { read: now - min, edit: 0 } })) === '', 'the same name in another folder warned');
+    assert(run({ [f]: { read: 0, edit: now - min } }, { [f]: { read: now, edit: 0 } }).A[0].file === 'src/a.js', 'the file is not shown relative to the project');
+  });
   await step('a session can be started and closed', async () => {
     const made = await api(mock, 'POST', '/api/sessions', { name: 'scratch', cwd: mock.world.playground });
     assert(made.status === 200 && made.body.id, `start answered ${made.status} ${made.body.error || ''}`);
@@ -157,15 +176,15 @@ function inspect(selectors, { vertical }) {
 const click = (sel) => `document.querySelector(${JSON.stringify(sel)}).click()`;
 const shown = (sel) => `document.querySelector(${JSON.stringify(sel)})?.getClientRects().length`;
 const SCREENS = [
-  { name: 'home', ready: "document.querySelectorAll('#active .card').length === 4", see: ['#brand', '#instance', '#new', '#settingsBtn', '#active .card'] },
-  { name: 'chat', go: "[...document.querySelectorAll('#active .card')].find((c) => c.textContent.includes('login-form')).click()", ready: `${shown('#composer')} && document.querySelector('#msgs .msg')`, see: ['#back', '#sName', '#tabChat', '#input', '#send'], vertical: true },
+  { name: 'home', ready: "document.querySelectorAll('#active .card').length === 4", see: ['#brand', '#instance', '#new', '#settingsBtn', '#active .card', '#active .card .samefile'] },
+  { name: 'chat', go: "[...document.querySelectorAll('#active .card')].find((c) => c.querySelector('.name')?.textContent === 'login-form').click()", ready: `${shown('#composer')} && document.querySelector('#msgs .msg')`, see: ['#back', '#sName', '#tabChat', '#input', '#send'], vertical: true },
   { name: 'changes', go: click('#tabDiff'), ready: `${shown('#diffWrap')} && document.querySelector('#diffList').children.length`, see: ['#tabDiff', '#diffList'] },
   { name: 'flow', go: click('#tabFlow'), ready: shown('#fRun'), see: ['#tabFlow', '#fRun', '#fCanvas'] },
   { name: 'index', go: click('#tabIdx'), ready: shown('#idxWrap'), see: ['#tabIdx', '#idxWrap'] },
   { name: 'terminal', go: click('#tabTerm'), ready: `${shown('#term .xterm')} && document.querySelector('#term .xterm-rows')?.textContent.trim()`, see: ['#tabTerm', '#term .xterm'] },
   { name: 'settings', go: `${click('#back')}; ${click('#settingsBtn')}`, ready: "document.querySelector('#settings').open", see: ['#settings'], after: "document.querySelector('#settings').close()" },
   { name: 'new session', go: click('#new'), ready: "document.querySelector('#dlg').open", see: ['#dlg', '#fName', '#fCwd', '#fOk'], vertical: true, after: "document.querySelector('#dlg').close()" },
-  { name: 'question', go: "[...document.querySelectorAll('#active .card')].find((c) => c.textContent.includes('unit-tests')).click()", ready: `${shown('#attn')} && document.querySelector('#attn .btns button')`, see: ['#attn .btns'], after: click('#back') },
+  { name: 'question', go: "[...document.querySelectorAll('#active .card')].find((c) => c.querySelector('.name')?.textContent === 'unit-tests').click()", ready: `${shown('#attn')} && document.querySelector('#attn .btns button')`, see: ['#attn .btns', '#sameFile .st-link'], after: click('#back') },
 ];
 
 // Any control or text block that sticks out sideways (canvases, terminals and the scrolling dock excepted).
