@@ -27,6 +27,7 @@ What everything on screen means and how to use it.
 | Clock row | **Active time** in this conversation, and active time **today**. Gaps longer than 10 minutes are not counted. |
 | Footer | Git branch, model (and effort), and the session's cost in USD. |
 | Hover buttons | ✎ rename, **i** project info, × close. |
+| ⚠ line (only when two sessions share a file) | Another open session is on the same file, and at least one of them has changed it in the last 20 minutes, for example *auth.js is also open in unit-tests*. Click it to open the other session. Inside a session, the same warning sits under the header and lists each file. Qubic only warns; nothing is paused, so you choose which session carries on. Two sessions that only read a file are not flagged, and separate git worktrees count as different files. |
 | Yellow box (only when Claude is waiting) | The question Claude is asking, with **Accept** and **Decline** (Esc) buttons so you can answer without opening the session. **Accept** confirms the highlighted option, except when a *No* option is highlighted and there is a *Yes*: then it answers *Yes* (Claude's *trust this folder* question starts on *No, exit*). ↑ ↓ move the highlight; for anything else, open the card. |
 
 ## 3. The Ice buddy symbols

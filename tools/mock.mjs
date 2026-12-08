@@ -79,8 +79,15 @@ function fixtures(dir, home, data) {
   sessions.forEach((s, i) => {
     const sid = `0000000${i}-1111-4222-8333-444455556666`;
     meta[s.id] = { name: s.name, cwd: s.cwd, createdAt: now - (140 - i * 25) * 60000, sessionId: sid };
+    // login-form has changed src/auth.js and unit-tests has just read it: the same-file heads-up shows on both.
+    const authPath = path.join(web, 'src/auth.js');
+    const touch = i === 0 ? [['assistant', [{ type: 'tool_use', id: 'toolu_demo_edit', name: 'Edit', input: { file_path: authPath, old_string: 'findUser(email);', new_string: 'findUser(email.trim().toLowerCase());' } }]],
+      ['user', [{ type: 'tool_result', tool_use_id: 'toolu_demo_edit', content: 'The file has been updated.' }]]]
+      : i === 1 ? [['assistant', [{ type: 'tool_use', id: 'toolu_demo_read', name: 'Read', input: { file_path: authPath } }]],
+        ['user', [{ type: 'tool_result', tool_use_id: 'toolu_demo_read', content: auth }]]] : [];
     transcript(s.cwd, sid, [
       ['user', 'Signing in fails when the email has capital letters. Can you fix it?'],
+      ...touch,
       ['assistant', text('Fixed.\n\n```js\nconst user = await findUser(email.trim().toLowerCase());\n```\n\n| Case | Result |\n|---|---|\n| `Sam@Example.com` | signs in |')],
     ]);
     write(path.join(data, 'snapshots', `${s.id}.json`), JSON.stringify({

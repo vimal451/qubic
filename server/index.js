@@ -17,6 +17,7 @@ import { mountLab } from './lab.js';
 import { mountVersion, MY_BRANCH } from './version.js';
 import { mountMods } from './mods.js';
 import { mountShare } from './share.js';
+import { sameFileClashes } from './samefile.js';
 import { outdated } from '../bin/qubic-deps.mjs';
 import { projectRoot, indexFile, indexStatus, loadIndex, graphData, fileInfo } from './indexer.js';
 
@@ -456,13 +457,22 @@ function convoLine(line, stats) {
       stats.tools[b.name] = (stats.tools[b.name] || 0) + 1;
       const f = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name) && (b.input?.file_path || b.input?.notebook_path);
       if (typeof f === 'string') stats.files[f] = (stats.files[f] || 0) + 1;
+      // When each file was last read or edited, for the same-file heads-up.
+      const p = /^(Read|Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name) && (b.input?.file_path || b.input?.notebook_path);
+      const at = Date.parse(o.timestamp);
+      if (typeof p === 'string' && p && at) {
+        const abs = path.resolve(o.cwd || '/', p);
+        const t = stats.touched[abs] ||= { read: 0, edit: 0 };
+        const k = b.name === 'Read' ? 'read' : 'edit';
+        if (at > t[k]) t[k] = at;
+      }
     }
   }
   const u = o.message.usage;
   if (o.type === 'assistant' && u) stats.tokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
 }
 const conversationStats = (file) => scanIncremental(file, convoCache, () => ({
-  userMessages: 0, assistantMessages: 0, toolCalls: 0, tools: {}, files: {}, tokens: null,
+  userMessages: 0, assistantMessages: 0, toolCalls: 0, tools: {}, files: {}, touched: {}, tokens: null,
 }), convoLine);
 
 // ---------- project info (the "i" panel) ----------
@@ -576,6 +586,7 @@ async function buildState() {
   const sessions = [];
   const recent = [];
   let metaDirty = false;
+  const touchedBy = []; // open sessions and the files they read or edited, for the same-file heads-up
   for (const id of Object.keys(meta)) {
     const m = meta[id];
     const alive = live.has(id);
@@ -601,6 +612,7 @@ async function buildState() {
     }
     const tf = m.sessionId ? findTranscript(m.cwd, m.sessionId) : null;
     if (tf) conversationStats(tf); // warm in the background so the info drawer opens instantly
+    touchedBy.push({ id, name: m.name, cwd: m.cwd, touched: tf ? convoCache.get(tf)?.data?.touched : null });
     sessions.push({
       id,
       ...timesFor(tf),
@@ -627,6 +639,8 @@ async function buildState() {
     });
   }
   if (metaDirty) saveMeta(meta);
+  const clashes = sameFileClashes(touchedBy);
+  for (const s of sessions) s.sameFile = clashes[s.id] || [];
   recent.sort((a, b) => b.closedAt - a.closedAt);
   return { sessions, recent: recent.slice(0, 20), external, limits, instance: await instanceInfo(), now: Date.now() };
 }
