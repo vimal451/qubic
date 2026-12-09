@@ -414,17 +414,31 @@ function resetIn(sec) {
   const m = Math.ceil(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
   return d ? `${d}d ${h}h` : h ? `${h}h ${mm}m` : `${mm}m`;
 }
+// The reset shows as time left ("2h 14m") or as the clock time it happens ("18:00", or "Fri 09:00" on another day).
+// One click on the box swaps both, and the tooltip always gives the other one. The choice is remembered.
+function resetAt(sec) {
+  const t = new Date(sec * 1000);
+  return t.toDateString() === new Date().toDateString()
+    ? t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : t.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
 function limitBox(label, about, d) {
   const box = el('div', 'lim');
-  box.title = d?.resets_at ? `${about}. Resets ${new Date(d.resets_at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : about;
+  const at = prefs.get('limitShow') === 'at';
+  if (d?.resets_at) {
+    const left = resetIn(d.resets_at), when = resetAt(d.resets_at);
+    box.title = `${about}. ${at ? (left === 'reset' ? `Reset at ${when}` : `Resets in ${left}`) : `Resets ${when}`}. Click to show ${at ? 'the time left' : 'the reset time'}.`;
+  } else box.title = about;
   const pct = d?.used_percentage;
   box.append(el('span', null, label), track(pct, { sm: true }), el('b', null, pct == null ? '—' : `${Math.round(pct)}%`));
-  if (d?.resets_at) box.append(el('i', 'rst', `↻ ${resetIn(d.resets_at)}`));
+  if (d?.resets_at) box.append(el('i', 'rst', `↻ ${at ? resetAt(d.resets_at) : resetIn(d.resets_at)}`));
   return box;
 }
 function renderLimits() {
   const l = state.limits;
-  $('limits').replaceChildren(
+  const host = $('limits');
+  host.onclick = () => { prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); };
+  host.replaceChildren(
     limitBox('Session', 'Claude plan usage in the current 5-hour session window', l?.five),
     limitBox('Weekly', 'Claude plan usage in the current 7-day window', l?.seven),
   );

@@ -241,6 +241,30 @@ async function checkScreens(page, mock, daily, out) {
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
   });
+  await step('a click on the usage box swaps time left and reset time for both, the tooltip says the other, and it is remembered', async () => {
+    await openHome(page, mock.url);
+    await page.waitFor("document.querySelectorAll('#limits .lim .rst').length === 2", 'the usage box');
+    const read = () => page.js(`JSON.stringify([...document.querySelectorAll('#limits .lim')].map((b) => [b.querySelector('.rst').textContent, b.title]))`).then(JSON.parse);
+    const want = (at) => page.js(`JSON.stringify([state.limits.five, state.limits.seven].map((d) => '↻ ' + (${at} ? resetAt(d.resets_at) : resetIn(d.resets_at))))`).then(JSON.parse);
+    const same = async (at, when) => {
+      const r = await read(), w = await want(at);
+      r.forEach(([text, title], i) => {
+        assert(text === w[i], `${when}: shows "${text}", expected "${w[i]}"`);
+        assert(at ? /Resets in \d/.test(title) && /time left\.$/.test(title) : /Resets (?!in )/.test(title) && /reset time\.$/.test(title), `${when}: tooltip "${title}"`);
+      });
+      assert(!at || /^↻ \D/.test(r[1][0]), `${when}: the weekly reset, days away, shows no day: "${r[1][0]}"`);
+    };
+    await same(false, 'at first');
+    await page.js(click('#limits .lim'));
+    await same(true, 'after one click');
+    await page.js('window.__old = true'); await page.reload();
+    await page.waitFor("!window.__old && document.querySelectorAll('#limits .lim .rst').length === 2", 'the page to reload');
+    await same(true, 'after a reload');
+    await page.js(click('#limits .lim + .lim'));
+    await same(false, 'after a second click');
+    const p = page.takeProblems();
+    assert(!p.length, p.join('; '));
+  });
   await step('the Ice buddy is everywhere, and nothing says Pac-Man, ghost, pellet or chomp', async () => {
     const n = await page.js(`JSON.stringify({ cards: [...document.querySelectorAll('#active .card .buddy')].filter((b) => !b.closest('.track')).length, logo: document.querySelectorAll('#logo .buddy').length,
       needs: document.querySelectorAll('#active .card .buddy.b-needs').length, meters: document.querySelectorAll('#active .card .track .runner .buddy').length,

@@ -256,7 +256,7 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 ## 6. Usage limits (bottom right)
 
 - **Session** is your Claude plan's usage in the current 5-hour session window; **Weekly** is the 7-day window. Both count all your Claude use, not only Qubic's sessions.
-- Each shows a meter, the percentage used, and **↻** the time until it resets (hover for the exact reset time).
+- Each shows a meter, the percentage used, and **↻** the time until it resets (hover for the exact reset time). Click the box to show the reset time instead, for both at once; the tooltip then gives the time left. Click again to switch back. Qubic remembers your choice.
 - They show `—` until a Qubic session has reported its first status update, and only where Claude Code reports rate limits for your plan.
 
 ## 7. Keyboard shortcuts
