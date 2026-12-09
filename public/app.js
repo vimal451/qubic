@@ -1446,7 +1446,7 @@ $('sInfo').onclick = () => openId && openInfo(openId);
 
 // ---------- decoration ----------
 $('logo').innerHTML = logoSVG(32);
-$('parade').append(runRow(AUTO_COLORS), runRow(['#6ee7a0', FROST, '#a78bfa', '#f5f5f5']));
+// The bottom strip (#parade) is built and moved in features.js: its buddies bounce off the mouse.
 $('emptyArt').append(runRow([FROST, '#ff9ad5', '#6ee7a0', '#a78bfa']));
 
 refresh();
