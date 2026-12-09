@@ -1481,46 +1481,89 @@ $('logo').addEventListener('click', () => {
 });
 
 // ---------- the bottom strip: buddies that bounce off the mouse ----------
-// Two groups of four run left to right and loop round. With the mouse over the strip, the pointer is a wall:
-// the first buddy to reach it bumps and turns back, then bumps the one behind it, and so on down the line. As
-// the strip loops, the ones running away come round and hit the pointer from the other side. A second after
-// the mouse leaves, any buddy running backwards hops and turns forward again. It only moves while the strip is
-// on screen; with reduced motion the buddies stand still, and with animations off the strip is hidden (CSS).
-const PB = { size: 18, gap: 28, edge: 40, band: 8, calm: 1000 };
-const parade = { list: [], wall: null, leftAt: 0, last: 0 };
+// Two groups of four run left to right and loop round. Normally the browser runs them as a CSS animation
+// (pbRun), which stays smooth while the page is busy. When the mouse comes over the strip, the script takes
+// them over from exactly where they are: the pointer is a wall, the first buddy to reach it bumps and turns
+// back, then bumps the one behind it, and so on; the ones running away come round and hit it from the other
+// side. A second after the mouse leaves, the backward runners hop and turn forward, and once all run forward
+// the browser takes them back, again from where they are. With reduced motion they stand still; with
+// animations off the strip is hidden (CSS).
+const PB = { size: 18, gap: 28, edge: 40, band: 8, calm: 1000, fade: 0.14 };
+const parade = { list: [], mode: 'css', ptr: null, wall: null, leftAt: 0, last: 0, rect: null };
+const paradeStill = matchMedia('(prefers-reduced-motion: reduce)');
+const paradeRing = () => { const W = innerWidth; return { W, L: W + 2 * PB.edge, speed: (W + 300) / 26 }; };
+// The same fade at the ends as the pbRun keyframes, for when the script moves them.
+const paradeFade = (x, L) => 0.5 * Math.max(0, Math.min(1, (x + PB.edge) / L / PB.fade, (1 - (x + PB.edge) / L) / PB.fade));
 function paradeBuild() {
-  const host = $('parade');
-  const W = innerWidth, L = W + 2 * PB.edge;
+  const { W, L } = paradeRing();
   const groups = [AUTO_COLORS, ['#6ee7a0', FROST, '#a78bfa', '#f5f5f5']];
   parade.list = groups.flatMap((colors, g) => colors.map((c, i) => {
     const e = el('span', 'pb'), face = el('span', 'pb-face');
     face.innerHTML = buddySVG(c, 'normal', PB.size);
-    e.append(face);
+    e.append(face); e.dataset.dir = 1;
     return { e, face, dir: 1, x: ((W * 0.3 + g * L / 2 - i * PB.gap) % L + L) % L - PB.edge };
   }));
-  host.replaceChildren(...parade.list.map((b) => b.e));
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { // standing still, side by side in the middle
-    parade.list.forEach((b, i) => { b.x = W / 2 - 4 * PB.gap + i * PB.gap; });
-  }
-  paradeDraw();
+  $('parade').replaceChildren(...parade.list.map((b) => b.e));
+  paradeHandBack();
 }
-function paradeDraw() {
+// The browser runs them: each starts its loop at its own place, by a negative delay.
+function paradeHandBack() {
+  const { W, L, speed } = paradeRing(), dur = L / speed;
+  parade.mode = paradeStill.matches ? 'still' : 'css';
+  parade.list.forEach((b, i) => {
+    b.dir = 1; b.e.dataset.dir = 1; b.face.style.setProperty('--f', 1);
+    if (parade.mode === 'still') { // side by side in the middle
+      b.e.classList.remove('css-run');
+      b.e.style.transform = `translateX(${W / 2 - 4 * PB.gap + i * PB.gap}px)`; b.e.style.opacity = 0.5;
+      return;
+    }
+    b.e.style.setProperty('--dur', `${dur.toFixed(3)}s`);
+    b.e.style.setProperty('--delay', `${(-((b.x + PB.edge) / L) * dur).toFixed(3)}s`);
+    b.e.style.transform = ''; b.e.style.opacity = '';
+    b.e.classList.add('css-run');
+  });
+}
+// The script takes over: read where the browser has each one now, then stop the animation.
+function paradeTakeOver() {
+  for (const b of parade.list) {
+    b.x = new DOMMatrixReadOnly(getComputedStyle(b.e).transform).m41;
+    b.e.classList.remove('css-run');
+  }
+  parade.mode = 'js'; parade.last = 0;
+  paradeDraw(paradeRing().L);
+  requestAnimationFrame(paradeStep);
+}
+function paradeDraw(L) {
   for (const b of parade.list) {
     b.e.style.transform = `translateX(${b.x.toFixed(1)}px)`;
+    b.e.style.opacity = paradeFade(b.x, L).toFixed(3);
     if (b.e.dataset.dir !== String(b.dir)) { b.e.dataset.dir = b.dir; b.face.style.setProperty('--f', b.dir); }
   }
 }
-function paradeBump(b, kind) { b.face.classList.remove('bonk', 'hop'); void b.face.offsetWidth; b.face.classList.add(kind); }
+// A bump squashes it, turning forward is a small hop. Run as a one-off animation, so nothing is re-measured.
+function paradeBump(b, kind) {
+  const f = b.dir, rest = { transform: `scaleX(${f})` };
+  b.face.animate(kind === 'bonk' ? [rest, { transform: `scaleX(${0.7 * f}) scaleY(1.15)`, offset: 0.3 }, rest] : [rest, { transform: `scaleX(${f}) translateY(-3px)`, offset: 0.4 }, rest],
+    { duration: kind === 'bonk' ? 260 : 300, easing: 'ease-out' });
+}
+// The strip's place on screen, measured once and again only after a resize.
+function paradeRect() {
+  if (parade.rect) return parade.rect;
+  const r = $('parade').getBoundingClientRect();
+  if (r.height) parade.rect = r; // a hidden strip measures as nothing: measure again next time
+  return r;
+}
+const paradeNear = (p) => { const r = paradeRect(); return !!p && p.y >= r.top - PB.band && p.y <= r.bottom + PB.band; };
+const paradeShown = () => $('parade').getClientRects().length > 0;
 function paradeStep(now) {
+  if (parade.mode !== 'js') return;
+  if (!paradeShown()) { paradeHandBack(); return; } // a session was opened: nothing to watch
   requestAnimationFrame(paradeStep);
   const dt = Math.min(0.05, (now - (parade.last || now)) / 1000);
   parade.last = now;
-  const host = $('parade');
-  if (!dt || !host.getClientRects().length || document.body.classList.contains('zooming') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const W = innerWidth, L = W + 2 * PB.edge, speed = (W + 300) / 26, s = PB.size;
-  // The pointer counts while it is over the strip or just above or below it.
-  const r = host.getBoundingClientRect();
-  const wall = parade.ptr && parade.ptr.y >= r.top - PB.band && parade.ptr.y <= r.bottom + PB.band ? parade.ptr.x : null;
+  if (!dt || document.body.classList.contains('zooming')) return;
+  const { W, L, speed } = paradeRing(), s = PB.size;
+  const wall = paradeNear(parade.ptr) ? parade.ptr.x : null;
   if (wall == null && parade.wall != null) parade.leftAt = now;
   parade.wall = wall;
   for (const b of parade.list) {
@@ -1545,11 +1588,21 @@ function paradeStep(now) {
   }
   // A push from a neighbour never moves a buddy through the pointer.
   if (wall != null) for (const b of parade.list) { if (b.x + s / 2 < wall) b.x = Math.min(b.x, wall - s); else b.x = Math.max(b.x, wall); }
-  paradeDraw();
+  paradeDraw(L);
+  if (wall == null && parade.list.every((b) => b.dir === 1)) paradeHandBack(); // all forward again: back to the browser
 }
-addEventListener('pointermove', (e) => { parade.ptr = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY }; }, { passive: true });
+addEventListener('pointermove', (e) => {
+  parade.ptr = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY };
+  if (parade.mode === 'css' && paradeNear(parade.ptr) && paradeShown()) paradeTakeOver();
+}, { passive: true });
 addEventListener('pointerout', (e) => { if (!e.relatedTarget) parade.ptr = null; });
 addEventListener('blur', () => { parade.ptr = null; });
-addEventListener('resize', () => { const W = innerWidth; for (const b of parade.list) b.x = Math.min(b.x, W + PB.edge - 1); });
+addEventListener('resize', () => {
+  parade.rect = null;
+  const { W } = paradeRing();
+  if (parade.mode === 'js') { for (const b of parade.list) b.x = Math.min(b.x, W + PB.edge - 1); return; }
+  if (parade.mode === 'css' && paradeShown()) for (const b of parade.list) b.x = new DOMMatrixReadOnly(getComputedStyle(b.e).transform).m41;
+  paradeHandBack(); // the loop is longer or shorter now
+});
+paradeStill.addEventListener?.('change', () => paradeHandBack());
 paradeBuild();
-requestAnimationFrame(paradeStep);

@@ -320,6 +320,29 @@ async function checkScreens(page, mock, daily, out) {
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
   });
+  await step('with the mouse away the browser runs the strip, not the script, and handing it over either way moves no buddy', async () => {
+    await page.resize(1366, 768);
+    await openHome(page, mock.url);
+    await page.js("prefs.set('anim', true)");
+    await page.waitFor("document.querySelector('#parade').getClientRects().length && document.querySelectorAll('#parade .pb').length === 8", 'the strip');
+    const away = await page.js(`JSON.stringify({ mode: parade.mode, running: [...document.querySelectorAll('#parade .pb')].filter((e) => e.classList.contains('css-run') && e.getAnimations().length === 1).length })`).then(JSON.parse);
+    assert(away.mode === 'css' && away.running === 8, `with the mouse away: ${JSON.stringify(away)}`);
+    const moved = await page.js("(async () => { const xs = () => parade.list.map((b) => b.e.getBoundingClientRect().left); const a = xs(); await new Promise((r) => setTimeout(r, 300)); const c = xs(); return a.every((v, i) => c[i] !== v); })()");
+    assert(moved, 'the buddies are not moving');
+    // In one go, so no time passes between the two readings.
+    const jumps = await page.js(`JSON.stringify((() => {
+      const xs = () => parade.list.map((b) => b.e.getBoundingClientRect().left), most = (a, c) => Math.max(...a.map((v, i) => Math.abs(v - c[i])));
+      let a = xs(); dispatchEvent(new PointerEvent('pointermove', { clientX: 5, clientY: paradeRect().top + 11, pointerType: 'mouse' }));
+      const take = { mode: parade.mode, jump: most(a, xs()) };
+      parade.ptr = null; a = xs(); paradeHandBack();
+      return { take, back: { mode: parade.mode, jump: most(a, xs()) } };
+    })())`).then(JSON.parse);
+    assert(jumps.take.mode === 'js' && jumps.take.jump < 1, `when the mouse comes near: ${JSON.stringify(jumps.take)}`);
+    assert(jumps.back.mode === 'css' && jumps.back.jump < 1, `when the browser takes them back: ${JSON.stringify(jumps.back)}`);
+    await page.js("prefs.set('anim', false)");
+    const p = page.takeProblems();
+    assert(!p.length, p.join('; '));
+  });
   await step('the buddies in the bottom strip bounce off the mouse one after another, never pass through it, and run forward again after it leaves', async () => {
     await page.resize(1366, 768);
     await openHome(page, mock.url);
@@ -347,6 +370,7 @@ async function checkScreens(page, mock, daily, out) {
     assert(most >= 4, `only ${most} buddies turned back at the mouse; the whole group of 4 should`);
     await move(wall, 100);
     await page.waitFor("[...document.querySelectorAll('#parade .pb')].every((e) => e.dataset.dir === '1')", 'every buddy to run forward again', 5000);
+    await page.waitFor("parade.mode === 'css'", 'the browser to run the strip again', 2000);
     await page.js("prefs.set('anim', false)");
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
