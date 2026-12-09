@@ -265,6 +265,43 @@ async function checkScreens(page, mock, daily, out) {
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
   });
+  await step('the logo giggles, cracks, shatters on the 8th click and grows back; a pause calms it; with animations off it never breaks', async () => {
+    await openHome(page, mock.url);
+    await page.waitFor("document.querySelector('#logo .buddy')", 'the logo');
+    await page.js("prefs.set('anim', true); prefs.set('sound', true)"); // the sound code runs too, so a mistake in it shows as a page error
+    const look = () => page.js(`JSON.stringify({ level: document.querySelector('#logo').dataset.level || 0, faces: document.querySelectorAll('#logo .buddy').length,
+      giggle: !!document.querySelector('#logo .buddy ellipse[fill="#ff8fb8"]'), scared: !!document.querySelector('#logo .buddy circle[r="7.5"]'),
+      cracks: document.querySelectorAll('#logo .lg-cracks path').length, burst: document.querySelector('#logo').classList.contains('lg-burst'),
+      shards: document.querySelectorAll('.lg-fx .lg-shard').length, normal: !!document.querySelector('#logo .buddy.b-float') && !document.querySelector('#logo .buddy ellipse[fill="#ff8fb8"]') })`).then(JSON.parse);
+    const clickLogo = (n) => page.js(`for (let i = 0; i < ${n}; i++) document.querySelector('#logo').click()`);
+    let l = await look();
+    assert(l.normal && l.faces === 1 && !l.cracks, `at first: ${JSON.stringify(l)}`);
+    await clickLogo(1); l = await look();
+    assert(l.level === '1' && l.giggle && !l.cracks, `after 1 click: ${JSON.stringify(l)}`);
+    await clickLogo(4); l = await look();
+    assert(l.level === '5' && l.scared && l.cracks === 1, `after 5 clicks: ${JSON.stringify(l)}`);
+    await clickLogo(2); l = await look();
+    assert(l.level === '7' && l.cracks === 3 && !l.shards, `after 7 clicks: ${JSON.stringify(l)}`);
+    await clickLogo(1); l = await look();
+    assert(l.burst && l.shards === 16 && !l.cracks, `after 8 clicks: ${JSON.stringify(l)}`);
+    await clickLogo(3); l = await look();
+    assert(l.burst && l.shards === 16, `clicks while it shatters start something: ${JSON.stringify(l)}`);
+    const wide = await page.js('document.documentElement.scrollWidth - document.documentElement.clientWidth');
+    assert(wide <= 1, `the flying pieces make the page scroll sideways by ${wide}px`);
+    await page.waitFor("!document.querySelector('.lg-fx') && !logoFx.busy && !document.querySelector('#logo').className", 'the logo to grow back');
+    l = await look();
+    assert(l.normal && l.faces === 1 && !l.cracks && l.level === 0, `after growing back: ${JSON.stringify(l)}`);
+    await clickLogo(3); await sleep(2300); l = await look();
+    assert(l.normal && !l.cracks && l.level === 0, `2 seconds after 3 clicks: ${JSON.stringify(l)}`);
+    await page.js("prefs.set('anim', false)");
+    await clickLogo(10); l = await look();
+    assert(l.giggle && !l.cracks && !l.burst && !l.shards && l.level === 0, `with animations off: ${JSON.stringify(l)}`);
+    await sleep(900); l = await look();
+    assert(l.normal, `with animations off, after a moment: ${JSON.stringify(l)}`);
+    await page.js("prefs.set('sound', false)");
+    const p = page.takeProblems();
+    assert(!p.length, p.join('; '));
+  });
   await step('the Ice buddy is everywhere, and nothing says Pac-Man, ghost, pellet or chomp', async () => {
     const n = await page.js(`JSON.stringify({ cards: [...document.querySelectorAll('#active .card .buddy')].filter((b) => !b.closest('.track')).length, logo: document.querySelectorAll('#logo .buddy').length,
       needs: document.querySelectorAll('#active .card .buddy.b-needs').length, meters: document.querySelectorAll('#active .card .track .runner .buddy').length,

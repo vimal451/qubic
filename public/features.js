@@ -1362,3 +1362,120 @@ function applySide() {
 }
 $('sideToggle').onclick = () => { prefs.set('sideOpen', prefs.get('sideOpen') === false); applySide(); };
 applySide();
+
+// ---------- the logo: a hidden stress buster ----------
+// Clicking the logo tickles it (it giggles), then it cracks, and the 8th quick click shatters it into ice
+// shards and frost dust; it then grows back and can be broken again. A 2-second pause calms it down. Sounds
+// follow the Sound setting. With animations off (or reduced motion asked for) it only changes face.
+const LOGO_BURST = 8, LOGO_CALM = 2000;
+const LOGO_CRACKS = ['M50 18l-4 12 6 8-5 10', 'M86 44l-11 5-6 10 4 8', 'M14 62l11-3 7 6 9-2M50 86l3-10-6-7'];
+const logoFx = { n: 0, busy: false, calm: 0 };
+let iceNoiseBuf = null;
+function iceAudio() {
+  if (!prefs.get('sound')) return null;
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; }
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+// A tone that can slide in pitch, and a burst of filtered noise (the crack and the crash).
+function iceTone(ctx, { f, f2 = f, at = 0, len = 0.12, gain = 0.1, type = 'sine' }) {
+  const t0 = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f2, t0 + len);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+  o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + len + 0.03);
+}
+function iceNoise(ctx, { at = 0, len = 0.08, gain = 0.2, from = 3000, to = from, q = 1, kind = 'bandpass' }) {
+  if (!iceNoiseBuf) {
+    iceNoiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = iceNoiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t0 = ctx.currentTime + at, s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = iceNoiseBuf; fl.type = kind; fl.Q.value = q;
+  fl.frequency.setValueAtTime(from, t0); fl.frequency.exponentialRampToValueAtTime(to, t0 + len);
+  g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+  s.connect(fl).connect(g).connect(ctx.destination); s.start(t0); s.stop(t0 + len + 0.02);
+}
+function logoSound(kind, n = 0) {
+  const ctx = iceAudio();
+  if (!ctx) return;
+  if (kind === 'poke') {
+    const f = 520 * 1.1 ** n; // a bubbly pop that climbs with each click
+    iceTone(ctx, { f: f * 1.7, f2: f, len: 0.1, gain: 0.13 });
+    if (n < 5) iceTone(ctx, { f: f * 2.2, f2: f * 1.6, at: 0.07, len: 0.08, gain: 0.07 }); // "hee"
+    else iceNoise(ctx, { len: 0.06 + n * 0.01, gain: 0.1 + n * 0.03, from: 4500, to: 2500, q: 0.8, kind: 'highpass' }); // the ice creaks
+  } else if (kind === 'burst') {
+    iceTone(ctx, { f: 160, f2: 45, len: 0.3, gain: 0.35 }); // thump
+    iceNoise(ctx, { len: 0.7, gain: 0.45, from: 6000, to: 600, q: 0.7 }); // the crash, getting duller
+    for (let i = 0; i < 9; i++) iceTone(ctx, { f: 1800 + Math.random() * 2800, at: 0.05 + Math.random() * 0.7, len: 0.12 + Math.random() * 0.15, gain: 0.05 }); // shards landing
+  } else if (kind === 'grow') {
+    iceTone(ctx, { f: 300, f2: 1200, len: 0.55, gain: 0.07, type: 'triangle' });
+    iceTone(ctx, { f: 1568, at: 0.5, len: 0.25, gain: 0.09 });
+    iceTone(ctx, { f: 2093, at: 0.6, len: 0.4, gain: 0.08 });
+  }
+}
+function logoFace(mood) {
+  const l = $('logo');
+  l.querySelector('.buddy')?.remove();
+  l.insertAdjacentHTML('afterbegin', mood === 'normal' ? logoSVG(32) : buddySVG(FROST, mood, 32, { cls: 'logo', bare: true }));
+}
+function logoCracks(k) {
+  const l = $('logo');
+  l.querySelector('.lg-cracks')?.remove();
+  if (k) l.insertAdjacentHTML('beforeend', `<svg class="lg-cracks" width="32" height="32" viewBox="0 2 100 96" aria-hidden="true">${LOGO_CRACKS.slice(0, k).map((d) => `<path d="${d}"/>`).join('')}</svg>`);
+}
+function logoCalm() {
+  const l = $('logo');
+  logoFx.n = 0; delete l.dataset.level;
+  l.classList.remove('lg-wiggle');
+  logoFace('normal'); logoCracks(0);
+}
+function logoBurst() {
+  const l = $('logo');
+  logoFx.busy = true; logoFx.n = 0; l.dataset.level = LOGO_BURST;
+  logoSound('burst');
+  const r = l.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const put = (e, x, y, css) => { e.style.cssText = `left:${x}px;top:${y}px;${css}`; return e; };
+  // A fixed layer that clips, so flying pieces never make the page scroll.
+  const fx = el('div', 'lg-fx');
+  fx.append(put(el('i', 'lg-ring'), cx, cy, ''));
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rnd(-0.3, 0.3), d = rnd(30, 75), sz = rnd(6, 13);
+    fx.append(put(el('i', 'lg-shard'), cx - sz / 2, cy - sz / 2, `--s:${sz}px;--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d + rnd(10, 30)}px;--r:${rnd(-400, 400)}deg;--t:${rnd(0.7, 1.1)}s;` +
+      `clip-path:polygon(${rnd(0, 40)}% 0,100% ${rnd(20, 70)}%,${rnd(10, 60)}% 100%,0 ${rnd(30, 80)}%)`));
+  }
+  for (let i = 0; i < 22; i++) {
+    fx.append(put(el('i', 'lg-dust'), cx + rnd(-12, 12), cy + rnd(-12, 12), `--dx:${rnd(-50, 50)}px;--dy:${rnd(20, 70)}px;--t:${rnd(1.1, 1.8)}s;--d:${rnd(0.1, 0.5)}s`));
+  }
+  document.body.append(fx);
+  l.classList.remove('lg-wiggle');
+  logoCracks(0);
+  l.classList.add('lg-burst');
+  setTimeout(() => fx.remove(), 2400);
+  setTimeout(() => {
+    logoFace('normal'); delete l.dataset.level;
+    l.classList.remove('lg-burst'); l.classList.add('lg-regrow');
+    logoSound('grow');
+  }, 1500);
+  setTimeout(() => { l.classList.remove('lg-regrow'); logoFx.busy = false; }, 2300);
+}
+$('logo').addEventListener('click', () => {
+  if (logoFx.busy) return; // no clicks while it shatters and grows back
+  const l = $('logo');
+  clearTimeout(logoFx.calm);
+  if (!prefs.animOn() || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    logoSound('poke', 0); logoFace('giggle');
+    logoFx.calm = setTimeout(() => logoFace('normal'), 700);
+    return;
+  }
+  const n = ++logoFx.n;
+  if (n >= LOGO_BURST) { logoBurst(); return; }
+  logoSound('poke', n);
+  logoFace(n < 5 ? 'giggle' : 'scared');
+  logoCracks(Math.max(0, n - 4));
+  l.dataset.level = n;
+  l.style.setProperty('--amp', 6 + n * 2.5);
+  l.classList.remove('lg-wiggle'); void l.offsetWidth; l.classList.add('lg-wiggle');
+  logoFx.calm = setTimeout(logoCalm, LOGO_CALM);
+});

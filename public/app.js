@@ -41,7 +41,7 @@ const sessionColor = (id, pick) => (TINTS[pick] ? pick : AUTO_COLORS[[...id].red
 const tintBg = (c) => { const t = TINTS[c] || TINTS[FROST]; return `linear-gradient(135deg, ${t[1]}, ${t[2]})`; };
 
 let buddyN = 0;
-// mood: normal | work | scared (needs you) | sleep. At 24 px and below a simpler face stays readable.
+// mood: normal | work | scared (needs you) | sleep | giggle (the logo, tickled). At 24 px and below a simpler face stays readable.
 // still: no movement (used where there can be hundreds, like message avatars). bare: the face only, without
 // speed lines, glow or badge.
 function buddySVG(color, mood = 'normal', size = 22, { still = false, cls = '', bare = false } = {}) {
@@ -50,17 +50,18 @@ function buddySVG(color, mood = 'normal', size = 22, { still = false, cls = '', 
   const small = size <= 24, ink = '#10233a', sw = small ? 5 : 3.2, g = `bd${buddyN++}`;
   const eye = (x) => mood === 'scared' ? `<circle cx="${x}" cy="50" r="${small ? 8.5 : 7.5}" fill="#fff"/><circle cx="${x}" cy="50.5" r="${small ? 4.6 : 3.6}" fill="${ink}"/>`
     : mood === 'sleep' ? `<path d="M${x - 6} 51q6 5.5 12 0" stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`
-      : mood === 'work' ? `<path d="M${x - 6.5} 51q6.5-6.5 13 0" stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`
+      : mood === 'work' || mood === 'giggle' ? `<path d="M${x - 6.5} 51q6.5-6.5 13 0" stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`
         : small ? `<ellipse cx="${x}" cy="50" rx="7" ry="8.5" fill="${ink}"/>`
           : `<ellipse cx="${x}" cy="50" rx="5" ry="6.5" fill="${ink}"/><circle cx="${x + 1.5}" cy="47.5" r="1.8" fill="#fff"/>`;
   const mouth = mood === 'scared' ? `<ellipse cx="50" cy="66" rx="5" ry="6" fill="${ink}"/>`
     : mood === 'normal' ? `<path d="M42 64q8 7 16 0" stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`
+      : mood === 'giggle' ? `<path d="M40 61q10 14 20 0z" fill="${ink}"/><ellipse cx="26" cy="62" rx="6" ry="3.5" fill="#ff8fb8" opacity=".8"/><ellipse cx="74" cy="62" rx="6" ry="3.5" fill="#ff8fb8" opacity=".8"/>`
       : `<path d="M44 66h12" stroke="${ink}" stroke-width="${sw}" stroke-linecap="round"/>`;
   const extra = bare ? '' : mood === 'work' ? `<g stroke="${t[1]}" stroke-width="4" stroke-linecap="round" opacity=".85"><path d="M11 40H3M12 52H1M11 64H4"/></g>`
     : mood === 'scared' ? `<rect x="9" y="13" width="82" height="78" rx="22" fill="none" stroke="#ffd23f" stroke-width="6" opacity=".7"/>` +
       `<circle cx="87" cy="14" r="10" fill="#ffd23f"/><rect x="85.2" y="8" width="3.6" height="7.5" rx="1.7" fill="#08080d"/><circle cx="87" cy="18.6" r="1.9" fill="#08080d"/>`
       : mood === 'sleep' && !small ? '<text class="bz" x="80" y="24">z</text>' : '';
-  const anim = still ? '' : { normal: 'b-float', work: 'b-work', scared: 'b-needs', sleep: 'b-sleep' }[mood];
+  const anim = still ? '' : { normal: 'b-float', work: 'b-work', scared: 'b-needs', sleep: 'b-sleep', giggle: 'b-float' }[mood];
   return `<svg class="buddy ${anim} ${cls}" width="${size}" height="${size}" viewBox="0 2 100 96" aria-hidden="true">` +
     `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>` +
     `<rect x="14" y="18" width="72" height="68" rx="17" fill="url(#${g})"/>` +

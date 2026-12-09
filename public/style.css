@@ -344,6 +344,28 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, .55); }
 
 /* ---------- logo: the Frost blue buddy ---------- */
 #logo { display: inline-flex; }
+/* Clicking it (features.js): it wiggles harder each time, cracks, shatters into shards and frost dust, then grows back. */
+#logo { position: relative; transform-origin: 50% 60%; }
+#logo.lg-wiggle { animation: lgWiggle .38s ease-out; }
+@keyframes lgWiggle {
+  20% { transform: rotate(calc(var(--amp) * -1deg)) scale(1.08, .93); }
+  45% { transform: rotate(calc(var(--amp) * 1deg)) scale(.94, 1.07); }
+  70% { transform: rotate(calc(var(--amp) * -.4deg)); }
+}
+#logo .lg-cracks { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+#logo .lg-cracks path { fill: none; stroke: rgba(255, 255, 255, .92); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1px #10233a); }
+#logo.lg-burst > .buddy { animation: lgPop .2s ease-in forwards; }
+@keyframes lgPop { 50% { transform: scale(1.3); opacity: 1; } to { transform: scale(.2); opacity: 0; } }
+#logo.lg-regrow { animation: lgRegrow .75s cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes lgRegrow { from { transform: scale(0) rotate(-30deg); opacity: 0; } 60% { transform: scale(1.18) rotate(6deg); opacity: 1; } 80% { transform: scale(.94); } }
+.lg-fx { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 60; }
+.lg-fx i { position: absolute; display: block; }
+.lg-ring { width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #cfe8ff; border-radius: 50%; animation: lgRing .5s ease-out forwards; }
+@keyframes lgRing { to { transform: scale(7); opacity: 0; } }
+.lg-shard { width: var(--s); height: var(--s); background: linear-gradient(135deg, #e6f3ff, #8cc0ec 55%, #3f78ad); animation: lgShard var(--t) cubic-bezier(.15, .7, .3, 1) forwards; }
+@keyframes lgShard { 70% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(.3); opacity: 0; } }
+.lg-dust { width: 3px; height: 3px; border-radius: 50%; background: #e6f3ff; box-shadow: 0 0 4px #8cc0ec; animation: lgDust var(--t) ease-out var(--d) both; }
+@keyframes lgDust { from { opacity: 0; } 15% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
 
 /* ---------- shared keyframes (the card <-> session zoom is done in JS with transforms) ---------- */
 @keyframes fadeIn { from { opacity: 0; } }
