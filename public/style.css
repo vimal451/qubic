@@ -251,7 +251,7 @@ main { position: relative; min-height: 0; }
 .limits {
   position: fixed; right: 18px; bottom: 16px; display: flex; gap: 14px; align-items: center;
   padding: 8px 14px; border-radius: 12px; background: var(--pill-bg); border: 1px solid var(--line);
-  z-index: 5;
+  z-index: 5; cursor: pointer;
 }
 .lim { display: grid; grid-template-columns: auto 86px auto auto; gap: 8px; align-items: center; font-size: 12px; color: var(--dim); }
 .lim b { color: var(--text); font: 500 12px var(--mono); min-width: 3ch; text-align: right; }
