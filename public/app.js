@@ -427,7 +427,7 @@ function limitBox(label, about, d) {
   const at = prefs.get('limitShow') === 'at';
   if (d?.resets_at) {
     const left = resetIn(d.resets_at), when = resetAt(d.resets_at);
-    box.title = `${about}. ${at ? (left === 'reset' ? `Reset at ${when}` : `Resets in ${left}`) : `Resets ${when}`}. Click to show ${at ? 'the time left' : 'the reset time'}.`;
+    box.title = at ? (left === 'reset' ? `Reset at ${when}` : `Resets in ${left}`) : `Resets ${when}`;
   } else box.title = about;
   const pct = d?.used_percentage;
   box.append(el('span', null, label), track(pct, { sm: true }), el('b', null, pct == null ? '—' : `${Math.round(pct)}%`));
@@ -439,8 +439,8 @@ function renderLimits() {
   const host = $('limits');
   host.onclick = () => { prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); };
   host.replaceChildren(
-    limitBox('Session', 'Claude plan usage in the current 5-hour session window', l?.five),
-    limitBox('Weekly', 'Claude plan usage in the current 7-day window', l?.seven),
+    limitBox('Session', '5-hour window', l?.five),
+    limitBox('Weekly', '7-day window', l?.seven),
   );
 }
 setInterval(renderLimits, 30000);
