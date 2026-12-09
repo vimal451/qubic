@@ -320,6 +320,37 @@ async function checkScreens(page, mock, daily, out) {
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
   });
+  await step('the buddies in the bottom strip bounce off the mouse one after another, never pass through it, and run forward again after it leaves', async () => {
+    await page.resize(1366, 768);
+    await openHome(page, mock.url);
+    await page.js("prefs.set('anim', true)"); // with animations off the strip is hidden
+    await page.waitFor("document.querySelector('#parade').getClientRects().length && document.querySelectorAll('#parade .pb').length === 8", 'the strip');
+    const read = () => page.js(`JSON.stringify([...document.querySelectorAll('#parade .pb')].map((e) => [e.getBoundingClientRect().left, +e.dataset.dir]))`).then(JSON.parse);
+    const y = await page.js("(() => { const r = document.querySelector('#parade').getBoundingClientRect(); return r.top + r.height / 2; })()");
+    const move = (x, yy) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: yy });
+    let lead = null;
+    for (let i = 0; i < 30 && !lead; i++) { lead = (await read()).filter(([x, d]) => d === 1 && x > 200 && x < 900).sort((a, b) => b[0] - a[0])[0]; if (!lead) await sleep(100); }
+    assert(lead, 'no buddy on screen to run into the mouse');
+    const wall = Math.round(lead[0] + 18 + 40);
+    await move(wall, y);
+    let prev = await read(), most = 0;
+    for (const end = Date.now() + 2500; Date.now() < end;) {
+      await sleep(40);
+      const now = await read();
+      now.forEach(([x], i) => {
+        const [px] = prev[i];
+        if (Math.abs(x - px) < 100 && Math.sign(px + 9 - wall) !== Math.sign(x + 9 - wall)) throw new Error(`buddy ${i + 1} went through the mouse (${Math.round(px)} to ${Math.round(x)}, mouse at ${wall})`);
+      });
+      most = Math.max(most, now.filter(([, d]) => d === -1).length);
+      prev = now;
+    }
+    assert(most >= 4, `only ${most} buddies turned back at the mouse; the whole group of 4 should`);
+    await move(wall, 100);
+    await page.waitFor("[...document.querySelectorAll('#parade .pb')].every((e) => e.dataset.dir === '1')", 'every buddy to run forward again', 5000);
+    await page.js("prefs.set('anim', false)");
+    const p = page.takeProblems();
+    assert(!p.length, p.join('; '));
+  });
   await step('the Ice buddy is everywhere, and nothing says Pac-Man, ghost, pellet or chomp', async () => {
     const n = await page.js(`JSON.stringify({ cards: [...document.querySelectorAll('#active .card .buddy')].filter((b) => !b.closest('.track')).length, logo: document.querySelectorAll('#logo .buddy').length,
       needs: document.querySelectorAll('#active .card .buddy.b-needs').length, meters: document.querySelectorAll('#active .card .track .runner .buddy').length,

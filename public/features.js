@@ -1479,3 +1479,77 @@ $('logo').addEventListener('click', () => {
   l.classList.remove('lg-wiggle'); void l.offsetWidth; l.classList.add('lg-wiggle');
   logoFx.calm = setTimeout(logoCalm, LOGO_CALM);
 });
+
+// ---------- the bottom strip: buddies that bounce off the mouse ----------
+// Two groups of four run left to right and loop round. With the mouse over the strip, the pointer is a wall:
+// the first buddy to reach it bumps and turns back, then bumps the one behind it, and so on down the line. As
+// the strip loops, the ones running away come round and hit the pointer from the other side. A second after
+// the mouse leaves, any buddy running backwards hops and turns forward again. It only moves while the strip is
+// on screen; with reduced motion the buddies stand still, and with animations off the strip is hidden (CSS).
+const PB = { size: 18, gap: 28, edge: 40, band: 8, calm: 1000 };
+const parade = { list: [], wall: null, leftAt: 0, last: 0 };
+function paradeBuild() {
+  const host = $('parade');
+  const W = innerWidth, L = W + 2 * PB.edge;
+  const groups = [AUTO_COLORS, ['#6ee7a0', FROST, '#a78bfa', '#f5f5f5']];
+  parade.list = groups.flatMap((colors, g) => colors.map((c, i) => {
+    const e = el('span', 'pb'), face = el('span', 'pb-face');
+    face.innerHTML = buddySVG(c, 'normal', PB.size);
+    e.append(face);
+    return { e, face, dir: 1, x: ((W * 0.3 + g * L / 2 - i * PB.gap) % L + L) % L - PB.edge };
+  }));
+  host.replaceChildren(...parade.list.map((b) => b.e));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { // standing still, side by side in the middle
+    parade.list.forEach((b, i) => { b.x = W / 2 - 4 * PB.gap + i * PB.gap; });
+  }
+  paradeDraw();
+}
+function paradeDraw() {
+  for (const b of parade.list) {
+    b.e.style.transform = `translateX(${b.x.toFixed(1)}px)`;
+    if (b.e.dataset.dir !== String(b.dir)) { b.e.dataset.dir = b.dir; b.face.style.setProperty('--f', b.dir); }
+  }
+}
+function paradeBump(b, kind) { b.face.classList.remove('bonk', 'hop'); void b.face.offsetWidth; b.face.classList.add(kind); }
+function paradeStep(now) {
+  requestAnimationFrame(paradeStep);
+  const dt = Math.min(0.05, (now - (parade.last || now)) / 1000);
+  parade.last = now;
+  const host = $('parade');
+  if (!dt || !host.getClientRects().length || document.body.classList.contains('zooming') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const W = innerWidth, L = W + 2 * PB.edge, speed = (W + 300) / 26, s = PB.size;
+  // The pointer counts while it is over the strip or just above or below it.
+  const r = host.getBoundingClientRect();
+  const wall = parade.ptr && parade.ptr.y >= r.top - PB.band && parade.ptr.y <= r.bottom + PB.band ? parade.ptr.x : null;
+  if (wall == null && parade.wall != null) parade.leftAt = now;
+  parade.wall = wall;
+  for (const b of parade.list) {
+    b.x += b.dir * speed * dt;
+    if (b.x >= W + PB.edge) b.x -= L; else if (b.x < -PB.edge) b.x += L;
+    if (wall != null) {
+      const c = b.x + s / 2;
+      if (b.dir > 0 && c < wall && b.x + s > wall) { b.x = wall - s; b.dir = -1; paradeBump(b, 'bonk'); }
+      else if (b.dir < 0 && c > wall && b.x < wall) { b.x = wall; b.dir = 1; paradeBump(b, 'bonk'); }
+    } else if (b.dir < 0 && now - parade.leftAt > PB.calm && Math.random() < dt * 5) { b.dir = 1; paradeBump(b, 'hop'); }
+  }
+  // Buddy against buddy: never overlap, and two running into each other both turn back.
+  for (const a of parade.list) {
+    for (const b of parade.list) {
+      if (a === b) continue;
+      const d = ((b.x - a.x) % L + L) % L; // how far b is ahead of a, going right
+      if (d >= s) continue;
+      const push = (s - d) / 2;
+      a.x -= push; b.x += push;
+      if (a.dir > 0 && b.dir < 0) { a.dir = -1; b.dir = 1; paradeBump(a, 'bonk'); paradeBump(b, 'bonk'); }
+    }
+  }
+  // A push from a neighbour never moves a buddy through the pointer.
+  if (wall != null) for (const b of parade.list) { if (b.x + s / 2 < wall) b.x = Math.min(b.x, wall - s); else b.x = Math.max(b.x, wall); }
+  paradeDraw();
+}
+addEventListener('pointermove', (e) => { parade.ptr = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY }; }, { passive: true });
+addEventListener('pointerout', (e) => { if (!e.relatedTarget) parade.ptr = null; });
+addEventListener('blur', () => { parade.ptr = null; });
+addEventListener('resize', () => { const W = innerWidth; for (const b of parade.list) b.x = Math.min(b.x, W + PB.edge - 1); });
+paradeBuild();
+requestAnimationFrame(paradeStep);

@@ -157,8 +157,13 @@ main { position: relative; min-height: 0; }
   -webkit-mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
   mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
 }
-.parade .run { position: absolute; top: 2px; left: 0; display: flex; gap: 10px; align-items: center; animation: runAcross 26s linear infinite; }
-.parade .run + .run { animation-delay: -13s; }
+.parade .pb { position: absolute; top: 2px; left: 0; will-change: transform; }
+/* --f is the facing: 1 runs right, -1 runs left. A bump squashes it; turning back after the mouse leaves is a small hop. */
+.parade .pb-face { display: block; transform: scaleX(var(--f, 1)); }
+.parade .pb-face.bonk { animation: pbBonk .26s ease-out; }
+.parade .pb-face.hop { animation: pbHop .3s ease-out; }
+@keyframes pbBonk { 30% { transform: scaleX(calc(var(--f, 1) * .7)) scaleY(1.15); } }
+@keyframes pbHop { 40% { transform: scaleX(var(--f, 1)) translateY(-3px); } }
 @keyframes runAcross { from { transform: translateX(-260px); } to { transform: translateX(calc(100vw + 40px)); } }
 .empty-art .run { animation-name: runLocal; }
 @keyframes runLocal { from { transform: translateX(-200px); } to { transform: translateX(320px); } }
@@ -278,8 +283,7 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
   .strack { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .parade .run, .empty-art .run, .buddy, .bz { animation: none; }
-  .parade .run { left: 50%; }
+  .empty-art .run, .buddy, .bz, .parade .pb-face { animation: none; }
 }
 
 .body p { white-space: pre-wrap; }
@@ -396,7 +400,7 @@ body:has(dialog[open]) .parade { display: none; }
 }
 
 /* paused during the card <-> session zoom */
-.zooming .parade .run, .zooming .buddy, .zooming .bz, .zooming .dot { animation-play-state: paused; }
+.zooming .buddy, .zooming .bz, .zooming .dot { animation-play-state: paused; }
 .stage { contain: layout paint; }
 
 .rename-input { font: inherit; font-weight: 600; color: var(--text); background: var(--bg); border: 1px solid var(--pac); border-radius: 7px; padding: 2px 7px; width: 100%; min-width: 0; outline: none; }
