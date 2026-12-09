@@ -47,7 +47,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* top bar */
 .topbar { display: flex; align-items: center; gap: 16px; padding: 12px 24px; }
-.brand { display: flex; align-items: center; gap: 9px; font-weight: 600; letter-spacing: .03em; font-size: 15px; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 600; letter-spacing: .03em; font-size: 15px;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; } /* fast clicks on the logo would select "qubic" */
 #logo { display: inline-flex; }
 .dock { flex: 1; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .chip {

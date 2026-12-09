@@ -302,6 +302,24 @@ async function checkScreens(page, mock, daily, out) {
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
   });
+  await step('fast clicks on the logo, or on the name, select no text', async () => {
+    await openHome(page, mock.url);
+    await page.waitFor("document.querySelector('#logo .buddy')", 'the logo');
+    const at = (sel, side) => page.js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width * ${side}, r.top + r.height / 2]; })()`);
+    const mouse = async ([x, y], clicks) => {
+      for (let c = 1; c <= clicks; c++) for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: c });
+    };
+    await mouse(await at('#logo', 0.5), 3);
+    let sel = await page.js('getSelection().toString()');
+    assert(!sel.trim(), `a triple-click on the logo selects "${sel.trim()}"`);
+    await page.js('getSelection().removeAllRanges()');
+    await mouse(await at('#brand', 0.85), 2);
+    sel = await page.js('getSelection().toString()');
+    assert(!sel.trim(), `a double-click on the name selects "${sel.trim()}"`);
+    await sleep(2300); // let the logo calm down
+    const p = page.takeProblems();
+    assert(!p.length, p.join('; '));
+  });
   await step('the Ice buddy is everywhere, and nothing says Pac-Man, ghost, pellet or chomp', async () => {
     const n = await page.js(`JSON.stringify({ cards: [...document.querySelectorAll('#active .card .buddy')].filter((b) => !b.closest('.track')).length, logo: document.querySelectorAll('#logo .buddy').length,
       needs: document.querySelectorAll('#active .card .buddy.b-needs').length, meters: document.querySelectorAll('#active .card .track .runner .buddy').length,
