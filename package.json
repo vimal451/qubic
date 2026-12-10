@@ -9,6 +9,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "postinstall": "node bin/qubic-pty.mjs",
     "start": "node server/index.js",
     "check": "node tools/check.mjs"
   },

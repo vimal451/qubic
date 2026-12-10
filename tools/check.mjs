@@ -82,6 +82,41 @@ async function step(name, fn) {
 async function checkServer(mock, daily) {
   console.log('2. Throwaway server');
   const state = async (m = mock) => (await api(m, 'GET', '/api/state')).body;
+  // macOS: node-pty 1.1.0 ships its prebuilt spawn-helper without the execute bit, and every terminal
+  // then fails ("posix_spawnp failed"). Take the bit away, then expect npm install's postinstall step
+  // and a server start to each put it back, and a terminal to open.
+  await step('node-pty\'s spawn-helper is made executable after npm install and when the server starts', async () => {
+    const dir = path.join(ROOT, 'node_modules', 'node-pty');
+    const helpers = [
+      ...(fs.existsSync(path.join(dir, 'prebuilds')) ? fs.readdirSync(path.join(dir, 'prebuilds')).map((p) => path.join(dir, 'prebuilds', p, 'spawn-helper')) : []),
+      path.join(dir, 'build', 'Release', 'spawn-helper'),
+    ].filter((f) => fs.existsSync(f));
+    if (!helpers.length) return; // none in this install (nothing to make executable)
+    const modes = new Map(helpers.map((f) => [f, fs.statSync(f).mode & 0o777]));
+    const runnable = () => helpers.every((f) => (fs.statSync(f).mode & 0o111) === 0o111);
+    const strip = () => { for (const f of helpers) fs.chmodSync(f, 0o644); };
+    let extra = null;
+    try {
+      strip();
+      const npm = spawnSync('npm', ['run', '--silent', 'postinstall'], { cwd: ROOT, encoding: 'utf8' });
+      assert(runnable(), `after npm install's postinstall step a spawn-helper is not executable (npm said: ${(npm.stderr || npm.stdout || '').trim().split('\n')[0]})`);
+      strip();
+      extra = await startMock({ name: 'spawn-helper' });
+      assert(runnable(), 'after the server started a spawn-helper is still not executable');
+      const pty = (await import('node-pty')).default;
+      const out = await new Promise((resolve, reject) => {
+        let buf = '';
+        const t = pty.spawn('/bin/echo', ['pty-ok'], {});
+        t.onData((d) => { buf += d; });
+        t.onExit(() => resolve(buf));
+        setTimeout(() => reject(new Error('the terminal did not finish')), 5000);
+      });
+      assert(/pty-ok/.test(out), `a terminal did not run: ${JSON.stringify(out)}`);
+    } finally {
+      await extra?.stop();
+      if (!runnable()) for (const [f, m] of modes) fs.chmodSync(f, m); // leave the install as it was found
+    }
+  });
   await step('state describes this as a second copy', async () => {
     const i = (await state()).instance;
     assert(i, '/api/state has no "instance"');
