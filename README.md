@@ -225,4 +225,4 @@ Issues and pull requests are welcome. Please open an issue to discuss larger cha
 
 Qubic is open source under the [MIT License](LICENSE): you may use, copy, change and share it, including commercially, as long as the copyright notice is kept.
 
-Current version: 0.1.0
+Current version: 0.2.0
