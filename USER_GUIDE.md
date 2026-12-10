@@ -253,7 +253,9 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 - **Make a recipe** saves the idea, what changed and screenshots in a folder you can send. Someone else chooses **Start from a recipe…** and their Lab rebuilds it in their own Qubic.
 - **Push** sends the branch to a repository you choose, after you have read the changes and the secret scan has run. If you cannot push to the original, add your fork. Then open the pull request page. Nothing is sent until you click **Push**.
 
-## 5d. Groups
+## 5d. Groups and teams
+
+### Groups
 
 Like tab groups in a browser, a group keeps related sessions together and takes the space of one card.
 
@@ -263,12 +265,40 @@ Like tab groups in a browser, a group keeps related sessions together and takes 
 - **Open and close:** a group is one card, the same size as the others, listing its sessions (the ones that need you first) and a short summary ("1 needs you · 2 working"). Click a session in the list to open it. Click the card to open the group: the card stays where it is and its sessions slide open in a drawer under that row, as full cards. Click the card again, or the arrow in the drawer, to slide it shut. Opening another group in the same row closes the first. A group with a session that needs you is highlighted even when closed. Qubic remembers which groups are open.
 - **Colours:** a group's colour is a small dot and a thin edge on its card, in soft shades that never look like Qubic's yellow (needs you), green (working) or red (problems).
 - **Shared notes and rules:** every group has notes (**Notes** on the open group, or **⋯**). Write the rules all its sessions should follow under **Shared rules** (for example the code style, the branch, files not to touch); sessions add short notes for each other under **Notes**. Each session is told where the notes are when it starts. When you make a group, **Tell these sessions…** (on by default) also sends running sessions a short message about them once they are idle, and so does adding a session to the group later.
-- **⋯ on a group:** rename, pick a colour, open or close, notes, close all its sessions, or **Ungroup** (the sessions stay, just not grouped; the group's notes are deleted).
+- **⋯ on a group:** rename, pick a colour, open or fold, notes, **Make it a team…**, close all its sessions, or **Ungroup** (the sessions stay, just not grouped; the group's notes are deleted).
 - **View a group alone:** **View alone** (on the group's card, its heading, or in **⋯**) shows only that group's sessions, as full cards, with its notes and options at the top. **← All sessions** or Esc goes back.
 - **The tabs at the top** work like browser tab groups: a group is one tab with its colour's dot. Click it to show its sessions' tabs after it; click again to hide them. This is separate from opening the group on the home screen. While its tabs are hidden, the session you are in is named on the group's tab. On a phone the tabs have their own row under the header.
 - **Closed groups:** when every session in a group is closed, the group is one row under Recent with **Resume group**, which brings them all back. **×** on that row ungroups it.
 
 A session is in one group at a time. Groups are kept by Qubic, so they look the same on every device.
+
+### Teams: a group with roles
+
+A team is a group whose sessions each have a job, a shared goal and shared notes. There are two ways to make one:
+
+- **New → Team.** Give the team a name, the project folder and what it should build, and tick the roles you want. Every role starts at once, in the same folder and in **Manual** mode, already grouped. Only the first role (the product manager, when there is one) is sent the goal; the others wait until you give them work.
+- **⋯ → Make it a team…** on a group you already have. Give a goal and pick a role for each session (or "No role"). Running sessions are told their role straight away. Their full brief and permission settings apply from their next start (fold, **Close all its sessions**, then **Resume group**).
+
+| Role | Its job | Changes code? |
+|---|---|---|
+| **Product manager** | Turns the goal into requirements and acceptance criteria. | No, reports only |
+| **Developer** | Builds, and fixes what the others report. | Yes |
+| **QA** | Writes and runs tests, tries the app as a user, reports bugs. | Test files only |
+| **Security** | Looks for vulnerabilities and reports each with a suggested fix. | No, reports only |
+| **Code quality** | Reviews structure and readability, suggests improvements. | No, reports only |
+| **DevOps** | CI, GitHub Actions, build and deploy scripts. | Those files only |
+| **Planner** (off by default) | Looks at it as a user and suggests what to do next. | No, reports only |
+
+**Brief** next to a role (in New → Team) shows what that role is told; you can change it before starting.
+
+In **Make it a team**, **Brief** next to a session's role shows what that role is told, to read or change; sessions with the same role share one brief.
+
+**Custom roles:** **+ Custom role** in New → Team, or **Custom role…** in a session's role list in Make it a team. Give it a name (for example Designer), say whether it changes code or reports only, and what it does. A reports-only custom role cannot edit the project's files, like the built-in ones.
+
+- Roles that report only cannot edit the project's files: their Claude Code settings block it. QA and DevOps are asked to stay within their files, and Manual mode means you approve every edit anyway.
+- **Team notes:** the group's notes, with the goal, the shared rules, decisions and a section per role. Every role reads them before a task, follows the shared rules and writes in its own section. They are kept in Qubic's data folder, never in your project.
+- You pass work between roles: tell the Developer what the product manager wrote, or use **Send to another chat**. Every running role uses your Claude limits, so tick only the ones the task needs.
+- **Ungroup** on a team ends the team: its sessions become ordinary ones and the team notes are deleted.
 
 ## 6. Usage limits (bottom right)
 

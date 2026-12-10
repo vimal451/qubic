@@ -222,14 +222,17 @@ async function branchOf(cwd) {
 }
 
 let lab = null; // set once Lab is mounted
-let groups = null; // set once groups are mounted
-async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug } = {}) {
+let groups = null; // set once groups (and teams) are mounted
+async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug, team } = {}) {
   const id = reuseId || `s${crypto.randomBytes(4).toString('hex')}`;
   // A Lab chat keeps being one when it is resumed: its own settings, briefing and environment.
   labSlug = labSlug || loadMeta()[id]?.lab || null;
-  // A session in a group starts with the group's notes and rules.
-  const launch = labSlug ? lab?.launch(labSlug) : groups?.launch(id) || null;
+  // So does a team role: its brief and permission settings come back with it.
+  team = labSlug ? null : team || loadMeta()[id]?.team || null;
+  // A session in a group gets the group's notes; a team role also its brief and settings.
+  const launch = labSlug ? lab?.launch(labSlug) : groups?.launch(id, team, cwd) || null;
   if (labSlug && !launch) throw new Error('This Lab idea no longer exists.');
+  if (team && !launch?.role) team = null; // the team was removed: an ordinary session from now on
   const prompts = [];
   // An indexed project: put the "use the code index" guidance in Claude's system prompt, so it
   // survives /clear and compaction and needs no message from the user.
@@ -249,7 +252,7 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab
   );
   await tmux('set-option', '-t', id, 'status', 'off');
   const meta = loadMeta();
-  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}) };
+  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}), ...(team ? { team } : {}) };
   saveMeta(meta);
   return id;
 }
@@ -606,7 +609,7 @@ async function buildState() {
       recent.push({
         id, name: m.name, color: m.color || null, cwd: m.cwd,
         closedAt: m.closedAt || snap?.updatedAt || m.createdAt,
-        group: groups?.markOf(id) || null,
+        group: groups?.markOf(id, m.team) || null,
         resumable: !!m.sessionId,
         activeMs: timesFor(m.sessionId ? findTranscript(m.cwd, m.sessionId) : null).activeMs,
         model: d.model?.display_name || null,
@@ -628,7 +631,7 @@ async function buildState() {
       cwd: m.cwd,
       lab: m.lab || null,
       createdAt: m.createdAt,
-      group: groups?.markOf(id) || null,
+      group: groups?.markOf(id, m.team) || null,
       alive,
       status: alive ? statusOf(id) : 'stopped',
       background: alive && deriveStatus(id) === 'idle' && !!paneState.get(id)?.bg,
@@ -728,6 +731,7 @@ app.post('/api/adopt', async (req, res) => {
   }
 });
 
+// Close: stop claude but keep the entry so it shows under Recent and can be resumed.
 // Close: stop the session but keep it under Recent, with its conversation, to resume later.
 async function closeSession(id) {
   const meta = loadMeta();
@@ -1730,7 +1734,9 @@ lab = mountLab(app, {
 });
 groups = mountGroups(app, {
   // deriveStatus as the card shows it: background work counts as working, so a message waits for it
-  HOME, loadMeta, liveSessions, pollPane, deriveStatus: statusOf, sendToSession, closeSession, resumeSession,
+  HOME, HOMEDIR: os.homedir(), SETTINGS_FILE, loadMeta, liveSessions, pollPane, deriveStatus: statusOf, sendToSession, startSession,
+  closeSession, resumeSession,
+  updateMeta: (fn) => { const meta = loadMeta(); fn(meta); saveMeta(meta); },
   paneTail: (id) => paneState.get(id)?.tail || '',
 });
 const version = mountVersion(app, {

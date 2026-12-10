@@ -42,7 +42,8 @@ The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for 
 - **Model and effort picker** in the chat box. The change applies to that session only.
 - **Code index**: map a project's files, symbols and imports, browse it on the **Index** tab, and let Claude look things up in it.
 - **Send to another chat**: ask another session something and get its reply back as a card, or hand work off to it.
-- **Groups**: drag a card onto another to group them, like browser tab groups. A group is one card that opens into a drawer of its sessions, and has shared notes and rules its sessions follow.
+- **Groups**: drag a card onto another to group them, like browser tab groups. A group is one card until you open it, and has shared notes and rules its sessions follow.
+- **Teams**: a group whose sessions each have a role (product manager, developer, QA, security, code quality, DevOps, planner, or your own), with its own brief and permissions, and shared team notes. Start a new team, or make one from a group.
 - **Slash command output** (such as `/status`) is shown in the chat as the terminal prints it.
 - **Default view**: open sessions in Chat or Terminal the first time; afterwards each reopens on the tab you last used.
 - **Permission mode switcher** for Manual, Auto-accept edits, Plan and Auto mode, from the chat box or directly on a session's card.

@@ -386,7 +386,7 @@ function renderActive(force) {
   document.body.classList.toggle('gfocus', !!alone);
   if (alone) { host.replaceChildren(...alone); afterActive(); return; }
   if (!state.sessions.length) { host.replaceChildren(); return; }
-  // Sessions without a group as cards; a group as one card, its drawer under the row when open
+  // Sessions without a group as cards; a group as one stacked card, or open in place across the row
   // (groups.js). The server lists a group's sessions together, after the others.
   const grid = el('div', 'grid'); grid.id = 'activeGrid';
   let last = null;
@@ -412,11 +412,11 @@ const navItems = () => [...document.querySelectorAll('#active [data-nav]')];
 function renderRecent() {
   const host = $('recent');
   // A group whose sessions are all closed is one row (Resume group), not one row per session.
-  const groupRows = typeof closedGroupRows === 'function' ? closedGroupRows() : { rows: [], hide: new Set() };
-  const recent = state.recent.filter((r) => !groupRows.hide.has(r.id));
-  if (!recent.length && !groupRows.rows.length) { host.replaceChildren(); return; }
+  const teamRows = typeof closedGroupRows === 'function' ? closedGroupRows() : { rows: [], hide: new Set() };
+  const recent = state.recent.filter((r) => !teamRows.hide.has(r.id));
+  if (!recent.length && !teamRows.rows.length) { host.replaceChildren(); return; }
   const list = el('div', 'list');
-  list.append(...groupRows.rows);
+  list.append(...teamRows.rows);
   recent.forEach((r) => {
     const row = el('div', 'row');
     const acts = el('div', 'acts');
@@ -1361,6 +1361,7 @@ $('emptyNew').onclick = openNew;
 $('fCancel').onclick = () => dlg.close();
 $('newForm').onsubmit = async (e) => {
   e.preventDefault();
+  if (typeof newTeamMode === 'function' && newTeamMode()) return newTeamSubmit(); // the Team side of this dialog
   $('fOk').disabled = true;
   try {
     const j = await api('POST', '/api/sessions', { name: $('fName').value, cwd: $('fCwd').value });

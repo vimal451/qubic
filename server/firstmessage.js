@@ -1,5 +1,5 @@
 // Sending a session its first message: wait until Claude shows its own input box and has been quiet
-// for a moment, then type the text once. Used by Lab (an idea's goal) and groups (telling a session about its group).
+// for a moment, then type the text once. Used by Lab (an idea's goal) and Teams (the team's goal).
 // While Claude asks something first (such as "trust this folder"), the state is 'trust'.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

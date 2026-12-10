@@ -1110,12 +1110,25 @@ dialog.lab > menu .madeby { margin-right: auto; }
 .samefile-strip .sf-r { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-left: 20px; min-width: 0; }
 .samefile-strip code { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 
-/* group notes */
-dialog.groupnotes .st-note { display: block; width: 100%; min-height: 48vh !important; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); color: var(--text); resize: vertical; }
-dialog.groupnotes .st-note:focus { outline: none; border-color: var(--pac); }
-dialog.groupnotes .tn-path { margin: 6px 0 4px; font-size: 11px; overflow-wrap: anywhere; }
-dialog.groupnotes > menu { display: flex; align-items: center; gap: 8px; }
-dialog.groupnotes > menu .st-dim { margin-right: auto; }
+/* teams: the Team side of the New dialog, Make it a team, team notes */
+#dlg.teamdlg { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; }
+#fKind { width: max-content; margin: -4px 0 14px; }
+.nt textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 5px; padding: 9px 11px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; line-height: 1.45; resize: vertical; }
+.nt textarea:focus { outline: none; border-color: var(--pac); }
+.nt-h { margin: 2px 0 6px; color: var(--dim); font-size: 12px; }
+.nt-roles { display: grid; padding: 2px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.nt-role { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 10px; padding: 7px 0; min-width: 0; }
+.nt-role + .nt-role { border-top: 1px solid var(--line); }
+#dlg .nt-role input[type=checkbox] { display: inline-block; width: auto; margin: 0; accent-color: var(--pac); }
+#dlg .nt-name { margin: 0; color: var(--text); font-size: 13px; cursor: pointer; }
+.nt-edits { color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+.nt-brief { grid-column: 1 / -1; margin-top: 0 !important; }
+.nt-cost { margin: 8px 0 0; color: var(--faint); font-size: 12px; }
+dialog.teamnotes .st-note { display: block; width: 100%; min-height: 48vh !important; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); color: var(--text); resize: vertical; }
+dialog.teamnotes .st-note:focus { outline: none; border-color: var(--pac); }
+dialog.teamnotes .tn-path { margin: 6px 0 4px; font-size: 11px; overflow-wrap: anywhere; }
+dialog.teamnotes > menu { display: flex; align-items: center; gap: 8px; }
+dialog.teamnotes > menu .st-dim { margin-right: auto; }
 
 /* groups: quiet on purpose. A group's colour is only a dot and a thin edge, never a fill or border,
    so the yellow "needs you" stays the one loud thing on the page. Open, a group's sessions slide
@@ -1128,7 +1141,7 @@ dialog.groupnotes > menu .st-dim { margin-right: auto; }
 .g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gc, var(--dim)); }
 .g-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding-right: 26px; }
 .g-name { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.g-count { flex: none; color: var(--faint); font-size: 12px; }
+.g-count, .g-team { flex: none; color: var(--faint); font-size: 12px; }
 .gcard .g-more { top: 10px; right: 10px; font-size: 15px; line-height: 1; }
 .gcard:hover .g-more, .gcard:focus-within .g-more { opacity: 1; }
 .g-list { display: grid; gap: 2px; min-width: 0; }
@@ -1188,6 +1201,21 @@ body.dragging .card:not(.dragged) { transform: none; }
 .gm-sw { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
 .gm-sw.on { border-color: var(--text); }
 .row.grouprow .n { display: flex; align-items: center; gap: 8px; }
+dialog.maketeam .mt-l { display: block; color: var(--dim); font-size: 12px; margin-bottom: 12px; }
+dialog.maketeam .mt-goal { display: block; width: 100%; box-sizing: border-box; margin-top: 5px; padding: 9px 11px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
+dialog.maketeam .mt-rows { display: grid; padding: 2px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; }
+dialog.maketeam .mt-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 7px 0; min-width: 0; }
+dialog.maketeam .mt-row + .mt-row { border-top: 1px solid var(--line); }
+dialog.maketeam .mt-name { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; color: var(--text); font-size: 13px; }
+dialog.maketeam select { padding: 5px 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; }
+dialog.maketeam .err { color: var(--bad, #ff6b6b); font-size: 12.5px; min-height: 1em; margin: 6px 0 0; }
+dialog.maketeam > menu { display: flex; justify-content: flex-end; gap: 8px; }
+.nt-add { margin: 8px 0 0; }
+.nt-cf, .mt-cf { grid-column: 1 / -1; flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.mt-cf.hidden { display: none; }
+.nt-cf .cr-job, .mt-cf .cr-job { grid-column: 1 / -1; }
+.nt-cf input, .nt-cf select, .nt-cf textarea, .mt-cf input, .mt-cf select, .mt-cf textarea { box-sizing: border-box; width: 100%; margin: 0 !important; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; min-width: 0; }
+.nt-cf select, .mt-cf select { width: auto; }
 dialog.newgroup .gm-name { display: block; width: 100%; box-sizing: border-box; margin: 5px 0 10px; }
 dialog.newgroup .ng-tell { display: flex; align-items: flex-start; gap: 8px; color: var(--text); font-size: 13px; margin: 6px 0; }
 dialog.newgroup .ng-tell input { flex: none; width: auto; margin: 3px 0 0; accent-color: var(--pac); }
@@ -1197,3 +1225,6 @@ dialog.newgroup > menu { display: flex; justify-content: flex-end; gap: 8px; }
 .galone-bar .g-name { font-size: 15px; }
 .galone-back { padding: 4px 10px; font-size: 12.5px; }
 body.gfocus #recent, body.gfocus #elsewhere, body.gfocus #madeby { display: none; }
+dialog.maketeam .mt-blink { flex: none; }
+dialog.maketeam .mt-brief { flex-basis: 100%; box-sizing: border-box; width: 100%; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
+dialog.maketeam .mt-brief.hidden, dialog.maketeam .mt-blink.hidden { display: none; }
