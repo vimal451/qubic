@@ -6,6 +6,8 @@ Developers who run several Claude Code sessions at once — a test suite in one 
 
 Qubic runs entirely on your machine. Session data stays local.
 
+Qubic is an independent, unofficial project. It is not made, endorsed or supported by Anthropic.
+
 ## See it in action
 
 <img src="docs/animations/01-dashboard.gif" alt="Dashboard with one card per session" width="760">
@@ -212,6 +214,8 @@ tools/                    npm run check: sandbox (mock backend), headless browse
 | Something else is wrong | Check the server log at `~/.qubic/server.log`. |
 
 ## Contributing
+
+Using Qubic? I'd like to hear how it's going, even in one line: say hello in [Discussions](https://github.com/vimal451/qubic/discussions).
 
 Issues and pull requests are welcome. Please open an issue to discuss larger changes before starting work.
 
