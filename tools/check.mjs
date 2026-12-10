@@ -250,11 +250,71 @@ async function checkScreens(page, mock, daily, out) {
     await page.waitFor("document.getElementById('tabTerm')?.getClientRects().length", 'the session');
     await page.js("document.getElementById('tabTerm').click()");
     await page.waitFor("ws?.readyState === 1 && document.querySelector('#term .xterm-rows')?.textContent.trim()", 'the terminal');
+    // every row fits in the box: none half cut off at the bottom or the side
+    for (const [w, h] of [[1366, 768], [1920, 1080], [1280, 701], [420, 800]]) {
+      await page.resize(w, h);
+      await sleep(400);
+      const fits = await page.js(`(() => {
+        const box = document.getElementById('term').getBoundingClientRect(), scr = document.querySelector('#term .xterm-screen').getBoundingClientRect();
+        return scr.bottom <= box.bottom + 0.5 && scr.right <= box.right + 0.5 ? '' : 'screen ' + Math.round(scr.bottom) + '/' + Math.round(scr.right) + ' box ' + Math.round(box.bottom) + '/' + Math.round(box.right);
+      })()`);
+      assert(!fits, `at ${w}x${h} the terminal is taller or wider than its box, so the last row is cut off (${fits})`);
+    }
+    await page.resize(1366, 768);
     // drop the connection the way sleep does: the page did not ask for it
     await page.js("window.oldSock = ws; ws.close()");
     await page.waitFor("ws !== window.oldSock && ws?.readyState === 1 && document.querySelector('#term .xterm-rows')?.textContent.trim()", 'the terminal to connect again by itself', 8000);
     const text = await page.js("document.querySelector('#term .xterm-rows').textContent");
     assert(!/disconnected|press Back/.test(text), `the terminal still asks to press Back: ${text.slice(-120)}`);
+    await page.js("document.getElementById('back').click()");
+  });
+  await step('replies show > quotes as a quote block (lists inside too) and --- as a divider', async () => {
+    await openHome(page, mock.url);
+    const got = await page.js(`(() => {
+      const d = document.createElement('div');
+      d.append(md(['Title: hello', '', '> Hi, I am here.', '>', '> A short reply helps:', '> - macOS or Linux?', '> - How many?', '', 'In the README:', '', '> Say hello in Discussions.', '', '---', '', 'After the line. A - dash and 3 > 2 stay as text.'].join('\\n')));
+      const q = d.querySelectorAll(':scope > blockquote');
+      return JSON.stringify({
+        quotes: q.length, list: q[0]?.querySelectorAll('li').length, hr: d.querySelectorAll(':scope > hr').length,
+        literal: [...d.querySelectorAll('p, li')].some((e) => /^\s*>/.test(e.textContent)),
+        last: d.lastElementChild?.textContent,
+      });
+    })()`);
+    const r = JSON.parse(got);
+    assert(r.quotes === 2 && r.list === 2 && r.hr === 1 && !r.literal, `quotes and dividers render wrong: ${got}`);
+    assert(r.last === 'After the line. A - dash and 3 > 2 stay as text.', `ordinary text changed: ${r.last}`);
+  });
+  await step('Space in the chat: a tap types a space, also when typing fast; a hold dictates, also with text in the box', async () => {
+    await openHome(page, mock.url);
+    await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+    await page.js("[...document.querySelectorAll('#active .card')].find((c) => c.querySelector('.name')?.textContent === 'login-form').click()");
+    await page.waitFor("document.getElementById('composer')?.getClientRects().length", 'the chat');
+    // the browser's speech recognition is not used here: count the starts instead
+    assert(await page.js('!!SR'), 'this browser has no speech recognition, so hold-Space cannot be checked');
+    await page.js("window.starts = 0; micStart = () => { window.starts++; mic.on = true; }; micStop = () => { mic.on = false; }");
+    const key = (type, code, k) => page.js(`document.activeElement.dispatchEvent(new KeyboardEvent('${type}', { code: '${code}', key: '${k}', bubbles: true, cancelable: true }))`);
+    const box = () => page.js("document.getElementById('input').value");
+    await page.js("const i = document.getElementById('input'); i.focus(); i.value = 'hello'; i.setSelectionRange(5, 5)");
+    await key('keydown', 'Space', ' '); await sleep(80); await key('keyup', 'Space', ' ');
+    assert(await box() === 'hello ', `a tap after text gave ${JSON.stringify(await box())}`);
+    // the next key goes down before Space comes up
+    await page.js("document.getElementById('input').value = 'hello'");
+    await key('keydown', 'Space', ' '); await key('keydown', 'KeyB', 'b');
+    assert(await box() === 'hello ', `typing fast lost the space: ${JSON.stringify(await box())}`);
+    await key('keyup', 'KeyB', 'b'); await key('keyup', 'Space', ' ');
+    assert(await box() === 'hello ', `the space was typed twice: ${JSON.stringify(await box())}`);
+    // held with text in the box: dictation starts and no space is typed
+    await page.js("document.getElementById('input').value = 'hello'");
+    await key('keydown', 'Space', ' '); await sleep(600);
+    assert(await page.js('window.starts') === 1, 'holding Space with text in the box did not start dictation');
+    await key('keyup', 'Space', ' ');
+    assert(await box() === 'hello' && !(await page.js('mic.on')), `after the hold: box ${JSON.stringify(await box())}, still listening ${await page.js('mic.on')}`);
+    // an empty box: a tap does nothing, a hold dictates
+    await page.js("document.getElementById('input').value = ''");
+    await key('keydown', 'Space', ' '); await sleep(80); await key('keyup', 'Space', ' ');
+    assert(await box() === '' && await page.js('window.starts') === 1, 'a tap in the empty box typed or dictated');
+    await key('keydown', 'Space', ' '); await sleep(600); await key('keyup', 'Space', ' ');
+    assert(await page.js('window.starts') === 2, 'holding Space in the empty box did not dictate');
     await page.js("document.getElementById('back').click()");
   });
   await step('a click on the usage box swaps time left and reset time for both, the tooltip says only the other, and it is remembered', async () => {
