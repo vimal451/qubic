@@ -242,6 +242,21 @@ async function checkScreens(page, mock, daily, out) {
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
   });
+  await step('the terminal connects again by itself when its connection drops (as after the computer sleeps)', async () => {
+    await page.resize(1366, 768);
+    await openHome(page, mock.url);
+    await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+    await page.js("[...document.querySelectorAll('#active .card')].find((c) => c.querySelector('.name')?.textContent === 'login-form').click()");
+    await page.waitFor("document.getElementById('tabTerm')?.getClientRects().length", 'the session');
+    await page.js("document.getElementById('tabTerm').click()");
+    await page.waitFor("ws?.readyState === 1 && document.querySelector('#term .xterm-rows')?.textContent.trim()", 'the terminal');
+    // drop the connection the way sleep does: the page did not ask for it
+    await page.js("window.oldSock = ws; ws.close()");
+    await page.waitFor("ws !== window.oldSock && ws?.readyState === 1 && document.querySelector('#term .xterm-rows')?.textContent.trim()", 'the terminal to connect again by itself', 8000);
+    const text = await page.js("document.querySelector('#term .xterm-rows').textContent");
+    assert(!/disconnected|press Back/.test(text), `the terminal still asks to press Back: ${text.slice(-120)}`);
+    await page.js("document.getElementById('back').click()");
+  });
   await step('a click on the usage box swaps time left and reset time for both, the tooltip says only the other, and it is remembered', async () => {
     await openHome(page, mock.url);
     await page.waitFor("document.querySelectorAll('#limits .lim .rst').length === 2", 'the usage box');

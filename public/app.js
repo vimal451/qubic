@@ -1240,6 +1240,7 @@ function doOpen(id, keepHome = false) {
 }
 
 function closeTerm() {
+  clearTimeout(termRetry); termRetry = 0;
   if (ws) { ws.onclose = null; ws.close(); ws = null; }
   if (term) { term.dispose(); term = null; }
   $('term').replaceChildren();
@@ -1258,31 +1259,57 @@ function openTerm(id) {
   // Let Alt+key reach the page (navigation) instead of Claude.
   term.attachCustomKeyEventHandler((e) => !(e.altKey && !e.ctrlKey && !e.metaKey));
 
-  ws = new WebSocket(`ws://${location.host}/term/${id}`);
-  const sendSize = () => {
-    if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'r', cols: term.cols, rows: term.rows }));
-  };
+  connectTerm(id, false);
+  term.onData((d) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'i', d })); });
+  term.onResize(() => sendTermSize());
+}
+
+const sendTermSize = () => {
+  if (ws?.readyState === 1 && term) ws.send(JSON.stringify({ t: 'r', cols: term.cols, rows: term.rows }));
+};
+// The connection to the terminal. It drops when the computer sleeps or the network blinks; the
+// session itself keeps running in tmux, so connect again on our own, and at once on wake.
+let termRetry = 0, termTries = 0;
+function connectTerm(id, again) {
+  clearTimeout(termRetry); termRetry = 0;
+  const sock = new WebSocket(`ws://${location.host}/term/${id}`);
+  ws = sock;
   // The server isn't listening yet when the socket opens, so the first size can be lost and
   // tmux stays at its default 120x30. Fit + send again once output arrives and as layout settles.
   const syncSize = () => {
-    if (!term || !ws) return;
+    if (!term || ws !== sock) return;
     const box = $('term');
     if (!box.clientWidth || !box.clientHeight) return;
     try { fit.fit(); } catch { /* not ready */ }
-    sendSize();
+    sendTermSize();
   };
-  ws.onopen = () => { syncSize(); term.focus(); [150, 500, 1200].forEach((ms) => setTimeout(syncSize, ms)); };
+  sock.onopen = () => { syncSize(); term?.focus(); [150, 500, 1200].forEach((ms) => setTimeout(syncSize, ms)); };
   let first = true;
-  ws.onmessage = (m) => {
+  sock.onmessage = (m) => {
     const o = JSON.parse(m.data);
-    if (o.t !== 'o') return;
+    if (o.t !== 'o' || !term) return;
+    // tmux draws the whole screen again on attach: start from a clean one after a reconnect
+    if (first && again) term.reset();
+    if (first) termTries = 0;
     term.write(o.d);
     if (first) { first = false; syncSize(); }
   };
-  ws.onclose = () => term?.write('\r\n\x1b[90m[disconnected — press Back]\x1b[0m\r\n');
-  term.onData((d) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'i', d })); });
-  term.onResize(sendSize);
+  sock.onclose = (e) => {
+    if (ws !== sock || !term) return;
+    if (e.code === 1008) { term.write('\r\n\x1b[90m[this session has ended — press Back]\x1b[0m\r\n'); return; }
+    if (first && again) termTries++; else { termTries = 0; term.write('\r\n\x1b[90m[connection lost — reconnecting…]\x1b[0m\r\n'); }
+    termRetry = setTimeout(() => { if (term && openId === id && tab === 'term') connectTerm(id, true); }, Math.min(5000, 400 * 2 ** termTries));
+  };
 }
+// Back from sleep or offline: don't wait for the next try.
+const termWake = () => {
+  if (!term || !openId || tab !== 'term' || document.hidden) return;
+  if (ws && ws.readyState <= 1) return; // connecting or connected
+  connectTerm(openId, true);
+};
+document.addEventListener('visibilitychange', termWake);
+addEventListener('online', termWake);
+addEventListener('focus', termWake);
 
 new ResizeObserver(() => { try { fit?.fit(); } catch { /* not ready */ } }).observe($('term'));
 
