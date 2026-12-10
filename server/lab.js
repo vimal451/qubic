@@ -8,6 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { sendWhenReady } from './firstmessage.js';
 
 const run = promisify(execFile);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,15 +36,7 @@ Claude reads this at the start of every Lab chat. Keep it short.
 
 `;
 
-// Where the screen shows Claude's own input box, so a message can be typed into it.
-export function hasInputBox(screen) {
-  const lines = screen.split('\n');
-  const rules = [];
-  lines.forEach((l, i) => { if (/^[─━]{20,}\s*$/.test(l.trim())) rules.push(i); });
-  if (rules.length < 2) return false;
-  const a = rules[rules.length - 2], b = rules[rules.length - 1];
-  return b > a + 1 && /^\s*❯/.test(lines[a + 1]);
-}
+export { hasInputBox } from './firstmessage.js';
 
 export function slugify(name) {
   const s = String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -196,28 +189,13 @@ export function mountLab(app, d) {
     const b = () => builds[slug];
     try {
       const text = `My idea for this copy of Qubic: ${b().goal}\n\nLet's talk it through first. Ask me what you need, then propose a plan. Don't change any files until I agree.`;
-      b().goalState = 'waiting'; save();
-      const end = Date.now() + GOAL_WAIT;
-      let idleSince = 0;
-      for (;;) {
-        if (!b()) return;
-        if (!(await sessionLive(b()))) { b().goalState = 'unsent'; save(); return; }
-        await d.pollPane(b().session);
-        const st = d.deriveStatus(b().session);
-        const state = st === 'waiting' ? 'trust' : 'waiting';
-        if (b().goalState !== state) { b().goalState = state; save(); }
-        // Send only into Claude's own input box, and only once it has been quiet for a moment.
-        if (st === 'idle' && hasInputBox(d.paneTail(b().session))) {
-          if (!idleSince) idleSince = Date.now();
-          if (Date.now() - idleSince > 1500) {
-            const out = await d.sendToSession(b().session, text);
-            if (out.code === 200) { b().goalState = 'sent'; b().goalSentAt = Date.now(); save(); return; }
-            idleSince = 0;
-          }
-        } else idleSince = 0;
-        if (Date.now() > end) { b().goalState = 'unsent'; save(); return; }
-        await sleep(1000);
-      }
+      if (!b().session) { b().goalState = 'unsent'; save(); return; }
+      // Send only into Claude's own input box, and only once it has been quiet for a moment.
+      await sendWhenReady(d, b().session, text, {
+        wait: GOAL_WAIT,
+        stillWanted: () => !!b(),
+        setState: (s) => { if (!b()) return; b().goalState = s; if (s === 'sent') b().goalSentAt = Date.now(); save(); },
+      });
     } catch { if (b()) { b().goalState = 'unsent'; save(); } }
     finally { goalRuns.delete(slug); }
   }

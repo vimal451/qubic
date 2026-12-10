@@ -18,6 +18,7 @@ import { mountVersion, MY_BRANCH } from './version.js';
 import { mountMods } from './mods.js';
 import { mountShare } from './share.js';
 import { sameFileClashes } from './samefile.js';
+import { mountGroups } from './groups.js';
 import { outdated } from '../bin/qubic-deps.mjs';
 import { projectRoot, indexFile, indexStatus, loadIndex, graphData, fileInfo } from './indexer.js';
 
@@ -218,11 +219,13 @@ async function branchOf(cwd) {
 }
 
 let lab = null; // set once Lab is mounted
+let groups = null; // set once groups are mounted
 async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug } = {}) {
   const id = reuseId || `s${crypto.randomBytes(4).toString('hex')}`;
   // A Lab chat keeps being one when it is resumed: its own settings, briefing and environment.
   labSlug = labSlug || loadMeta()[id]?.lab || null;
-  const launch = labSlug ? lab?.launch(labSlug) : null;
+  // A session in a group starts with the group's notes and rules.
+  const launch = labSlug ? lab?.launch(labSlug) : groups?.launch(id) || null;
   if (labSlug && !launch) throw new Error('This Lab idea no longer exists.');
   const prompts = [];
   // An indexed project: put the "use the code index" guidance in Claude's system prompt, so it
@@ -600,6 +603,7 @@ async function buildState() {
       recent.push({
         id, name: m.name, color: m.color || null, cwd: m.cwd,
         closedAt: m.closedAt || snap?.updatedAt || m.createdAt,
+        group: groups?.markOf(id) || null,
         resumable: !!m.sessionId,
         activeMs: timesFor(m.sessionId ? findTranscript(m.cwd, m.sessionId) : null).activeMs,
         model: d.model?.display_name || null,
@@ -621,6 +625,7 @@ async function buildState() {
       cwd: m.cwd,
       lab: m.lab || null,
       createdAt: m.createdAt,
+      group: groups?.markOf(id) || null,
       alive,
       status: alive ? statusOf(id) : 'stopped',
       background: alive && deriveStatus(id) === 'idle' && !!paneState.get(id)?.bg,
@@ -641,8 +646,15 @@ async function buildState() {
   if (metaDirty) saveMeta(meta);
   const clashes = sameFileClashes(touchedBy);
   for (const s of sessions) s.sameFile = clashes[s.id] || [];
+  // Sessions without a group first, as before; then each group's sessions together, in group order.
+  if (groups) {
+    const rank = new Map();
+    groups.order().forEach((g, gi) => g.members.forEach((sid, mi) => rank.set(sid, (gi + 1) * 1000 + mi)));
+    const at = new Map(sessions.map((s, i) => [s.id, i]));
+    sessions.sort((a, b) => (rank.get(a.id) || 0) - (rank.get(b.id) || 0) || at.get(a.id) - at.get(b.id));
+  }
   recent.sort((a, b) => b.closedAt - a.closedAt);
-  return { sessions, recent: recent.slice(0, 20), external, limits, instance: await instanceInfo(), now: Date.now() };
+  return { sessions, recent: recent.slice(0, 20), external, limits, groups: groups?.summary() || [], instance: await instanceInfo(), now: Date.now() };
 }
 
 // ---------- HTTP ----------
@@ -713,18 +725,22 @@ app.post('/api/adopt', async (req, res) => {
   }
 });
 
-// Close: stop claude but keep the entry so it shows under Recent and can be resumed.
-app.delete('/api/sessions/:id', async (req, res) => {
-  const { id } = req.params;
-  if (!ID_RE.test(id)) return res.status(400).end();
+// Close: stop the session but keep it under Recent, with its conversation, to resume later.
+async function closeSession(id) {
   const meta = loadMeta();
-  if (!meta[id]) return res.status(404).end();
+  if (!meta[id]) return false;
   const snap = readSnapshot(id);
   if (snap?.data?.session_id && UUID_RE.test(snap.data.session_id)) meta[id].sessionId = snap.data.session_id;
   meta[id].closedAt = Date.now();
   saveMeta(meta);
   try { await tmux('kill-session', '-t', id); } catch { /* already gone */ }
   paneState.delete(id);
+  return true;
+}
+app.delete('/api/sessions/:id', async (req, res) => {
+  const { id } = req.params;
+  if (!ID_RE.test(id)) return res.status(400).end();
+  if (!(await closeSession(id))) return res.status(404).end();
   res.json({ ok: true });
 });
 
@@ -762,19 +778,23 @@ app.delete('/api/recent/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Resume: start a closed session again on the same conversation. Throws with .code for the reply.
+async function resumeSession(id) {
+  const m = loadMeta()[id];
+  if (!m) throw Object.assign(new Error('Unknown session.'), { code: 404 });
+  if ((await liveSessions()).has(id)) return id; // already running
+  if (!fs.existsSync(m.cwd)) throw Object.assign(new Error(`Folder no longer exists: ${m.cwd}`), { code: 400 });
+  const args = m.sessionId && UUID_RE.test(m.sessionId) ? ['--resume', m.sessionId] : [];
+  await startSession(m.name, m.cwd, args, { reuseId: id, sessionId: m.sessionId });
+  return id;
+}
 app.post('/api/sessions/:id/resume', async (req, res) => {
   try {
     const { id } = req.params;
     if (!ID_RE.test(id)) return res.status(400).end();
-    const m = loadMeta()[id];
-    if (!m) return res.status(404).json({ error: 'Unknown session.' });
-    if ((await liveSessions()).has(id)) return res.json({ id }); // already running
-    if (!fs.existsSync(m.cwd)) return res.status(400).json({ error: `Folder no longer exists: ${m.cwd}` });
-    const args = m.sessionId && UUID_RE.test(m.sessionId) ? ['--resume', m.sessionId] : [];
-    await startSession(m.name, m.cwd, args, { reuseId: id, sessionId: m.sessionId });
-    res.json({ id });
+    res.json({ id: await resumeSession(id) });
   } catch (e) {
-    res.status(500).json({ error: String(e.stderr || e.message || e) });
+    res.status(e.code || 500).json({ error: String(e.stderr || e.message || e) });
   }
 });
 
@@ -1704,6 +1724,11 @@ lab = mountLab(app, {
   HOME, ROOT, ISOLATED, SNAP_DIR, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, sendToSession, startSession, forgetSession,
   paneTail: (id) => paneState.get(id)?.tail || '',
   sendKeys: (id, ...keys) => tmux('send-keys', '-t', id, ...keys),
+});
+groups = mountGroups(app, {
+  // deriveStatus as the card shows it: background work counts as working, so a message waits for it
+  HOME, loadMeta, liveSessions, pollPane, deriveStatus: statusOf, sendToSession, closeSession, resumeSession,
+  paneTail: (id) => paneState.get(id)?.tail || '',
 });
 const version = mountVersion(app, {
   HOME, ROOT, PORT, ISOLATED, SAFE, dataFormat, availability: lab.availability, getBuild: lab.getBuild, saveBuilds: lab.saveBuilds,

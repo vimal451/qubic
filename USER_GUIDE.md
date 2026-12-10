@@ -7,7 +7,7 @@ What everything on screen means and how to use it.
 
 ## 1. The home screen
 
-- **Top dock** — one tab per running session, showing its buddy, name and context %. Click to jump straight in.
+- **Top dock** — one tab per running session, showing its buddy and name; the line under it shows how full its context is (hover for the exact %). Click to jump straight in.
 - **Cards** — one per running session (the main area).
 - **Recent** — sessions you closed. Resume them any time.
 - **Running elsewhere** — Claude sessions started in other terminals. Adopt them to manage them here.
@@ -252,6 +252,23 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 
 - **Make a recipe** saves the idea, what changed and screenshots in a folder you can send. Someone else chooses **Start from a recipe…** and their Lab rebuilds it in their own Qubic.
 - **Push** sends the branch to a repository you choose, after you have read the changes and the secret scan has run. If you cannot push to the original, add your fork. Then open the pull request page. Nothing is sent until you click **Push**.
+
+## 5d. Groups
+
+Like tab groups in a browser, a group keeps related sessions together and takes the space of one card.
+
+- **Make a group:** drag a card onto another card, or use the group button on a card (next to rename), then **New group with…**. Qubic asks for the group's name and colour first.
+- **Add to a group:** drag a card onto the group's card, or pick the group from a card's group button.
+- **Take one out:** open the group and drag the card out onto the empty space around the cards, or pick **Remove from group**. A group left with one session goes away.
+- **Open and close:** a group is one card, the same size as the others, listing its sessions (the ones that need you first) and a short summary ("1 needs you · 2 working"). Click a session in the list to open it. Click the card to open the group: the card stays where it is and its sessions slide open in a drawer under that row, as full cards. Click the card again, or the arrow in the drawer, to slide it shut. Opening another group in the same row closes the first. A group with a session that needs you is highlighted even when closed. Qubic remembers which groups are open.
+- **Colours:** a group's colour is a small dot and a thin edge on its card, in soft shades that never look like Qubic's yellow (needs you), green (working) or red (problems).
+- **Shared notes and rules:** every group has notes (**Notes** on the open group, or **⋯**). Write the rules all its sessions should follow under **Shared rules** (for example the code style, the branch, files not to touch); sessions add short notes for each other under **Notes**. Each session is told where the notes are when it starts. When you make a group, **Tell these sessions…** (on by default) also sends running sessions a short message about them once they are idle, and so does adding a session to the group later.
+- **⋯ on a group:** rename, pick a colour, open or close, notes, close all its sessions, or **Ungroup** (the sessions stay, just not grouped; the group's notes are deleted).
+- **View a group alone:** **View alone** (on the group's card, its heading, or in **⋯**) shows only that group's sessions, as full cards, with its notes and options at the top. **← All sessions** or Esc goes back.
+- **The tabs at the top** work like browser tab groups: a group is one tab with its colour's dot. Click it to show its sessions' tabs after it; click again to hide them. This is separate from opening the group on the home screen. While its tabs are hidden, the session you are in is named on the group's tab. On a phone the tabs have their own row under the header.
+- **Closed groups:** when every session in a group is closed, the group is one row under Recent with **Resume group**, which brings them all back. **×** on that row ungroups it.
+
+A session is in one group at a time. Groups are kept by Qubic, so they look the same on every device.
 
 ## 6. Usage limits (bottom right)
 
