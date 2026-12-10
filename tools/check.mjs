@@ -11,6 +11,7 @@ import { ROOT, startMock, sleep } from './mock.mjs';
 import { launch } from './chrome.mjs';
 import { checkLab } from './check-lab.mjs';
 import { checkKeep } from './check-keep.mjs';
+import { checkGroups } from './check-groups.mjs';
 import { sameFileClashes } from '../server/samefile.js';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
@@ -423,6 +424,8 @@ try {
     console.log('4. Lab');
     await checkLab({ step, assert, second: mock, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
     await checkKeep({ step, assert, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
+    console.log('5. Groups');
+    await checkGroups({ step, assert, mock, page, out, inspect, openHome, sizes: SIZES, takeProblems: page.takeProblems, fail, ok });
   }
 } catch (e) {
   if (!e.quick) fail('check', e.message);

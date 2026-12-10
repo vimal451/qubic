@@ -6,8 +6,8 @@ Plain JavaScript, no build step. Edit a file, then refresh the browser (front en
 
 | Path | What it is |
 |---|---|
-| `server/` | Node + Express. `index.js` starts everything; `flows.js`, `relay.js`, `indexer.js` are features. |
-| `public/` | Classic browser scripts sharing one global scope, loaded in this order: `prefs.js`, `app.js`, `features.js`, `flows.js`, `indexview.js`. Styles in `style.css`. |
+| `server/` | Node + Express. `index.js` starts everything; `flows.js`, `relay.js`, `indexer.js`, `groups.js` (groups) are features. `firstmessage.js` sends a session a message once Claude is ready (Lab, and telling sessions about their group). |
+| `public/` | Classic browser scripts sharing one global scope, loaded in this order: `prefs.js`, `app.js`, `features.js`, `flows.js`, `indexview.js`, `groups.js`. Styles in `style.css`. |
 | `bin/` | Launchers, the status line wrapper and the code index command line. |
 | `tools/` | `mock.mjs`, `chrome.mjs`, `check.mjs`, `check-lab.mjs`. |
 
@@ -43,6 +43,10 @@ node tools/mock.mjs --default  # the same, looking like an everyday copy
 ```
 
 The real server runs on invented data: its own home folder, data folder, tmux socket directory and port, with a fake `claude` and a fake process list. Ctrl+C removes it all. New fixtures go in `fixtures()`.
+
+## Groups
+
+`server/groups.js` and `public/groups.js`. Groups are in `$QUBIC_HOME/groups.json` (`{ id, name, color, open, tell, members: [session ids] }`); a session is in at most one group, and a group with fewer than two sessions is removed. Every group has notes at `$QUBIC_HOME/groups/<group id>/notes.md` with a "Shared rules" section: a member starts with `--add-dir` for that folder and a short brief pointing at it (`groups.launch()`), and with `tell` running members are sent the same as a message once idle (`server/firstmessage.js`, which waits on the status the card shows). `/api/state` lists grouped sessions after the others, in group order, gives each session `group: { id }`, and includes `groups`. On the page a group is one `.gcard`; when open, `placeDrawers()` puts a `.gdrawer` (a CSS subgrid across the row, so its cards keep the page's columns) right after the last card of that card's row, and `toggleOpen()` slides it (the 2-second redraw waits meanwhile, `groupsBusy()`). Group colours are deliberately soft (`GROUP_COLORS`); drag and drop uses the HTML5 drag events on `#active`. Which groups show their tabs in the dock is kept in the browser (`localStorage 'qubic.dockGroups'`); viewing one group alone is `sessionStorage 'qubic.groupAlone'` (`groupAlone()` replaces the home screen's content). Checks: `tools/check-groups.mjs`.
 
 ## Lab
 

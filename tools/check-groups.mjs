@@ -1,0 +1,235 @@
+// Groups checks for `npm run check`, in the sandbox with the fake claude, which records how each
+// session was started (runs/<id>.args) and every line typed into it (runs/<id>.inbox). Groups: made
+// by dropping a card on another (after naming it), one card that opens a drawer, shared notes and
+// rules, changed by dragging.
+import fs from 'node:fs';
+import path from 'node:path';
+import { sleep } from './mock.mjs';
+
+export async function checkGroups({ step, assert, mock, page, out, inspect, openHome, sizes, takeProblems, fail, ok }) {
+  const call = async (method, url, body) => {
+    const r = await fetch(mock.url + url, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const state = async () => (await call('GET', '/api/state')).body;
+  const until = async (what, fn, ms = 20000) => {
+    const end = Date.now() + ms;
+    for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await sleep(250); }
+  };
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+  const runs = path.join(mock.dir, 'runs');
+  const args = (id) => read(path.join(runs, `${id}.args`)).split('\n');
+  const after = (id, flag) => { const a = args(id); const i = a.indexOf(flag); return i < 0 ? null : a[i + 1]; };
+  // The brief is one argument over several lines: everything after the flag.
+  const brief = (id) => { const a = args(id); const i = a.indexOf('--append-system-prompt'); return i < 0 ? '' : a.slice(i + 1).join('\n'); };
+  const inbox = (id) => read(path.join(runs, `${id}.inbox`));
+  const groupOf = async (sid) => (await state()).groups.find((g) => g.members.includes(sid)) || null;
+  const project = mock.world.playground;
+  const live = async () => new Set((await state()).sessions.map((s) => s.id));
+  // A drag and drop on the home screen, as the browser sends it.
+  const drag = (from, to) => page.js(`(() => {
+    const a = document.querySelector(${JSON.stringify(from)}), b = document.querySelector(${JSON.stringify(to)});
+    if (!a || !b) return 'missing ' + (a ? ${JSON.stringify(to)} : ${JSON.stringify(from)});
+    const dt = new DataTransfer(), ev = (t, el) => el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    ev('dragstart', a); ev('dragover', b); ev('drop', b); ev('dragend', a);
+    return '';
+  })()`);
+  const homeShows = (expr, what) => page.waitFor(expr, what);
+  let pair = null; // a group of two made-up sessions
+
+  // ---------- groups ----------
+  await step('a group needs two known sessions; one is made from two', async () => {
+    for (const [what, members] of [['one session', ['sdemo003']], ['an unknown session', ['sdemo003', 'sdemo999']]]) {
+      assert((await call('POST', '/api/groups', { members })).status === 400, `a group of ${what} was made`);
+    }
+    const r = await call('POST', '/api/groups', { members: ['sdemo003', 'sdemo004'], name: 'Docs and app', color: '#8fb5a6' });
+    assert(r.status === 200 && r.body.id, `create answered ${r.status} ${r.body.error || ''}`);
+    const g = (await state()).groups.find((x) => x.id === r.body.id);
+    assert(g && g.name === 'Docs and app' && !g.open && g.color === '#8fb5a6', `the new group is wrong: ${JSON.stringify(g)}`);
+    const s = await state();
+    assert(s.sessions.filter((x) => x.group?.id === g.id).length === 2, 'its sessions are not marked with the group');
+    const firstGrouped = s.sessions.findIndex((x) => x.group);
+    assert(s.sessions.slice(firstGrouped).every((x) => x.group), 'grouped sessions are not listed together after the others');
+    pair = g.id;
+    const notes = (await call('GET', `/api/groups/${pair}/notes`)).body;
+    assert(/## Shared rules/.test(notes.text) && /## Notes/.test(notes.text), 'a plain group has no shared notes and rules');
+    // running sessions are told about the notes and rules once they are idle
+    for (const id of ['sdemo003', 'sdemo004']) await until(`${id} to be told about the group`, () => inbox(id).includes(notes.path));
+    assert(/Shared rules/.test(inbox('sdemo004')) && inbox('sdemo004').split(notes.path).length === 2, 'the session was not told to follow the shared rules, or was told twice');
+    assert((await call('PATCH', `/api/groups/${pair}`, { color: 'red' })).status === 400, 'an unknown colour was taken');
+    assert((await call('PATCH', `/api/groups/${pair}`, { name: '  ' })).status === 400, 'an empty name was taken');
+  });
+
+  await step('a group is one card; clicking opens a drawer under its row; the dock has one tab for it', async () => {
+    await openHome(page, mock.url);
+    await homeShows(`document.querySelector('.gcard[data-group="${pair}"]')`, 'the group card');
+    const seen = await page.js("[...document.querySelectorAll('#active .card[data-id]')].map((c) => c.dataset.id)");
+    assert(!seen.includes('sdemo003') && !seen.includes('sdemo004'), 'a closed group\'s sessions are shown as cards');
+    const tabs = await page.js("[...document.querySelectorAll('#dock .chip')].map((c) => c.textContent)");
+    assert(tabs.filter((t) => /Docs and app/.test(t)).length === 1 && !tabs.some((t) => /docs-site|search-bug/.test(t)), `dock: ${tabs.join(' | ')}`);
+    // opening: the card stays where it is, and its sessions open in a drawer under its row
+    const where = `(() => { const r = document.querySelector('.gcard[data-group="${pair}"]').getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top); })()`;
+    const before = await page.js(where);
+    await page.js(`document.querySelector('.gcard[data-group="${pair}"]').click()`);
+    await homeShows(`document.querySelectorAll('.gdrawer[data-group="${pair}"] .card[data-id]').length === 2`, 'the open group');
+    assert(await page.js(where) === before, `the group card moved when it opened (${before} → ${await page.js(where)})`);
+    assert(await page.js(`(() => {
+      const c = document.querySelector('.gcard[data-group="${pair}"]'), d = document.querySelector('.gdrawer[data-group="${pair}"]');
+      const row = [...document.querySelectorAll('#activeGrid > :not(.gdrawer)')].filter((x) => Math.abs(x.offsetTop - c.offsetTop) < 4);
+      return d.previousElementSibling === row[row.length - 1] && d.offsetTop > c.offsetTop + c.offsetHeight - 2;
+    })()`), 'the drawer is not right under the group card\'s row');
+    assert((await state()).groups.find((x) => x.id === pair).open, 'opening is not remembered');
+    const tabs2 = await page.js("[...document.querySelectorAll('#dock .chip')].map((c) => c.textContent)");
+    assert(tabs2.filter((t) => /Docs and app/.test(t)).length === 1 && !tabs2.some((t) => /docs-site|search-bug/.test(t)), `opening the group on the home screen spread it out in the dock: ${tabs2.join(' | ')}`);
+    // its tab shows and hides the group's own tabs, as in a browser, without touching the home screen
+    await page.js("document.querySelector('#dock .gchip').click()");
+    await homeShows("[...document.querySelectorAll('#dock .chip.ingroup')].map((c) => c.textContent).join() .match(/search-bug|docs-site/g)?.length === 2", 'the group\'s tabs in the dock');
+    await page.js("document.querySelector('#dock .gchip').click()");
+    await homeShows("!document.querySelector('#dock .chip.ingroup')", 'the group\'s tabs to hide');
+    assert(await page.js(`!!document.querySelector('.gdrawer[data-group="${pair}"]')`), 'the dock tab changed the home screen');
+    // one group alone: only its cards, then back to everything
+    await page.js(`document.querySelector('.gdrawer[data-group="${pair}"] .gp-alone').click()`);
+    await homeShows("document.getElementById('groupAloneBack')", 'the group alone');
+    const alone = await page.js("[...document.querySelectorAll('#active .card[data-id]')].map((c) => c.dataset.id).sort().join()");
+    assert(alone === 'sdemo003,sdemo004', `viewing the group alone shows ${alone}`);
+    assert(await page.js("getComputedStyle(document.getElementById('recent')).display === 'none'"), 'Recent is shown while viewing a group alone');
+    await page.js("document.getElementById('groupAloneBack').click()");
+    await homeShows(`document.querySelector('.gdrawer[data-group="${pair}"]') && document.querySelector('#active .card[data-id="sdemo001"]')`, 'every session again');
+    await page.js(`document.querySelector('.gdrawer[data-group="${pair}"] .gp-fold').click()`);
+    await homeShows(`document.querySelector('.gcard[data-group="${pair}"]')`, 'the group closed again');
+  });
+
+  await step('drag a card onto a group to add it, out of it to take it out, onto another card to group them', async () => {
+    let miss = await drag('.card[data-id="sdemo001"]', `.gcard[data-group="${pair}"]`);
+    assert(!miss, miss);
+    await until('the card to join the group', async () => (await groupOf('sdemo001'))?.id === pair);
+    const pairNotes = (await call('GET', `/api/groups/${pair}/notes`)).body.path;
+    await until('the new member to be told about the group', () => inbox('sdemo001').includes(pairNotes));
+    await homeShows(`!document.querySelector('#active .card[data-id="sdemo001"]') && document.querySelector('.gcard[data-group="${pair}"] .g-count').textContent === '3'`, 'the group card to count 3');
+    await page.js(`document.querySelector('.gcard[data-group="${pair}"]').click()`);
+    await homeShows(`document.querySelector('.gdrawer[data-group="${pair}"] .card[data-id="sdemo001"]')`, 'the card inside the open group');
+    miss = await drag('.card[data-id="sdemo001"]', '#activeGrid');
+    assert(!miss, miss);
+    await until('the card to leave the group', async () => !(await groupOf('sdemo001')));
+    await homeShows("document.querySelector('#activeGrid > .card[data-id=\"sdemo001\"]')", 'the card back outside the group');
+    miss = await drag('.card[data-id="sdemo002"]', '.card[data-id="sdemo001"]');
+    assert(!miss, miss);
+    // a new group asks for its name first; no name, no group
+    await homeShows("document.getElementById('groupName')?.open", 'the new group\'s name to be asked');
+    await page.js("document.getElementById('groupNameOk').click()");
+    assert(/name/i.test(await page.js("document.querySelector('#groupName .err').textContent")), 'a group without a name was allowed');
+    assert(!(await groupOf('sdemo002')), 'the group was made before it had a name');
+    await page.js("document.getElementById('groupNameText').value = 'Web'; document.getElementById('groupTell').checked = false; document.getElementById('groupNameOk').click()");
+    const g2 = await until('a new group of the two', () => groupOf('sdemo002'));
+    await sleep(2500);
+    const webNotes = (await call('GET', `/api/groups/${g2.id}/notes`)).body.path;
+    assert(!inbox('sdemo001').includes(webNotes), 'a session was told about a group when Tell was unticked');
+    assert(g2.name === 'Web' && g2.members.includes('sdemo001') && g2.id !== pair && g2.color !== (await state()).groups.find((x) => x.id === pair).color, 'the new group is wrong or has the same colour');
+    // one left in a plain group: the group goes
+    assert((await call('DELETE', `/api/groups/${g2.id}/members/sdemo002`)).status === 200, 'leave failed');
+    const s = await state();
+    assert(!s.groups.some((x) => x.id === g2.id) && !s.sessions.find((x) => x.id === 'sdemo001').group, 'a group of one was kept');
+    // the card's group button lists the groups to move to
+    await homeShows("document.querySelector('#activeGrid > .card[data-id=\"sdemo001\"] .gb')", 'the card shown on its own again');
+    await page.js("document.querySelector('.card[data-id=\"sdemo001\"] .gb').click()");
+    await homeShows("document.querySelector('.gmenu')", 'the group menu');
+    const items = await page.js("[...document.querySelectorAll('.gmenu .gm-item')].map((b) => b.textContent)");
+    assert(items.includes('Docs and app'), `the group menu lacks the group: ${items.join(', ')}`);
+    await page.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+  });
+
+  await step('a closed group is one row under Recent, and Resume group brings its sessions back with the notes', async () => {
+    const notes = (await call('GET', `/api/groups/${pair}/notes`)).body;
+    assert(!path.relative(project, notes.path).match(/^[^.]/) && fs.existsSync(notes.path), `notes are inside a project: ${notes.path}`);
+    const put = await call('PUT', `/api/groups/${pair}/notes`, { text: `${notes.text}\nChecked.\n` });
+    assert(put.status === 200 && read(notes.path).includes('Checked.'), 'notes could not be saved');
+    assert((await call('POST', `/api/groups/${pair}/close`)).status === 200, 'close failed');
+    const running = await live();
+    assert(!running.has('sdemo003') && !running.has('sdemo004'), 'a session is still running after Close');
+    const s = await state();
+    assert(['sdemo003', 'sdemo004'].every((id) => s.recent.some((r) => r.id === id && r.group?.id === pair)), 'closed sessions are not under Recent with their group');
+    await openHome(page, mock.url);
+    await homeShows("document.querySelector('.grouprow')", 'the closed group under Recent');
+    const rows = await page.js("[...document.querySelectorAll('#recent .row')].map((r) => r.querySelector('.n').textContent)");
+    assert(rows.filter((n) => /Docs and app/.test(n)).length === 1, `the group is not one row under Recent: ${rows.join(', ')}`);
+    for (const id of ['sdemo003', 'sdemo004']) fs.rmSync(path.join(runs, `${id}.args`), { force: true });
+    await page.js("[...document.querySelectorAll('.grouprow button')].find((b) => b.textContent === 'Resume group').click()");
+    for (const id of ['sdemo003', 'sdemo004']) await until(`${id} to start again`, () => args(id).length > 2);
+    // back with the group's notes and rules, in its own permission mode, with the notes folder open to it
+    assert(/grouped as "Docs and app"[\s\S]*## Shared rules/.test(brief('sdemo003')), 'a session came back without the group\'s notes');
+    assert(after('sdemo003', '--permission-mode') === null, 'a group put its session in another permission mode');
+    assert(args('sdemo004').includes(path.dirname(notes.path)), 'the notes folder is not open to the group\'s sessions');
+    const r2 = await live();
+    assert(r2.has('sdemo003') && r2.has('sdemo004'), 'a session did not come back');
+  });
+
+  // The screens: a closed group card and its menu, an open group's drawer with Notes, the group alone,
+  // its dock tab and the New group dialog.
+  const web = (await call('POST', '/api/groups', { members: ['sdemo001', 'sdemo002'], name: 'Web', tell: false })).body.id;
+  for (const [w, h] of sizes) {
+    const size = `${w}x${h}`;
+    const problems = [];
+    try {
+      await page.resize(w, h);
+      await call('PATCH', `/api/groups/${web}`, { open: true });
+      await call('PATCH', `/api/groups/${pair}`, { open: false });
+      await openHome(page, mock.url);
+      await page.waitFor(`document.querySelector('.gcard[data-group="${pair}"]') && document.querySelector('.gdrawer[data-group="${web}"]')`, 'the groups');
+      // the tabs at the top show no context percentage (the line under each tab does)
+      if (await page.js("[...document.querySelectorAll('#dock .chip:not(.gchip)')].some((c) => /%/.test(c.textContent) || c.querySelector('.pct'))")) problems.push('a dock tab shows a percentage');
+      await page.js(`document.querySelector('.gcard[data-group="${pair}"]').scrollIntoView({ block: 'center' })`);
+      // ⋯ shows on hover, when the card has focus, and always on touch screens; here by focusing the card
+      await page.js(`document.querySelector('.gcard[data-group="${pair}"]').focus()`);
+      await sleep(300); // it fades in
+      if (!await page.js(`getComputedStyle(document.querySelector('.gcard[data-group="${pair}"] .g-more')).opacity > 0.9`)) problems.push('the group\'s ⋯ does not show when focused');
+      problems.push(...await page.js(`(${inspect})(['.gcard[data-group="${pair}"] .g-name', '.gcard[data-group="${pair}"] .g-more', '.gcard[data-group="${pair}"] .g-row', '.gcard[data-group="${pair}"] .g-sum'], { vertical: true })`));
+      // a group card is as tall as the cards beside it; an open group's cards as wide as the others
+      problems.push(...await page.js(`(() => {
+        const out = [], g = document.querySelector('.gcard[data-group="${pair}"]').getBoundingClientRect();
+        for (const c of document.querySelectorAll('#activeGrid > .card')) {
+          const r = c.getBoundingClientRect();
+          if (Math.abs(r.top - g.top) < 2 && Math.abs(r.height - g.height) > 1) out.push('a group card is ' + Math.round(g.height) + 'px tall beside a ' + Math.round(r.height) + 'px card');
+        }
+        const loose = document.querySelector('#activeGrid > .card[data-id]'), inner = document.querySelector('.gdrawer .card[data-id]');
+        if (loose && inner && Math.abs(loose.offsetWidth - inner.offsetWidth) > 1) out.push('cards in an open group are ' + inner.offsetWidth + 'px wide, others ' + loose.offsetWidth + 'px');
+        return out;
+      })()`));
+      await page.js(`document.querySelector('.gcard[data-group="${pair}"] .g-more').click()`);
+      await page.waitFor("document.querySelector('.gmenu .gm-name')", 'the group options');
+      problems.push(...await page.js(`(${inspect})(['.gmenu .gm-name', '.gmenu .gm-sw', '.gmenu .gm-bad'], { vertical: true })`));
+      await page.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+      await page.js(`document.querySelector('.gdrawer[data-group="${web}"]').scrollIntoView({ block: 'start' })`);
+      problems.push(...await page.js(`(${inspect})(['.gdrawer[data-group="${web}"] .gp-head .g-name', '.gdrawer[data-group="${web}"] .gp-acts button'], { vertical: true })`));
+      await page.js(`[...document.querySelectorAll('.gdrawer[data-group="${web}"] .gp-acts button')].find((b) => b.textContent === 'Notes').click()`);
+      await page.waitFor("document.getElementById('groupNotesText')", 'the group notes');
+      problems.push(...await page.js(`(${inspect})(['#groupNotesText', '#groupNotes .solid'], { vertical: true })`));
+      await page.js("document.getElementById('groupNotes').close()");
+      await page.js(`viewGroupAlone(${JSON.stringify(web)})`);
+      await page.waitFor("document.getElementById('groupAloneBack')", 'a group alone');
+      problems.push(...await page.js(`(${inspect})(['#groupAloneBack', '.galone-bar .g-name', '.galone-bar .gp-acts button', '.galone .card .name'], { vertical: true })`));
+      await page.js("viewGroupAlone(null)");
+      await page.js("document.querySelector('#dock .gchip').scrollIntoView({ inline: 'start', block: 'nearest' }); document.querySelector('#dock .gchip').click()");
+      problems.push(...await page.js(`(${inspect})(['#dock .gchip'], {})`));
+      await page.js("document.querySelector('#dock .gchip').click()");
+      await page.js("openNewGroup(['sdemo001', 'sdemo002'])");
+      await page.waitFor("document.getElementById('groupNameOk')", 'the New group dialog');
+      problems.push(...await page.js(`(${inspect})(['#groupNameText', '#groupName .gm-sw', '#groupTell', '#groupNameOk'], { vertical: true })`));
+      await page.js("document.getElementById('groupName').close()");
+    } catch (e) { problems.push(e.message.split('\n')[0]); }
+    problems.push(...takeProblems());
+    await page.screenshot(path.join(out, `${size}-groups.png`));
+    for (const p of problems) fail(`${size} groups`, p);
+    if (!problems.length) ok(`group card and menu, open group, notes, group alone, dock tab and New group at ${size}`);
+  }
+
+  await step('ungrouping leaves ordinary sessions and deletes the group\'s notes', async () => {
+    const notes = (await call('GET', `/api/groups/${web}/notes`)).body.path;
+    const pairNotes = (await call('GET', `/api/groups/${pair}/notes`)).body.path;
+    assert((await call('DELETE', `/api/groups/${web}`)).status === 200, 'ungroup failed');
+    assert((await call('DELETE', `/api/groups/${pair}`)).status === 200, 'ungroup failed');
+    const s = await state();
+    assert(!s.groups.length, 'a group is still listed');
+    assert(['sdemo001', 'sdemo002', 'sdemo003', 'sdemo004'].every((id) => !s.sessions.find((x) => x.id === id)?.group), 'sessions still show a group');
+    assert(!fs.existsSync(notes) && !fs.existsSync(pairNotes), 'group notes were kept');
+  });
+}

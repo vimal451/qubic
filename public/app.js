@@ -7,6 +7,7 @@ const el = (tag, cls, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
+const SVG_GROUP = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.8" y="4.6" width="9" height="9" rx="2"/><path d="M5 2.4h7.2a2 2 0 0 1 2 2v7.2"/></svg>';
 const SVG_X = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>';
 
 const SVG_I = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4.2"/><circle cx="8" cy="4.9" r=".5" fill="currentColor"/></svg>';
@@ -233,7 +234,6 @@ function renderInstance() {
 // ---------- rendering: home ----------
 function render() {
   const { sessions, recent, external } = state;
-  sel = Math.min(sel, Math.max(0, sessions.length - 1));
   const none = !sessions.length && !recent.length && !external.length;
   $('empty').classList.toggle('hidden', !none);
 
@@ -259,16 +259,22 @@ function stateEl(s) {
 const markClass = (s) => (s.status === 'waiting' ? ' needs-you' : typeof unseenDone === 'function' && unseenDone(s.id) && s.status !== 'working' ? ' unseen-done' : '');
 
 function renderDock() {
-  $('dock').replaceChildren(...state.sessions.map((s, i) => {
+  const shown = new Set();
+  $('dock').replaceChildren(...state.sessions.flatMap((s, i) => {
+    // A group, as in a browser's tab strip: its colour on each tab, and while closed one tab for all.
+    const g = s.group && typeof groupById === 'function' ? groupById(s.group.id) : null;
+    const lead = g && !shown.has(g.id) ? (shown.add(g.id), dockGroupChip(g)) : null;
+    // a group is one tab; click it to show its sessions' tabs after it, as in a browser
+    if (g && !dockOpen(g.id)) return lead ? [lead] : [];
     const c = el('button', `chip${s.id === openId ? ' active' : ''}${markClass(s)}`);
-    c.append(el('i', 'chip-dot'), buddyEl(s, 18), el('span', null, s.name),
-      el('span', 'pct', s.contextPct == null ? '' : `${Math.round(s.contextPct)}%`));
+    if (g) { c.classList.add('ingroup'); c.style.setProperty('--gc', g.color); }
+    c.append(el('i', 'chip-dot'), buddyEl(s, 18), el('span', null, s.name)); // the line under it shows how full the context is
     const mini = el('div', 'mini');
     const i2 = el('i'); i2.style.width = `${Math.min(100, s.contextPct ?? 0)}%`;
     mini.append(i2); c.append(mini);
-    c.title = `${s.name} · ${combo.label(`Alt+Digit${i + 1}`)}`;
+    c.title = `${s.name}${s.contextPct == null ? '' : ` · context ${Math.round(s.contextPct)}% full`} · ${combo.label(`Alt+Digit${i + 1}`)}`;
     c.onclick = () => openSession(s.id);
-    return c;
+    return lead ? [lead, c] : [c];
   }));
 }
 
@@ -309,73 +315,108 @@ function quickAnswer(s) {
   return box;
 }
 
-function renderActive() {
+function sessionCard(s, i) {
+  const c = el('div', 'card');
+  c.tabIndex = 0;
+  c.dataset.id = s.id;
+  c.dataset.nav = '';
+  c.draggable = true; // drop it on another card to group them (groups.js)
+  if (!seenCards.has(s.id)) { seenCards.add(s.id); c.classList.add('enter'); c.style.setProperty('--i', i); }
+  const head = el('div', 'head');
+  const titles = el('div', 'titles');
+  const nm = el('div', 'name', s.name);
+  titles.append(nm, el('div', 'path', shortPath(s.cwd)));
+  head.append(buddyEl(s, 30), titles, stateEl(s));
+  c.className += markClass(s);
+  const x = el('button', 'x'); x.innerHTML = SVG_X; x.title = 'Close (keeps it under Recent)';
+  x.onclick = (e) => { e.stopPropagation(); closeSession(s); };
+  const ib = el('button', 'ib'); ib.innerHTML = SVG_I; ib.title = 'Project info';
+  ib.onclick = (e) => { e.stopPropagation(); openInfo(s.id); };
+  const rb = el('button', 'ib rb'); rb.innerHTML = SVG_PEN; rb.title = 'Rename';
+  rb.onclick = (e) => { e.stopPropagation(); renameInline(nm, s.id, s.name); };
+  const ctx = el('div', 'ctx');
+  ctx.append(el('b', null, s.contextPct == null ? '—' : `${Math.round(s.contextPct)}%`), el('span', null, 'context'));
+  const ctxRight = el('div', 'ctx-r');
+  if (typeof cardModeMenu === 'function') {
+    const mode = MODES[s.mode] ? s.mode : 'default';
+    const mt = el('button', 'modetag'); mt.type = 'button';
+    mt.append(el('i', `md md-${mode}`), MODES[mode].short || 'manual');
+    mt.disabled = s.status === 'waiting';
+    mt.title = s.status === 'waiting' ? "Answer Claude's question first" : `${MODES[mode].label}: ${MODES[mode].hint}. Click to change.`;
+    mt.onclick = (e) => { e.stopPropagation(); cardModeMenu(mt, s); };
+    ctxRight.append(mt);
+  }
+  if (typeof compactButton === 'function') { const cb = compactButton(s, true); if (cb) ctxRight.append(cb); }
+  if (ctxRight.childNodes.length) ctx.append(ctxRight);
+  const foot = el('div', 'foot');
+  [[s.branch, 'br'], [[s.model, s.effort].filter(Boolean).join(' '), 'md1'], [s.cost == null ? null : `$${s.cost.toFixed(2)}`, 'cs']]
+    .filter(([t]) => t).forEach(([t, cls]) => foot.append(el('span', cls, t)));
+  foot.title = [s.branch, [s.model, s.effort].filter(Boolean).join(' '), s.cost == null ? null : `$${s.cost.toFixed(2)}`].filter(Boolean).join(' · ');
+  const time = el('div', 'time');
+  time.innerHTML = SVG_CLOCK;
+  time.title = 'Active time in this conversation (gaps over 10 min are not counted)';
+  const tb = el('b', null, dur(s.activeMs));
+  time.append(tb, el('span', null, 'active'));
+  if (s.todayMs != null) time.append(el('span', 'sep', '·'), el('span', null, `${dur(s.todayMs)} today`));
+  if (typeof groupMenuFor === 'function') {
+    const gb = el('button', 'ib gb'); gb.innerHTML = SVG_GROUP; gb.title = s.group ? 'Group: move or leave' : 'Add to a group';
+    gb.onclick = (e) => { e.stopPropagation(); groupMenuFor(gb, s); };
+    c.append(gb);
+  }
+  c.append(rb, ib, x, head, ctx, track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }), time, foot);
+  if (s.sameFile?.length) {
+    const sf = el('button', 'samefile'); sf.type = 'button';
+    sf.innerHTML = WARN_ICON; sf.append(el('span', null, sameFileText(s.sameFile)));
+    sf.title = sameFileTitle(s.sameFile);
+    sf.onclick = (e) => { e.stopPropagation(); openSession(s.sameFile[0].with[0].id); };
+    c.append(sf);
+  }
+  if (s.status === 'waiting' && s.prompt) c.append(quickAnswer(s));
+  c.onclick = () => openSession(s.id);
+  c.onkeydown = (e) => { if (e.key === 'Enter') openSession(s.id); };
+  return c;
+}
+
+function renderActive(force) {
   const host = $('active');
+  if (document.body.classList.contains('dragging')) return; // a redraw would drop the card being dragged
+  if (!force && typeof groupsBusy === 'function' && groupsBusy()) return; // a group's drawer is sliding
+  const alone = typeof groupAlone === 'function' ? groupAlone() : null;
+  document.body.classList.toggle('gfocus', !!alone);
+  if (alone) { host.replaceChildren(...alone); afterActive(); return; }
   if (!state.sessions.length) { host.replaceChildren(); return; }
-  const grid = el('div', 'grid');
+  // Sessions without a group as cards; a group as one card, its drawer under the row when open
+  // (groups.js). The server lists a group's sessions together, after the others.
+  const grid = el('div', 'grid'); grid.id = 'activeGrid';
+  let last = null;
   state.sessions.forEach((s, i) => {
-    const c = el('div', `card${kbd && i === sel && !openId ? ' sel' : ''}`);
-    c.tabIndex = 0;
-    c.dataset.id = s.id;
-    if (!seenCards.has(s.id)) { seenCards.add(s.id); c.classList.add('enter'); c.style.setProperty('--i', i); }
-    const head = el('div', 'head');
-    const titles = el('div', 'titles');
-    const nm = el('div', 'name', s.name);
-    titles.append(nm, el('div', 'path', shortPath(s.cwd)));
-    head.append(buddyEl(s, 30), titles, stateEl(s));
-    c.className += markClass(s);
-    const x = el('button', 'x'); x.innerHTML = SVG_X; x.title = 'Close (keeps it under Recent)';
-    x.onclick = (e) => { e.stopPropagation(); closeSession(s); };
-    const ib = el('button', 'ib'); ib.innerHTML = SVG_I; ib.title = 'Project info';
-    ib.onclick = (e) => { e.stopPropagation(); openInfo(s.id); };
-    const rb = el('button', 'ib rb'); rb.innerHTML = SVG_PEN; rb.title = 'Rename';
-    rb.onclick = (e) => { e.stopPropagation(); renameInline(nm, s.id, s.name); };
-    const ctx = el('div', 'ctx');
-    ctx.append(el('b', null, s.contextPct == null ? '—' : `${Math.round(s.contextPct)}%`), el('span', null, 'context'));
-    const ctxRight = el('div', 'ctx-r');
-    if (typeof cardModeMenu === 'function') {
-      const mode = MODES[s.mode] ? s.mode : 'default';
-      const mt = el('button', 'modetag'); mt.type = 'button';
-      mt.append(el('i', `md md-${mode}`), MODES[mode].short || 'manual');
-      mt.disabled = s.status === 'waiting';
-      mt.title = s.status === 'waiting' ? "Answer Claude's question first" : `${MODES[mode].label}: ${MODES[mode].hint}. Click to change.`;
-      mt.onclick = (e) => { e.stopPropagation(); cardModeMenu(mt, s); };
-      ctxRight.append(mt);
-    }
-    if (typeof compactButton === 'function') { const cb = compactButton(s, true); if (cb) ctxRight.append(cb); }
-    if (ctxRight.childNodes.length) ctx.append(ctxRight);
-    const foot = el('div', 'foot');
-    [[s.branch, 'br'], [[s.model, s.effort].filter(Boolean).join(' '), 'md1'], [s.cost == null ? null : `$${s.cost.toFixed(2)}`, 'cs']]
-      .filter(([t]) => t).forEach(([t, cls]) => foot.append(el('span', cls, t)));
-    foot.title = [s.branch, [s.model, s.effort].filter(Boolean).join(' '), s.cost == null ? null : `$${s.cost.toFixed(2)}`].filter(Boolean).join(' · ');
-    const time = el('div', 'time');
-    time.innerHTML = SVG_CLOCK;
-    time.title = 'Active time in this conversation (gaps over 10 min are not counted)';
-    const tb = el('b', null, dur(s.activeMs));
-    time.append(tb, el('span', null, 'active'));
-    if (s.todayMs != null) time.append(el('span', 'sep', '·'), el('span', null, `${dur(s.todayMs)} today`));
-    c.append(rb, ib, x, head, ctx, track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }), time, foot);
-    if (s.sameFile?.length) {
-      const sf = el('button', 'samefile'); sf.type = 'button';
-      sf.innerHTML = WARN_ICON; sf.append(el('span', null, sameFileText(s.sameFile)));
-      sf.title = sameFileTitle(s.sameFile);
-      sf.onclick = (e) => { e.stopPropagation(); openSession(s.sameFile[0].with[0].id); };
-      c.append(sf);
-    }
-    if (s.status === 'waiting' && s.prompt) c.append(quickAnswer(s));
-    c.onclick = () => openSession(s.id);
-    c.onkeydown = (e) => { if (e.key === 'Enter') openSession(s.id); };
-    grid.append(c);
+    if (!s.group || typeof groupCell !== 'function') { grid.append(sessionCard(s, i)); return; }
+    if (s.group.id === last) return;
+    last = s.group.id;
+    grid.append(groupCell(s.group.id));
   });
   host.replaceChildren(section('Active'), grid);
-  host.querySelectorAll('.qa pre').forEach(showSelector);
+  afterActive();
 }
+function afterActive() {
+  if (typeof placeDrawers === 'function') placeDrawers();
+  $('active').querySelectorAll('.qa pre').forEach(showSelector);
+  const nav = navItems();
+  sel = Math.min(sel, Math.max(0, nav.length - 1));
+  if (kbd && !openId) nav[sel]?.classList.add('sel');
+}
+// What the arrow keys move between on the home screen: cards and closed groups, as shown.
+const navItems = () => [...document.querySelectorAll('#active [data-nav]')];
 
 function renderRecent() {
   const host = $('recent');
-  if (!state.recent.length) { host.replaceChildren(); return; }
+  // A group whose sessions are all closed is one row (Resume group), not one row per session.
+  const groupRows = typeof closedGroupRows === 'function' ? closedGroupRows() : { rows: [], hide: new Set() };
+  const recent = state.recent.filter((r) => !groupRows.hide.has(r.id));
+  if (!recent.length && !groupRows.rows.length) { host.replaceChildren(); return; }
   const list = el('div', 'list');
-  state.recent.forEach((r) => {
+  list.append(...groupRows.rows);
+  recent.forEach((r) => {
     const row = el('div', 'row');
     const acts = el('div', 'acts');
     const resume = el('button', 'ghost', 'Resume');
@@ -1299,7 +1340,7 @@ $('back').title = `Back (${combo.label('Alt+ArrowLeft')})`;
 // ---------- keyboard (TV-remote style) ----------
 document.addEventListener('keydown', (e) => {
   if (dlg.open) return;
-  const n = state.sessions.length;
+  const n = navItems().length;
   if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goHome(); return; }
   if (combo.matches(e, prefs.get('prevKey'))) { // default Alt + 0; change it in Settings
     e.preventDefault();
@@ -1317,7 +1358,7 @@ document.addEventListener('keydown', (e) => {
   const cols = Math.max(1, Math.floor((first?.parentElement.clientWidth || 300) / (first?.offsetWidth || 300)));
   const move = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
   if (move) { e.preventDefault(); kbd = true; sel = Math.max(0, Math.min(n - 1, sel + move)); render(); }
-  else if (e.key === 'Enter' && document.activeElement === document.body) { e.preventDefault(); openSession(state.sessions[sel].id); }
+  else if (e.key === 'Enter' && document.activeElement === document.body) { e.preventDefault(); navItems()[sel]?.click(); }
 });
 
 // ---------- project info drawer ----------
