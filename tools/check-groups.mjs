@@ -100,6 +100,15 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
   });
 
   await step('drag a card onto a group to add it, out of it to take it out, onto another card to group them', async () => {
+    // changing your mind: dragged over another card and dropped back where it was, it must not stay faded
+    assert(!await page.js(`(async () => {
+      const a = document.querySelector('.card[data-id="sdemo001"]'), b = document.querySelector('.card[data-id="sdemo002"]');
+      const dt = new DataTransfer(), ev = (t, el) => el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      ev('dragstart', a); await new Promise((r) => setTimeout(r, 120)); ev('dragover', b); ev('dragover', a); ev('dragend', a);
+      return '';
+    })()`), 'the drag did not run');
+    await sleep(300);
+    assert(!await page.js("!!document.querySelector('#active .dragged, #active .drop-hint') || document.body.classList.contains('dragging')"), 'a card stays faded after being dragged and put back');
     let miss = await drag('.card[data-id="sdemo001"]', `.gcard[data-group="${pair}"]`);
     assert(!miss, miss);
     await until('the card to join the group', async () => (await groupOf('sdemo001'))?.id === pair);

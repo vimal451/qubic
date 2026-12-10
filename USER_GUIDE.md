@@ -257,8 +257,8 @@ Lab works only in a git clone of Qubic whose last commit includes safe second co
 
 Like tab groups in a browser, a group keeps related sessions together and takes the space of one card.
 
-- **Make a group:** drag a card onto another card, or use the group button on a card (next to rename), then **New group with…**. Qubic asks for the group's name and colour first.
-- **Add to a group:** drag a card onto the group's card, or pick the group from a card's group button.
+- **Make a group:** drag a card onto another card, or use the group button on a card (the stack of layers, next to rename), then **New group with…**. Qubic asks for the group's name and colour first.
+- **Add to a group:** drag a card onto the group's card, or pick the group from a card's group button. To take a card out, pick **Remove from group** there.
 - **Take one out:** open the group and drag the card out onto the empty space around the cards, or pick **Remove from group**. A group left with one session goes away.
 - **Open and close:** a group is one card, the same size as the others, listing its sessions (the ones that need you first) and a short summary ("1 needs you · 2 working"). Click a session in the list to open it. Click the card to open the group: the card stays where it is and its sessions slide open in a drawer under that row, as full cards. Click the card again, or the arrow in the drawer, to slide it shut. Opening another group in the same row closes the first. A group with a session that needs you is highlighted even when closed. Qubic remembers which groups are open.
 - **Colours:** a group's colour is a small dot and a thin edge on its card, in soft shades that never look like Qubic's yellow (needs you), green (working) or red (problems).
