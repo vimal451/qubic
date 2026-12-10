@@ -315,6 +315,12 @@ function groupOptions(anchor, g) {
   };
   let hint = null;
   const mark = (t) => { if (hint === t) return; hint?.classList.remove('drop-hint'); hint = t; t?.classList.add('drop-hint'); };
+  // Undo the drag look on the page itself: a drop back where it started changes nothing, so no redraw clears it.
+  const endDrag = () => {
+    mark(null); grp.dragId = null;
+    document.body.classList.remove('dragging');
+    host.querySelectorAll('.dragged').forEach((c) => c.classList.remove('dragged'));
+  };
   host.addEventListener('dragstart', (e) => {
     const c = e.target.closest?.('.card[data-id]');
     if (!c) return;
@@ -349,12 +355,11 @@ function groupOptions(anchor, g) {
         else openNewGroup([other.id, sid]);
       }
     } catch (err) { toast(err.message); }
-    grp.dragId = null; document.body.classList.remove('dragging');
+    endDrag();
     refresh();
   });
   host.addEventListener('dragend', () => {
-    mark(null); grp.dragId = null;
-    document.body.classList.remove('dragging');
+    endDrag();
     refresh();
   });
 })();
