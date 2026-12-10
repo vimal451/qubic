@@ -131,6 +131,7 @@ qubic restart    # installs any packages the new version needs, then restarts
 
 - If the project arrived through a chat app or a download, macOS may refuse to run the scripts (`operation not permitted`). Check the files, then run `xattr -d com.apple.quarantine bin/*`.
 - Do not copy `node_modules` between machines. If `node-pty` fails to load after `npm install`, build it with `cd node_modules/node-pty && npx node-gyp rebuild`.
+- Some `node-pty` releases install their prebuilt `spawn-helper` without permission to run, and then every terminal fails. Qubic fixes this itself after `npm install` and each time it starts. If it cannot, `~/.qubic/server.log` says so and gives the `chmod +x` command to run.
 - Do not run Qubic from the Trash or move its folder while it is running.
 
 ## Configuration
@@ -206,6 +207,7 @@ tools/                    npm run check: sandbox (mock backend), headless browse
 | Adopt reports that a new session could not start | Your original session was left running. If the message mentions permissions, stop Qubic, run `tmux -L qubic kill-server` (this ends running Qubic sessions; resume them from Recent) and start Qubic again. |
 | An error mentions `tmux` when starting or adopting a session | tmux is not installed. Install it (see Requirements), then start Qubic again. |
 | `npm install` fails building `node-pty` | Install a C/C++ toolchain and Python, then retry. |
+| The Terminal tab stays empty, and the server log shows `posix_spawnp failed` (macOS) | `node-pty`'s `spawn-helper` cannot run. Qubic makes it runnable after `npm install` and when it starts; restart Qubic (`qubic restart`). If the log says it could not, run the `chmod +x` command it prints. |
 | Lab says it is not available | Lab needs a git clone of Qubic (see Getting started) and does not run in a second copy. The dialog gives the reason. |
 | Qubic does not open after you switched versions | Run `qubic rescue`: it goes back to stock Qubic without mods. Your data is backed up before every switch. |
 | Terminals are running but no sessions appear | They are listed under *Running elsewhere*. Select **Adopt** to manage one in Qubic. |

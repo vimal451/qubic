@@ -20,10 +20,13 @@ import { mountShare } from './share.js';
 import { sameFileClashes } from './samefile.js';
 import { mountGroups } from './groups.js';
 import { outdated } from '../bin/qubic-deps.mjs';
+import { ensureSpawnHelpers } from '../bin/qubic-pty.mjs';
 import { projectRoot, indexFile, indexStatus, loadIndex, graphData, fileInfo } from './indexer.js';
 
 const run = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Before any terminal opens: node-pty's prebuilt spawn-helper can arrive without its execute bit (macOS).
+ensureSpawnHelpers(ROOT);
 const PORT = Number(process.env.QUBIC_PORT || 7777);
 const HOST = '127.0.0.1';
 const HOME = process.env.QUBIC_HOME || path.join(os.homedir(), '.qubic');
