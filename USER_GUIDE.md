@@ -106,7 +106,7 @@ Click a card to zoom into it. **Back** (or **Alt+←**; on a Mac, **Option+←**
   <img src="docs/animations/05-changes-list.gif" alt="The Changes tab with a coloured diff" width="760">
 
 - **Index tab and Code index button** — see *Code index* below.
-- **Terminal tab** — the real terminal for that session, for anything the chat view can't do.
+- **Terminal tab** — the real terminal for that session, for anything the chat view can't do. If its connection drops (for example while the computer sleeps), it reconnects to the same session by itself.
 - **Side panel** (wide windows) — context, time (conversation / today / whole project), model, branch, cost, conversation stats, most-used tools and the files Claude touched most.
 - **i button** — project info drawer: language and scripts, README title, git branch and status, recent commits, time totals and conversation stats.
 
