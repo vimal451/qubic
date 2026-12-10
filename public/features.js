@@ -196,7 +196,7 @@ function openSettings() {
       settingRow('Action required', 'Sharper and repeating, so you can tell it apart', soundPicker('needs', 'soundNeeds')),
     ),
     settingSection('Voice', null,
-      settingRow('Hold Space to talk', 'With an empty message box, hold Space to dictate and release to stop', toggle(prefs.get('pttSpace'), (on) => { prefs.set('pttSpace', on); return true; })),
+      settingRow('Hold Space to talk', 'In the chat, hold Space to dictate and release to stop; a quick tap types a space', toggle(prefs.get('pttSpace'), (on) => { prefs.set('pttSpace', on); return true; })),
       settingRow('Send when I stop talking', 'After dictating, send the message automatically', toggle(prefs.get('voiceSend'), (on) => { prefs.set('voiceSend', on); return true; })),
       settingRow('Read replies aloud', 'Claude\'s new replies are spoken (code blocks are skipped)', toggle(prefs.get('speak'), (on) => { prefs.set('speak', on); if (!on) speechSynthesis?.cancel(); return true; })),
     ),
@@ -634,31 +634,47 @@ $('composer').addEventListener('submit', () => { if (mic.on) { mic.sendAfter = f
 function voiceStop() { if (mic.on) { mic.sendAfter = false; try { mic.rec?.abort(); } catch { micStop(); } mic.on = false; micBtn.classList.remove('on'); input.placeholder = 'Message Claude…'; } try { speechSynthesis.cancel(); } catch { /* none */ } }
 document.addEventListener('visibilitychange', () => { if (document.hidden && mic.on) micStop(); });
 
-// Push-to-talk: hold the Space bar (while the chat box is empty) to dictate, release to stop.
-// A short tap does nothing, and once there is text in the box Space types spaces as usual.
-const ptt = { timer: 0, held: false, active: false };
+// Push-to-talk: hold the Space bar in the chat to dictate, release to stop. What you say goes after
+// the text already in the box. A quick tap types a space as usual: in the box it is held back until
+// the key comes up (or the next key goes down), since only then do we know it was a tap.
+const ptt = { timer: 0, held: false, active: false, space: false };
 const PTT_DELAY = 350;
 function pttEligible(e) {
   if (!SR || !prefs.get('pttSpace') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return false;
   if (!openId || tab !== 'chat' || document.querySelector('dialog[open]')) return false;
   const a = document.activeElement;
-  if (a === input) return input.value === '' && $('ac').classList.contains('hidden');
+  if (a === input) return $('ac').classList.contains('hidden');
   return !a || a === document.body; // focus is nowhere in particular (not on a button, link or other field)
+}
+// The space a tap would have typed, where the cursor is (replacing a selection), kept in undo.
+function pttTypeSpace() {
+  if (!ptt.space) return;
+  ptt.space = false;
+  if (document.activeElement !== input) return;
+  if (!document.execCommand('insertText', false, ' ')) {
+    input.setRangeText(' ', input.selectionStart, input.selectionEnd, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 }
 function pttEnd() {
   clearTimeout(ptt.timer);
   const was = ptt.active;
   ptt.held = false; ptt.active = false;
-  if (was && mic.on) micStop();
+  if (was) { ptt.space = false; if (mic.on) micStop(); } else pttTypeSpace();
 }
 document.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space') return;
+  if (e.code !== 'Space') {
+    // typing on fast: the next key went down before Space came up, so it was a tap
+    if (ptt.held && !ptt.active) { clearTimeout(ptt.timer); ptt.held = false; pttTypeSpace(); }
+    return;
+  }
   if (ptt.held) { e.preventDefault(); return; }       // auto-repeat while the key is held down
   if (e.repeat || !pttEligible(e)) return;
-  e.preventDefault();                                  // no stray spaces in the empty box
+  e.preventDefault();                                  // the space waits: tap or hold?
   ptt.held = true;
+  ptt.space = document.activeElement === input && input.value !== '';
   ptt.timer = setTimeout(() => {
-    ptt.active = true;
+    ptt.active = true; ptt.space = false;
     input.focus({ preventScroll: true });
     if (!mic.on) micStart();
     if (mic.on) input.placeholder = 'Listening… release Space to stop';

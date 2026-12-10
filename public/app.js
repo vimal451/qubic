@@ -687,6 +687,7 @@ function md(text) {
   const frag = document.createDocumentFragment();
   const lines = text.replace(/\r/g, '').split('\n');
   const LIST = /^\s*([-*]|\d+\.)\s+/;
+  const QUOTE = /^\s{0,3}>/, RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -723,9 +724,17 @@ function md(text) {
       const wrap = el('div', 'tablewrap'); wrap.append(tbar, scroll); frag.append(wrap);
       continue;
     }
+    // > quoted lines: one block, with whatever markdown is inside it (lists, code, more quotes)
+    if (QUOTE.test(line)) {
+      const buf = [];
+      while (i < lines.length && QUOTE.test(lines[i])) buf.push(lines[i++].replace(/^\s{0,3}> ?/, ''));
+      const q = el('blockquote'); q.append(md(buf.join('\n'))); frag.append(q);
+      continue;
+    }
+    if (RULE.test(line)) { frag.append(el('hr')); i++; continue; }
     const h = line.match(/^(#{1,3})\s+(.*)/);
     if (h) { const e = el(`h${h[1].length}`); inline(e, h[2]); frag.append(e); i++; continue; }
-    if (LIST.test(line)) {
+    if (LIST.test(line) && !RULE.test(line)) {
       const list = el(/^\s*\d+\./.test(line) ? 'ol' : 'ul');
       while (i < lines.length && LIST.test(lines[i])) {
         const li = el('li'); inline(li, lines[i].replace(LIST, '')); list.append(li); i++;
@@ -735,7 +744,7 @@ function md(text) {
     }
     if (!line.trim()) { i++; continue; }
     const buf = [];
-    while (i < lines.length && lines[i].trim() && !/^```|^#{1,3}\s/.test(lines[i]) && !LIST.test(lines[i]) && !isTableStart(lines, i)) buf.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !/^```|^#{1,3}\s/.test(lines[i]) && !LIST.test(lines[i]) && !QUOTE.test(lines[i]) && !RULE.test(lines[i]) && !isTableStart(lines, i)) buf.push(lines[i++]);
     const p = el('p'); inline(p, buf.join('\n')); frag.append(p);
   }
   return frag;

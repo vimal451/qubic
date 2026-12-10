@@ -99,7 +99,7 @@ Click a card to zoom into it. **Back** (or **Alt+←**; on a Mac, **Option+←**
   - Hover a message for actions: **Copy**; **Edit** (puts your message back in the chat box so you can change it, then **Enter** sends it as a *new* message — Claude Code can't change a message it has already received, so the original stays in the conversation; if the box already has text you are asked before it is replaced); **Retry** (sends your message again unchanged); **Fork** (continues a copy of the whole conversation in a new session — the terminal's `--fork-session`).
   - Code blocks have a language label, light syntax colouring and a **Copy** button; tables render as tables.
   - **Interrupt** (button, or **Ctrl+C**) stops Claude mid-task — it sends Esc, like in the terminal. Ctrl+C only interrupts while Claude is working and nothing is selected, so copying selected text still works. In the Terminal tab Ctrl+C goes to the terminal as usual.
-  - **Voice:** click the microphone to dictate into the chat box; click it again to stop. Or **hold the Space bar** (with the chat box empty) to talk and release it to stop — a quick tap does nothing, and once there is text in the box Space types spaces as usual. It can be switched off in Settings (*Hold Space to talk*). Turn on *Voice: send when I stop talking* in Settings to send automatically. Turn on *Read replies aloud* to hear Claude's new replies (code blocks are skipped). Dictation uses the browser's speech recognition — in Chrome the audio is processed by Google's speech service, so it needs an internet connection and microphone permission. The mic button is hidden if the browser doesn't support it.
+  - **Voice:** click the microphone to dictate into the chat box; click it again to stop. Or **hold the Space bar** to talk and release it to stop. If there is already text in the box, what you say goes after it. A quick tap types a space as usual (in an empty box it does nothing). It can be switched off in Settings (*Hold Space to talk*). Turn on *Voice: send when I stop talking* in Settings to send automatically. Turn on *Read replies aloud* to hear Claude's new replies (code blocks are skipped). Dictation uses the browser's speech recognition — in Chrome the audio is processed by Google's speech service, so it needs an internet connection and microphone permission. The mic button is hidden if the browser doesn't support it.
   - Any other question from Claude appears in the same **Claude is waiting for you** card, with its options, **Confirm**, **Decline** and **Open terminal**.
 - **Changes tab** — every file changed since the last commit (the count shows on the tab). Pick a file on the left to see a coloured diff with line numbers. It refreshes every few seconds. Only available when the folder is a git repository.
 
@@ -289,7 +289,7 @@ A session is in one group at a time. Groups are kept by Qubic, so they look the 
 On a Mac, Alt is the **Option (⌥)** key, and Qubic shows it as Option.
 | Enter / Shift+Enter | Send / new line in the chat box. |
 | Esc | Cancel a rename. |
-| Hold Space | Dictate while the chat box is empty; release to stop. |
+| Hold Space | Dictate in the chat (after any text already in the box); release to stop. A tap types a space. |
 | Shift + Tab | Cycle the permission mode (in the chat box). |
 | Ctrl + C | Interrupt Claude while it is working (chat and changes tabs). |
 
