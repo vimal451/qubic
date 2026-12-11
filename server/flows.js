@@ -13,6 +13,7 @@ const LOCKED = new Set(['running', 'needs', 'done', 'failed']); // while a run i
 const OUT_MAX = 8000;
 const ID_RE = /^[\w-]{1,40}$/;
 const SESSION_PREFIX = 'fs-'; // one flow per session: fs-<session id>
+const TEAM_PREFIX = 'ft-'; // and one per team: ft-<group id>, made by server/teams.js
 const MAX_CHATS = 8; // chat blocks kept per session; wired ones are never dropped
 const rid = (p) => `${p}${crypto.randomBytes(4).toString('hex')}`;
 const clip = (s, n = OUT_MAX) => { s = String(s ?? ''); return s.length > n ? `…${s.slice(-n)}` : s; };
@@ -20,7 +21,11 @@ const num = (v, def, lo = 1, hi = 1440) => { const n = Number(v); return Number.
 const str = (v, n) => String(v ?? '').slice(0, n);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const expand = (p) => { p = String(p || '').trim(); if (!p) return os.homedir(); return path.resolve(p.startsWith('~') ? path.join(os.homedir(), p.slice(1)) : p); };
-const fill = (t, prev, code) => String(t || '').split('{{prev}}').join(prev).split('{{code}}').join(code ?? '');
+// The hand-off part of a reply: its SUMMARY line and BUG / ISSUE / CHANGE lines (one per item).
+export const handoff = (t) => String(t || '').split('\n').map((l) => l.trim().replace(/^[-*]\s+/, '').replace(/^\*\*(\w+)\*\*/, '$1')).filter((l) => /^(SUMMARY:|BUG\b|ISSUE\b|CHANGE\b)/.test(l)).join('\n');
+// The last "SIGNAL: WORD" line of a reply, or ''.
+export const signalOf = (t) => { const m = [...String(t || '').matchAll(/^[\s>*_`-]*SIGNAL:?[\s*_`]*([A-Za-z_]+)/gm)]; return m.length ? m[m.length - 1][1].toUpperCase() : ''; };
+const fill = (t, prev, code) => String(t || '').split('{{prev}}').join(prev).split('{{code}}').join(code ?? '').split('{{handoff}}').join(handoff(prev) || '(nothing listed)');
 
 export function mountFlows(app, d) {
   const FILE = path.join(d.HOME, 'flows.json');
@@ -40,7 +45,8 @@ export function mountFlows(app, d) {
     for (const n of f.nodes) if (n.st && (n.st.state === 'running' || n.st.state === 'needs')) n.st = { ...n.st, state: 'failed', err: 'Server restarted.', endedAt: Date.now() };
     if (f.run) f.run.active = false;
   }
-  for (const id of Object.keys(flows)) if (!id.startsWith(SESSION_PREFIX)) delete flows[id]; // flows now belong to a session
+  for (const id of Object.keys(flows)) if (!id.startsWith(SESSION_PREFIX) && !id.startsWith(TEAM_PREFIX)) delete flows[id]; // flows belong to a session or a team
+  let hooks = {}; // a team flow's: onFinish(f, n) after a block ends, brake(f) before the next one starts
 
   // ---------- graph editing ----------
   function cleanNode(raw, old) {
@@ -50,7 +56,11 @@ export function mountFlows(app, d) {
     let cfg;
     if (type === 'prompt') cfg = { session: str(c.session, 64), name: str(c.name, 40), cwd: str(c.cwd, 300), text: str(c.text, 20000), timeoutMin: num(c.timeoutMin, 60) };
     else if (type === 'shell') cfg = { cmd: str(c.cmd, 4000), cwd: str(c.cwd, 300), timeoutMin: num(c.timeoutMin, 30) };
-    else if (type === 'check') cfg = { mode: ['contains', 'notcontains', 'regex'].includes(c.mode) ? c.mode : 'contains', value: str(c.value, 500) };
+    else if (type === 'check') {
+      // signal: the reply's last "SIGNAL: WORD" line picks one of up to 4 outputs (none: the red dot)
+      const opts = (Array.isArray(c.options) ? c.options : []).map((o) => str(o, 20).toUpperCase().replace(/[^A-Z_]/g, '')).filter(Boolean).slice(0, MAX_OPTS);
+      cfg = { mode: ['contains', 'notcontains', 'regex', 'signal'].includes(c.mode) ? c.mode : 'contains', value: str(c.value, 500), options: opts.length ? opts : ['DONE', 'BLOCKED'] };
+    }
     else if (type === 'alert') cfg = { title: str(c.title, 80), text: str(c.text, 300) };
     else if (type === 'wait') cfg = { text: str(c.text, 200) };
     else if (type === 'decision') {
@@ -80,7 +90,7 @@ export function mountFlows(app, d) {
       const old = oldN.get(id);
       if (old && locked(f, old)) { old.x = num(raw.x, old.x, -5000, 5000); old.y = num(raw.y, old.y, -5000, 5000); nodes.push(old); continue; } // moving is fine, content is frozen
       const cn = cleanNode(raw, old);
-      if (cn) nodes.push({ id, ...cn, st: old?.st || mkSt() });
+      if (cn) nodes.push({ id, ...cn, st: old?.st || mkSt(), ...(old?.hist ? { hist: old.hist } : {}) });
     }
     for (const [id, old] of oldN) if (!seen.has(id) && locked(f, old)) nodes.push(old); // can't delete what already ran
     const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -91,7 +101,7 @@ export function mountFlows(app, d) {
       if (!byId.has(from) || !byId.has(to) || from === to || !PORTS.has(port) || have.has(k) || byId.get(to).type === 'chat') return;
       have.add(k);
       const id = ID_RE.test(String(e.id || '')) ? e.id : rid('e'), o = oldE.get(id);
-      cand.push({ id, from, to, port, loop: !!e.loop, max: num(e.max, o?.max ?? 3, 1, 10), n: o?.n || 0, seen: o?.seen || null });
+      cand.push({ id, from, to, port, loop: !!e.loop, max: num(e.max, o?.max ?? 3, 1, 99), n: o?.n || 0, seen: o?.seen || null });
     };
     for (const e of f.edges) if (byId.has(e.to) && locked(f, byId.get(e.to))) add(e); // links into a block that already ran stay
     for (const e of (Array.isArray(body.edges) ? body.edges : []).slice(0, 300)) { const t = byId.get(String(e?.to || '')); if (t && locked(f, t)) continue; add(e); }
@@ -106,6 +116,9 @@ export function mountFlows(app, d) {
     }
     f.nodes = nodes; f.edges = cand;
     if (typeof body.name === 'string' && body.name.trim()) f.name = body.name.trim().slice(0, 60);
+    if (f.brakes && body.brakes && typeof body.brakes === 'object') {
+      f.brakes = { usage: num(body.brakes.usage, f.brakes.usage, 0, 100), sameBug: num(body.brakes.sameBug, f.brakes.sameBug, 0, 20) };
+    }
     dirty();
   }
 
@@ -115,11 +128,19 @@ export function mountFlows(app, d) {
     if (!s || (s.state !== 'running' && s.state !== 'needs')) return;
     n.st = { ...s, state: ok ? 'done' : 'failed', endedAt: Date.now(), out: clip(r.out ?? s.out), code: r.code ?? s.code ?? null, err: r.err || '', go: false };
     procs.delete(`${f.id}:${n.id}`);
+    if (f.id.startsWith(TEAM_PREFIX)) try { hooks.onFinish?.(f, n); } catch (e) { console.error('team flow:', e); }
+    dirty();
+  }
+  const isSignal = (n) => n.type === 'check' && n.cfg.mode === 'signal';
+  function notice(f, title, text) {
+    const notices = ((f.run ||= { active: false }).notices ||= []);
+    notices.push({ id: rid('n'), at: Date.now(), flow: f.id, title, text });
+    if (notices.length > 20) notices.shift();
     dirty();
   }
 
   // does this link fire, given how its source block ended? (a Decision fires only the path you picked)
-  const fires = (s, e) => (s.type === 'decision' ? s.st.state === 'done' && e.port === `c${s.st.pick}` : (s.st.state === 'done' && e.port === 'ok') || (s.st.state === 'failed' && e.port === 'fail'));
+  const fires = (s, e) => (s.type === 'decision' || isSignal(s) ? s.st.state === 'done' && e.port === `c${s.st.pick}` : (s.st.state === 'done' && e.port === 'ok') || (s.st.state === 'failed' && e.port === 'fail'));
 
   function startNode(f, n, prev, code) {
     const token = rid('t');
@@ -129,7 +150,11 @@ export function mountFlows(app, d) {
     const fail = (err) => finish(f, n, false, { err });
     const go = n.type === 'shell' ? runShell : n.type === 'prompt' ? runPrompt : null;
     if (go) { go(f, n, prev, code, live).catch((e) => fail(String(e.message || e))); return; }
-    if (n.type === 'check') {
+    if (isSignal(n)) {
+      const sig = signalOf(prev), pick = n.cfg.options.indexOf(sig);
+      n.st.pick = pick; n.st.signal = sig;
+      finish(f, n, pick >= 0, { out: prev, err: pick >= 0 ? '' : sig ? `Unknown signal ${sig}.` : 'No SIGNAL line.' });
+    } else if (n.type === 'check') {
       const t = String(prev || ''), v = n.cfg.value;
       let ok;
       try { ok = n.cfg.mode === 'regex' ? new RegExp(v, 'i').test(t) : n.cfg.mode === 'notcontains' ? !t.toLowerCase().includes(v.toLowerCase()) : t.toLowerCase().includes(v.toLowerCase()); }
@@ -245,6 +270,7 @@ export function mountFlows(app, d) {
 
   function endRun(f) {
     f.run.active = false; f.run.endedAt = Date.now();
+    if (f.id.startsWith(TEAM_PREFIX)) setTimeout(() => { try { hooks.onEnd?.(f); } catch (e) { console.error('team flow:', e); } dirty(); });
     for (const n of f.nodes) {
       if (n.st?.state === 'pending') { if (f.edges.some((e) => e.to === n.id && !e.loop)) n.st = { state: 'skipped' }; else n.st.go = false; }
     }
@@ -257,6 +283,10 @@ export function mountFlows(app, d) {
       any = true;
       let changed = false;
       for (const n of f.nodes) if (n.type === 'chat') changed = stepChat(f, n) || changed;
+      // A block that ends at once (a Check) can make the next one start, or a repeat link fire, in the
+      // same tick: go round until nothing more moves.
+      for (let pass = 0, moved = true; moved && pass < 20 && f.run.active; pass++) {
+      moved = false;
       for (const e of f.edges) { // repeat links: send the flow back to an earlier block, up to `max` times
         if (!e.loop) continue;
         const s = getNode(f, e.from), t = getNode(f, e.to);
@@ -267,6 +297,7 @@ export function mountFlows(app, d) {
         e.seen = stamp;
         if ((e.n || 0) >= e.max || t.st?.state === 'running' || t.st?.state === 'needs') continue;
         e.n = (e.n || 0) + 1;
+        const handed = s.st.out || ''; // what made it go back, for the block it goes back to
         const q = [t.id], seenN = new Set();
         while (q.length) {
           const i = q.pop(); if (seenN.has(i)) continue; seenN.add(i);
@@ -274,18 +305,24 @@ export function mountFlows(app, d) {
           if (m && m.type !== 'chat' && m.st?.state !== 'running' && m.st?.state !== 'needs') m.st = mkSt();
           f.edges.filter((x) => x.from === i && !x.loop).forEach((x) => q.push(x.to));
         }
-        s.st = mkSt(); t.st.go = true; changed = true;
+        s.st = mkSt(); t.st.go = true; t.st.prev = handed; changed = moved = true;
       }
       for (const n of f.nodes) {
         if (n.type === 'chat' || n.st?.state !== 'pending') continue;
-        let go = n.st.go ? { prev: '', code: '' } : null;
+        let go = n.st.go ? { prev: n.st.prev || '', code: '' } : null;
         for (const e of f.edges) {
           if (go || e.to !== n.id || e.loop) continue;
           const s = getNode(f, e.from);
           if (s && fires(s, e)) go = { prev: s.st.out || '', code: s.st.code };
         }
-        if (go) { startNode(f, n, go.prev, go.code); changed = true; }
+        if (go && f.id.startsWith(TEAM_PREFIX) && n.type === 'prompt') { // brakes: hold before the next role starts
+          const why = f.run.pauseReq ? 'Paused.' : f.run.brake || hooks.brake?.(f) || '';
+          if (why) { pause(f, n, go.prev, why); changed = true; break; }
+        }
+        if (go) { startNode(f, n, go.prev, go.code); changed = moved = true; }
       }
+      }
+      if (!f.run.active) { dirty(); continue; }
       if (!f.nodes.some((n) => n.st?.state === 'running' || n.st?.state === 'needs')) { endRun(f); changed = true; }
       if (changed) dirty(); else rev++; // live output of a running block
     }
@@ -293,15 +330,30 @@ export function mountFlows(app, d) {
   }
   const ensureTimer = () => { if (!timer) timer = setInterval(tick, 1000); };
 
-  function startRun(f, from) {
+  // Paused (by you or a brake) before block n: Resume starts there with the same input, counts kept.
+  function pause(f, n, prev, why) {
+    f.run.paused = { at: Date.now(), from: n.id, prev: clip(prev), why };
+    delete f.run.pauseReq; delete f.run.brake;
+    for (const m of f.nodes) if (m.st?.state === 'pending') m.st.go = false;
+    f.run.active = false; f.run.endedAt = Date.now();
+    notice(f, why === 'Paused.' ? 'Team paused' : 'Team stopped by a brake', why === 'Paused.' ? `Before ${n.label || 'the next block'}. Resume when you are ready.` : why);
+    hooks.onPause?.(f, why);
+  }
+  function resumeRun(f) {
+    const p = f.run?.paused;
+    if (!p || !getNode(f, p.from)) throw Object.assign(new Error('Nothing to resume.'), { code: 409 });
+    startRun(f, p.from, { keep: true, prev: p.prev });
+  }
+  function startRun(f, from, { keep = false, prev = '' } = {}) {
     if (f.run?.active) throw Object.assign(new Error('This flow is already running.'), { code: 409 });
     const down = new Set();
     if (from) { const q = [from]; while (q.length) { const i = q.pop(); if (down.has(i)) continue; down.add(i); f.edges.filter((e) => e.from === i && !e.loop).forEach((e) => q.push(e.to)); } }
     for (const n of f.nodes) if (!from || down.has(n.id)) n.st = mkSt();
-    for (const e of f.edges) { e.n = 0; e.seen = null; }
+    if (!keep) for (const e of f.edges) { e.n = 0; e.seen = null; }
     f.run = { active: true, startedAt: Date.now(), endedAt: null, notices: f.run?.notices || [] };
     const entry = from ? [from] : f.nodes.filter((n) => !f.edges.some((e) => e.to === n.id && !e.loop)).map((n) => n.id);
-    for (const id of entry) getNode(f, id).st.go = true;
+    for (const id of entry) { const n = getNode(f, id); n.st.go = true; if (prev) n.st.prev = prev; }
+    if (f.id.startsWith(TEAM_PREFIX)) hooks.onStart?.(f, keep);
     dirty(); ensureTimer(); tick();
   }
 
@@ -310,7 +362,8 @@ export function mountFlows(app, d) {
       if (n.st?.state === 'running' || n.st?.state === 'needs') { procs.get(`${f.id}:${n.id}`)?.kill(); n.st = { ...n.st, state: 'stopped', endedAt: Date.now(), err: 'Stopped.' }; }
       else if (n.st?.state === 'pending') n.st.go = false;
     }
-    if (f.run) { f.run.active = false; f.run.endedAt = Date.now(); }
+    if (f.run) { f.run.active = false; f.run.endedAt = Date.now(); delete f.run.paused; delete f.run.pauseReq; }
+    if (f.id.startsWith(TEAM_PREFIX)) hooks.onStop?.(f);
     dirty();
   }
 
@@ -349,10 +402,10 @@ export function mountFlows(app, d) {
     for (const n of f.nodes) if (n.type === 'chat') out[n.id] = !d.loadMeta()[n.cfg.session] ? 'gone' : isLatestChat(f, n) ? d.statusOf(n.cfg.session) : 'idle';
     return out;
   };
-  const view = (f) => ({ id: f.id, name: f.name, builtin: !!f.builtin, rev, run: { active: !!f.run?.active, startedAt: f.run?.startedAt || null, endedAt: f.run?.endedAt || null, notices: f.run?.notices || [] }, nodes: f.nodes, edges: f.edges, live: liveOf(f) });
+  const view = (f) => ({ id: f.id, name: f.name, builtin: !!f.builtin, rev, run: { active: !!f.run?.active, startedAt: f.run?.startedAt || null, endedAt: f.run?.endedAt || null, notices: f.run?.notices || [], paused: f.run?.paused ? { at: f.run.paused.at, from: f.run.paused.from, why: f.run.paused.why } : null, pauseReq: !!f.run?.pauseReq }, team: f.team ? { group: f.team.group, state: f.team.state || null } : null, brakes: f.brakes || null, nodes: f.nodes, edges: f.edges, live: liveOf(f) });
   const find = (req, res) => {
     const id = req.params.id;
-    const f = ID_RE.test(id) && id.startsWith(SESSION_PREFIX) ? sessionFlow(id.slice(SESSION_PREFIX.length)) : null;
+    const f = !ID_RE.test(id) ? null : id.startsWith(SESSION_PREFIX) ? sessionFlow(id.slice(SESSION_PREFIX.length)) : id.startsWith(TEAM_PREFIX) && (!d.teamsOn || d.teamsOn()) ? flows[id] || null : null; // team flows: only with Teams on
     if (!f) res.status(404).json({ error: 'Flow not found.' });
     return f;
   };
@@ -371,6 +424,13 @@ export function mountFlows(app, d) {
     startRun(f, from); res.json(view(f));
   }));
   app.post('/api/flows/:id/stop', guard((req, res) => { const f = find(req, res); if (!f) return; stopRun(f); res.json(view(f)); }));
+  // A team flow: Pause holds it before the next role starts (the current one finishes its turn).
+  app.post('/api/flows/:id/pause', guard((req, res) => {
+    const f = find(req, res); if (!f) return;
+    if (!f.id.startsWith(TEAM_PREFIX) || !f.run?.active) throw Object.assign(new Error('Nothing to pause.'), { code: 409 });
+    f.run.pauseReq = true; dirty(); res.json(view(f));
+  }));
+  app.post('/api/flows/:id/resume', guard((req, res) => { const f = find(req, res); if (!f) return; resumeRun(f); res.json(view(f)); }));
   app.post('/api/flows/:id/nodes/:nid/continue', guard((req, res) => {
     const f = find(req, res); if (!f) return;
     const n = ID_RE.test(req.params.nid) ? getNode(f, req.params.nid) : null;
@@ -384,5 +444,15 @@ export function mountFlows(app, d) {
   }));
 
   if (Object.values(flows).some((f) => f.run?.active)) ensureTimer();
-  return { noteChat, forget, activeOf };
+  // ---------- for server/teams.js ----------
+  const team = {
+    get: (gid) => flows[TEAM_PREFIX + gid] || null,
+    put(gid, f) { const old = flows[TEAM_PREFIX + gid]; if (old?.run?.active) stopRun(old); flows[TEAM_PREFIX + gid] = { ...f, id: TEAM_PREFIX + gid }; dirty(); return flows[TEAM_PREFIX + gid]; },
+    remove(gid) { const f = flows[TEAM_PREFIX + gid]; if (!f) return; if (f.run?.active) stopRun(f); delete flows[f.id]; dirty(); },
+    ids: () => Object.keys(flows).filter((id) => id.startsWith(TEAM_PREFIX)).map((id) => id.slice(TEAM_PREFIX.length)),
+    run: (gid) => startRun(flows[TEAM_PREFIX + gid]),
+    stop: (gid) => { const f = flows[TEAM_PREFIX + gid]; if (f?.run?.active) stopRun(f); },
+    notice, dirty, setHooks: (h) => { hooks = h; },
+  };
+  return { noteChat, forget, activeOf, team };
 }

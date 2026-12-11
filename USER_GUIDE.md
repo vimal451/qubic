@@ -272,11 +272,13 @@ Like tab groups in a browser, a group keeps related sessions together and takes 
 
 A session is in one group at a time. Groups are kept by Qubic, so they look the same on every device.
 
-### Teams: a group with roles
+### Teams: a group with roles (experimental)
+
+Teams is **experimental**: it is off until you turn it on in **Settings → Experimental → Teams**. While it is off there is no Team in New, no **Make it a team…** on a group, and no team Flow. Turning it off again stops any hand-offs that are running; teams you already made stay as groups, and their sessions keep their roles.
 
 A team is a group whose sessions each have a job, a shared goal and shared notes. There are two ways to make one:
 
-- **New → Team.** Give the team a name, the project folder and what it should build, and tick the roles you want. Every role starts at once, in the same folder and in **Manual** mode, already grouped. Only the first role (the product manager, when there is one) is sent the goal; the others wait until you give them work.
+- **New → Team.** Give the team a name, the project folder and what it should build, and tick the roles you want (at least two; Product manager, Developer and QA are ticked to start with). Each role has a mode picker: the Developer starts in **Auto-accept edits**, the others in **Manual**; **Plan** is there too. Skip-permissions is never offered. Every role starts at once, in the same folder, already grouped. With **Hand off automatically** ticked (the default), the team runs on its own once every role is ready: see *Hand-offs* below. Untick it and only the first role is sent the goal; you pass the work on yourself.
 - **⋯ → Make it a team…** on a group you already have. Give a goal and pick a role for each session (or "No role"). Running sessions are told their role straight away. Their full brief and permission settings apply from their next start (fold, **Close all its sessions**, then **Resume group**).
 
 | Role | Its job | Changes code? |
@@ -287,7 +289,9 @@ A team is a group whose sessions each have a job, a shared goal and shared notes
 | **Security** | Looks for vulnerabilities and reports each with a suggested fix. | No, reports only |
 | **Code quality** | Reviews structure and readability, suggests improvements. | No, reports only |
 | **DevOps** | CI, GitHub Actions, build and deploy scripts. | Those files only |
-| **Planner** (off by default) | Looks at it as a user and suggests what to do next. | No, reports only |
+| **Planner** | Looks at it as a user and suggests what to do next. | No, reports only |
+
+Security, Code quality, DevOps and Planner are unticked to start with; tick the ones the task needs.
 
 **Brief** next to a role (in New → Team) shows what that role is told; you can change it before starting.
 
@@ -296,8 +300,33 @@ In **Make it a team**, **Brief** next to a session's role shows what that role i
 **Custom roles:** **+ Custom role** in New → Team, or **Custom role…** in a session's role list in Make it a team. Give it a name (for example Designer), say whether it changes code or reports only, and what it does. A reports-only custom role cannot edit the project's files, like the built-in ones.
 
 - Roles that report only cannot edit the project's files: their Claude Code settings block it. QA and DevOps are asked to stay within their files, and Manual mode means you approve every edit anyway.
-- **Team notes:** the group's notes, with the goal, the shared rules, decisions and a section per role. Every role reads them before a task, follows the shared rules and writes in its own section. They are kept in Qubic's data folder, never in your project.
-- You pass work between roles: tell the Developer what the product manager wrote, or use **Send to another chat**. Every running role uses your Claude limits, so tick only the ones the task needs.
+- **Team notes are the team's ticket:** the goal, the shared rules, **Requirements** (the product manager writes them), **Status**, **Bugs and changes**, **History**, decisions and a section per role. Qubic keeps Status, Bugs and changes (open ones, and the ones fixed) and History up to date; the roles write the rest. They are kept in Qubic's data folder, never in your project.
+- Every running role uses your Claude limits, so tick only the ones the task needs.
+
+#### Hand-offs
+
+A team hands work from role to role through its own flow: **product manager → developer → QA → (security → code quality, if ticked) → product manager's review → Team finished**. Each role ends its turn with two lines, `SUMMARY: …` and `SIGNAL: …`, and the signal decides who goes next:
+
+| Role | Signals |
+|---|---|
+| Product manager (first) | **READY** (requirements written) or BLOCKED |
+| Developer | **DONE** or BLOCKED |
+| QA | **PASS**, **BUGS** (back to the developer) or BLOCKED |
+| Security, code quality, other roles | **PASS**, **ISSUES** (back to the developer) or BLOCKED |
+| Product manager (review) | **ACCEPT** (the team is finished) or **CHANGES** (back to the developer) |
+
+Hand-offs are kept short to save your usage. A bug is one line, `BUG b3 | app.js:12 | repro: npm test -- empty | expected: refused | got: saved`, and the developer is handed only the summary and those lines, fixes only them and re-runs only their repro. QA re-checks the open bugs first.
+
+There is no fixed number of rounds. The team stops, before the next role starts, when:
+
+- a role says **BLOCKED**, or ends without a SIGNAL line: the team shows **needs you** and you get an alert;
+- the **same bug** is reported 3 times (the developer could not fix it);
+- your **5-hour usage** reaches 80%;
+- you press **Pause** (the current role finishes its turn first) or **Stop**.
+
+**Flow** on an open team (or a team viewed alone) shows its flow: a block per role with its latest signal and summary, and a Signal block after each. Click a role's block to see all its turns. With nothing selected the side panel has the **Brakes** (usage % and same-bug count; 0 turns one off). The dashed links back to the developer each have a safety cap of 25 (click one to change it). **Pause**, **Resume**, **Stop** and **Run** (start over) are at the top. You can rewire it like any flow. In a role's Flow tab, **Team / This session** switches between the team's flow and that session's own.
+
+The team's card shows whether it is **running**, **paused**, **needs you** or **finished**, and the latest hand-off.
 - **Ungroup** on a team ends the team: its sessions become ordinary ones and the team notes are deleted.
 
 ## 6. Usage limits (bottom right)

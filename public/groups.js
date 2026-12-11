@@ -2,7 +2,13 @@
 // another to group them, on a group to add it, or on the empty grid to take it out. A team is a group
 // with roles, a goal and shared notes (New → Team, or Make it a team… on a group).
 // Loaded after app.js (shares its globals: $, el, api, state, refresh, sessionCard, buddyEl…).
-const grp = { roles: [], colors: [], mode: 'session', dragId: null };
+const grp = { roles: [], colors: [], modes: [], mode: 'session', dragId: null };
+// Teams is experimental: off (the default) there is no New → Team, Make it a team or team flow.
+const teamsOn = () => !!state.experiments?.teams;
+{
+  const prev = window.onStateChange;
+  window.onStateChange = function (a, b) { if (prev) prev.call(this, a, b); document.body.classList.toggle('teams-on', !!b?.experiments?.teams); };
+}
 const groupById = (id) => (state.groups || []).find((g) => g.id === id);
 const membersOf = (g) => state.sessions.filter((s) => s.group?.id === g.id);
 const roleShort = (id, g) => grp.roles.find((r) => r.id === id)?.short || g?.team?.custom?.[id]?.short || id;
@@ -23,14 +29,30 @@ function customFields(cls) {
 }
 const STATUS_WORD = { waiting: 'needs you', working: 'working', idle: 'idle' };
 async function loadGroupInfo() {
-  try { const j = await api('GET', '/api/groups'); grp.roles = j.roles; grp.colors = j.colors; } catch { /* later */ }
+  try { const j = await api('GET', '/api/groups'); grp.roles = j.roles; grp.colors = j.colors; grp.modes = j.modes || []; } catch { /* later */ }
 }
 const setGroup = (id, body) => api('PATCH', `/api/groups/${id}`, body).then(refresh).catch((e) => toast(e.message));
 const GOAL_NOTE = { waiting: 'sending the goal…', trust: 'the first role is asking to trust the folder', unsent: 'goal not sent yet' };
 
+// A team's hand-offs, as its card shows them.
+const RUN_WORD = { running: 'running', paused: 'paused', needs: 'needs you', done: 'finished', stopped: 'stopped' };
+function runMark(g) {
+  const r = g.team?.run;
+  if (!r?.state || !RUN_WORD[r.state]) return null;
+  const m = el('span', `g-run ${r.state}`, RUN_WORD[r.state]);
+  m.title = r.text || '';
+  return m;
+}
+function flowBtn(g, cls = 'ghost') {
+  const b = el('button', cls, 'Flow'); b.type = 'button'; b.title = 'The team’s hand-offs: who works next, each role’s summary, Pause and the brakes';
+  b.onclick = (e) => { e.stopPropagation(); openTeamFlow(g.id); };
+  return b;
+}
 function groupSummary(g, mine) {
-  const needs = mine.filter((s) => s.status === 'waiting').length, working = mine.filter((s) => s.status === 'working').length;
+  const needs = mine.filter((s) => s.status === 'waiting').length + (g.team?.run?.state === 'needs' ? 1 : 0), working = mine.filter((s) => s.status === 'working').length;
   const bits = [];
+  const run = g.team?.run;
+  if (run?.text && ['running', 'paused', 'needs', 'done'].includes(run.state)) return { text: `${run.text}${run.open ? ` · ${run.open} open` : ''}`, needs };
   if (needs) bits.push(`${needs} need${needs === 1 ? 's' : ''} you`);
   if (working) bits.push(`${working} working`);
   if (!needs && !working) bits.push('all idle');
@@ -51,7 +73,7 @@ function groupCell(id) {
   c.title = `${g.name}: ${mine.map((s) => s.name).join(', ')}\nClick to ${g.open ? 'close' : 'open'} the group.`;
   const head = el('div', 'g-head');
   head.append(el('i', 'g-dot'), el('span', 'g-name', g.name), el('span', 'g-count', String(mine.length)));
-  if (g.team) head.append(el('span', 'g-team', 'team'));
+  if (g.team) head.append(runMark(g) || el('span', 'g-team', 'team'));
   const more = el('button', 'ib g-more', '⋯'); more.type = 'button'; more.title = 'Group options';
   more.onclick = (e) => { e.stopPropagation(); groupOptions(more, g); };
   // its sessions, one line each, the ones that need you first
@@ -92,7 +114,8 @@ function groupDrawer(g) {
   const n = el('button', 'ghost', 'Notes'); n.type = 'button'; n.title = 'Shared notes and rules for this group'; n.onclick = () => openTeamNotes(g.id);
   const more = el('button', 'ghost icon', '⋯'); more.type = 'button'; more.title = 'Group options';
   more.onclick = (e) => { e.stopPropagation(); groupOptions(more, g); };
-  acts.append(alone, n, more, fold); h.append(acts);
+  acts.append(alone, ...(g.team?.run?.flow ? [flowBtn(g)] : []), n, more, fold); h.append(acts);
+  const rm = runMark(g); if (rm) name.after(rm);
   p.append(h, ...mine.map((s) => sessionCard(s, state.sessions.indexOf(s))));
   return p;
 }
@@ -206,13 +229,13 @@ function groupAlone() {
   back.onclick = () => viewGroupAlone(null);
   const name = el('span', 'g-name', g.name);
   bar.append(back, el('i', 'g-dot'), name, el('span', 'g-count', String(mine.length)));
-  if (g.team) bar.append(el('span', 'g-team', 'Team'));
+  if (g.team) bar.append(runMark(g) || el('span', 'g-team', 'Team'));
   bar.append(el('em', `gp-sum${sum.needs ? ' needs' : ''}`, sum.text));
   const acts = el('span', 'gp-acts');
   const n = el('button', 'ghost', 'Notes'); n.type = 'button'; n.onclick = () => openTeamNotes(g.id);
   const more = el('button', 'ghost icon', '⋯'); more.type = 'button'; more.title = 'Group options';
   more.onclick = (e) => { e.stopPropagation(); groupOptions(more, g); };
-  acts.append(n, more); bar.append(acts);
+  acts.append(...(g.team?.run?.flow ? [flowBtn(g)] : []), n, more); bar.append(acts);
   const grid = el('div', 'grid galone'); grid.style.setProperty('--gc', g.color);
   grid.append(...mine.map((s) => sessionCard(s, state.sessions.indexOf(s))));
   if (!mine.length) grid.append(el('p', 'st-dim', 'Every session in this group is closed. Resume the group under Recent on the main view.'));
@@ -320,7 +343,7 @@ function groupOptions(anchor, g) {
   kids.push(menuItem(g.open ? 'Close the group' : 'Open the group', () => toggleOpen(g, !g.open)));
   if (sessionStorage.getItem(ALONE_KEY) !== g.id) kids.push(menuItem('View this group alone', () => viewGroupAlone(g.id)));
   kids.push(menuItem(g.team ? 'Team notes and rules' : 'Notes and shared rules', () => openTeamNotes(g.id)));
-  kids.push(menuItem(g.team ? 'Change roles…' : 'Make it a team…', () => openMakeTeam(g)));
+  if (teamsOn()) kids.push(menuItem(g.team ? 'Change roles…' : 'Make it a team…', () => openMakeTeam(g)));
   kids.push(menuItem('Close all its sessions', async () => { await api('POST', `/api/groups/${g.id}/close`); await refresh(); }));
   kids.push(menuItem(g.team ? 'Ungroup (ends the team, deletes its notes)' : 'Ungroup (deletes its notes)', async () => { await api('DELETE', `/api/groups/${g.id}`); await refresh(); }, 'gm-bad'));
   showFloat(anchor, kids);
@@ -434,18 +457,22 @@ function closedGroupRows() {
     const cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.onchange = showCost; cb.setAttribute('aria-label', 'Include this role');
     const f = customFields('nt-cf');
     const rm = el('button', 'st-link', 'Remove'); rm.type = 'button'; rm.onclick = () => { row.remove(); showCost(); };
-    row.append(cb, el('span', 'nt-name', 'Custom role'), el('span'), rm, f);
+    const mode = el('select', 'nt-mode'); mode.setAttribute('aria-label', 'Custom role: how it asks before acting');
+    for (const [v, t] of grp.modes) mode.append(new Option(t, v));
+    row.append(cb, el('span', 'nt-name', 'Custom role'), el('span'), mode, rm, f);
     row.read = f.read;
     list.append(row); showCost(); f.focusName();
   };
   const cost = el('p', 'nt-cost');
-  box.append(goalL, el('div', 'nt-h', 'Roles'), list, addCustom, cost);
+  const autoL = el('label', 'nt-auto'); const auto = el('input'); auto.type = 'checkbox'; auto.checked = true; auto.id = 'fAuto';
+  autoL.append(auto, ' Hand off automatically: product manager → developer → the checking roles → review, until done or a brake stops it');
+  box.append(goalL, el('div', 'nt-h', 'Roles'), list, addCustom, autoL, cost);
   $('fErr').before(box);
 
   const count = () => list.querySelectorAll('input[type=checkbox]:checked').length;
   const showCost = () => {
     const n = count();
-    cost.textContent = n ? `Starts ${n} Claude session${n === 1 ? '' : 's'} in this folder, grouped. Only the first gets the goal; each one uses your Claude limits while it works.` : 'Pick at least one role.';
+    cost.textContent = n >= 2 ? `Starts ${n} Claude sessions in this folder, grouped. Each one uses your Claude limits while it works; the team stops at 80% of your 5-hour usage (change it in the team’s Flow).` : 'A team needs at least two roles.';
   };
   function drawRoles() {
     list.replaceChildren(...grp.roles.map((r) => {
@@ -455,7 +482,10 @@ function closedGroupRows() {
       const edit = el('button', 'st-link', 'Brief'); edit.type = 'button'; edit.title = 'See or change what this role is told';
       const job = el('textarea', 'nt-brief hidden'); job.rows = 3; job.value = r.job; job.maxLength = 2000;
       edit.onclick = () => { job.classList.toggle('hidden'); if (!job.classList.contains('hidden')) job.focus(); };
-      row.append(cb, name, el('span', 'nt-edits', EDIT_WORD[r.edits] || ''), edit, job);
+      const mode = el('select', 'nt-mode'); mode.setAttribute('aria-label', `${r.name}: how it asks before acting`); mode.title = 'How this role asks before acting';
+      for (const [v, t] of grp.modes) mode.append(new Option(t, v));
+      mode.value = r.mode || 'default';
+      row.append(cb, name, el('span', 'nt-edits', EDIT_WORD[r.edits] || ''), mode, edit, job);
       return row;
     }));
     showCost();
@@ -483,15 +513,17 @@ function closedGroupRows() {
     const roles = rows.filter((r) => r.querySelector('input').checked).map((r) => r.dataset.role);
     const briefs = Object.fromEntries(rows.filter((r) => !r.dataset.custom).map((r) => [r.dataset.role, r.querySelector('textarea').value]));
     const custom = rows.filter((r) => r.dataset.custom && roles.includes(r.dataset.role)).map((r) => ({ id: r.dataset.role, ...r.read() }));
+    const modes = Object.fromEntries(rows.filter((r) => r.querySelector('.nt-mode')).map((r) => [r.dataset.role, r.querySelector('.nt-mode').value]));
+    if (roles.length < 2) { $('fErr').textContent = 'A team needs at least two roles.'; return; }
     if (custom.some((c) => !c.name || !c.job)) { $('fErr').textContent = 'Give each custom role a name and say what it does.'; return; }
     $('fOk').disabled = true;
     try {
-      await api('POST', '/api/teams', { name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, roles, briefs, custom });
+      await api('POST', '/api/teams', { name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, roles, briefs, custom, modes, auto: auto.checked });
       $('dlg').close();
       $('fName').value = ''; $('fCwd').value = ''; goal.value = ''; closePicker();
       list.replaceChildren(); // fresh roles and briefs next time
       await refresh();
-      toast('Team started as a group. Click it to see its roles; the first one has the goal.');
+      toast(auto.checked ? 'Team started. Once every role is ready the product manager gets the goal, and the hand-offs run on their own (Flow on the team to watch).' : 'Team started as a group. Click it to see its roles; the first one has the goal.');
     } catch (err) { $('fErr').textContent = err.message; }
     finally { $('fOk').disabled = false; }
   };

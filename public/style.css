@@ -1117,7 +1117,7 @@ dialog.lab > menu .madeby { margin-right: auto; }
 .nt textarea:focus { outline: none; border-color: var(--pac); }
 .nt-h { margin: 2px 0 6px; color: var(--dim); font-size: 12px; }
 .nt-roles { display: grid; padding: 2px 12px; border: 1px solid var(--line); border-radius: 10px; }
-.nt-role { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 10px; padding: 7px 0; min-width: 0; }
+.nt-role { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px 10px; padding: 7px 0; min-width: 0; }
 .nt-role + .nt-role { border-top: 1px solid var(--line); }
 #dlg .nt-role input[type=checkbox] { display: inline-block; width: auto; margin: 0; accent-color: var(--pac); }
 #dlg .nt-name { margin: 0; color: var(--text); font-size: 13px; cursor: pointer; }
@@ -1228,3 +1228,23 @@ body.gfocus #recent, body.gfocus #elsewhere, body.gfocus #madeby { display: none
 dialog.maketeam .mt-blink { flex: none; }
 dialog.maketeam .mt-brief { flex-basis: 100%; box-sizing: border-box; width: 100%; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
 dialog.maketeam .mt-brief.hidden, dialog.maketeam .mt-blink.hidden { display: none; }
+
+/* Teams: hand-offs */
+#dlg select.nt-mode { width: auto; margin: 0; padding: 3px 6px; font-size: 12px; border-radius: 7px; background: var(--bg); color: var(--text); border: 1px solid var(--line-2); }
+.nt-auto { display: flex !important; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 12.5px; color: var(--dim); }
+#dlg .nt-auto input { width: auto; margin: 2px 0 0; accent-color: var(--pac); }
+.g-run { flex: none; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--dim); white-space: nowrap; }
+.g-run.running { color: var(--ok, #4ade80); border-color: currentColor; }
+.g-run.running::before { content: '▶ '; font-size: 9px; }
+.g-run.paused::before { content: '⏸ '; }
+.g-run.needs { color: var(--warn); border-color: currentColor; }
+.g-run.done { color: var(--text); }
+.g-run.done::before { content: '✓ '; }
+.fscope button { padding: 3px 10px; font-size: 12.5px; }
+.fstat { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fhist { list-style: none; margin: 4px 0 10px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; color: var(--dim); }
+.fhist li { line-height: 1.4; }
+.fhist .sig { font-size: 11px; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--text); }
+.fhist .sig-BUGS, .fhist .sig-ISSUES, .fhist .sig-CHANGES { color: var(--warn); }
+.fhist .sig-BLOCKED, .fhist .sig-none { color: var(--bad, #ff4d4d); }
+body:not(.teams-on) #fKind { display: none; } /* Teams is experimental: off, New makes only sessions */

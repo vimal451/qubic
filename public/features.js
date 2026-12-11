@@ -195,6 +195,11 @@ function openSettings() {
       settingRow('Work finished', 'Soft and rising', soundPicker('done', 'soundDone')),
       settingRow('Action required', 'Sharper and repeating, so you can tell it apart', soundPicker('needs', 'soundNeeds')),
     ),
+    settingSection('Experimental', 'New features to try. They may change, and can be turned off again',
+      settingRow('Teams', 'Groups whose sessions each have a role (product manager, developer, QA…) and hand work to each other. Adds Team to New, and Make it a team to a group', toggle(!!state.experiments?.teams, async (on) => {
+        try { await api('PUT', '/api/experiments', { teams: on }); await refresh(); toast(on ? 'Teams is on: New → Team, or ⋯ → Make it a team on a group.' : 'Teams is off. Existing teams stay as groups; their hand-offs stop.'); return true; } catch (e) { toast(e.message); return false; }
+      })),
+    ),
     settingSection('Voice', null,
       settingRow('Hold Space to talk', 'In the chat, hold Space to dictate and release to stop; a quick tap types a space', toggle(prefs.get('pttSpace'), (on) => { prefs.set('pttSpace', on); return true; })),
       settingRow('Send when I stop talking', 'After dictating, send the message automatically', toggle(prefs.get('voiceSend'), (on) => { prefs.set('voiceSend', on); return true; })),

@@ -21,6 +21,26 @@ export function hasInputBox(screen) {
   return bottom[0] > top[1] + 1 && /^\s*❯/.test(lines[top[1] + 1]);
 }
 
+// Resolves true once Claude shows its input box and has been idle for a moment (false: gave up).
+export async function whenReady(d, session, { wait = 10 * 60000, setState = () => {}, stillWanted = () => true } = {}) {
+  const end = Date.now() + wait;
+  let idleSince = 0;
+  try {
+    for (;;) {
+      if (!stillWanted() || !(await d.liveSessions()).has(session) || d.loadMeta()[session]?.closedAt) return false;
+      await d.pollPane(session);
+      const st = d.deriveStatus(session);
+      setState(st === 'waiting' ? 'trust' : 'waiting');
+      if (st === 'idle' && hasInputBox(d.paneTail(session))) {
+        if (!idleSince) idleSince = Date.now();
+        if (Date.now() - idleSince > 1500) return true;
+      } else idleSince = 0;
+      if (Date.now() > end) return false;
+      await sleep(1000);
+    }
+  } catch { return false; }
+}
+
 // d: { liveSessions, loadMeta, pollPane, deriveStatus, paneTail, sendToSession }.
 // setState(state) is told 'waiting', 'trust', 'sent' or 'unsent'. Resolves with the last state.
 export async function sendWhenReady(d, session, text, { wait = 10 * 60000, setState = () => {}, stillWanted = () => true } = {}) {

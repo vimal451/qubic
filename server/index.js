@@ -660,7 +660,7 @@ async function buildState() {
     sessions.sort((a, b) => (rank.get(a.id) || 0) - (rank.get(b.id) || 0) || at.get(a.id) - at.get(b.id));
   }
   recent.sort((a, b) => b.closedAt - a.closedAt);
-  return { sessions, recent: recent.slice(0, 20), external, limits, groups: groups?.summary() || [], instance: await instanceInfo(), now: Date.now() };
+  return { sessions, recent: recent.slice(0, 20), external, limits, groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
 }
 
 // ---------- HTTP ----------
@@ -1705,8 +1705,33 @@ async function bridge(ws, id) {
   for (const d of pendingInput.splice(0)) term.write(d);
 }
 
+// The newest plan usage any running session reported (for a team's usage brake).
+function currentLimits() {
+  let best = null;
+  for (const id of Object.keys(loadMeta())) {
+    const snap = readSnapshot(id), r = snap?.data?.rate_limits;
+    if (r && (!best || snap.updatedAt > best.at)) best = { at: snap.updatedAt, five: r.five_hour, seven: r.seven_day };
+  }
+  return best;
+}
+
+// Experimental features: off until turned on in Settings → Experimental. Kept here, not in the
+// browser, so every browser and the API agree. Teams (with their hand-offs) is one until it is permanent.
+const EXPERIMENTS_FILE = path.join(HOME, 'experiments.json');
+const EXPERIMENT_DEFAULTS = { teams: false };
+let experimentsNow = { ...EXPERIMENT_DEFAULTS };
+try { experimentsNow = { ...EXPERIMENT_DEFAULTS, ...JSON.parse(fs.readFileSync(EXPERIMENTS_FILE, 'utf8')) }; } catch { /* none yet */ }
+const teamsOn = () => !!experimentsNow.teams;
+app.get('/api/experiments', (_req, res) => res.json(experimentsNow));
+app.put('/api/experiments', (req, res) => {
+  for (const k of Object.keys(EXPERIMENT_DEFAULTS)) if (typeof req.body?.[k] === 'boolean') experimentsNow[k] = req.body[k];
+  fs.writeFileSync(EXPERIMENTS_FILE, JSON.stringify(experimentsNow, null, 2));
+  if (!experimentsNow.teams) groups?.teamsOff(); // a team that is handing off stops
+  res.json(experimentsNow);
+});
+
 const flows = mountFlows(app, {
-  HOME, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, startSession, sendToSession,
+  HOME, teamsOn, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, startSession, sendToSession,
   paneTail: (id) => paneState.get(id)?.tail || '', replyMark, replySince, replyAfter, lastReply,
 });
 
@@ -1735,7 +1760,7 @@ lab = mountLab(app, {
 groups = mountGroups(app, {
   // deriveStatus as the card shows it: background work counts as working, so a message waits for it
   HOME, HOMEDIR: os.homedir(), SETTINGS_FILE, loadMeta, liveSessions, pollPane, deriveStatus: statusOf, sendToSession, startSession,
-  closeSession, resumeSession,
+  closeSession, resumeSession, flows: flows.team, limits: currentLimits, teamsOn,
   updateMeta: (fn) => { const meta = loadMeta(); fn(meta); saveMeta(meta); },
   paneTail: (id) => paneState.get(id)?.tail || '',
 });
