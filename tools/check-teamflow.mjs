@@ -36,7 +36,7 @@ export async function checkTeamFlow({ step, assert }) {
   // a role session: what it is sent is recorded; it answers with the next line of its script
   const d = {
     HOME: home, loadMeta: () => meta, liveSessions: async () => new Set(Object.keys(meta)), pollPane: async () => {},
-    deriveStatus: () => 'idle', statusOf: () => 'idle', paneTail: () => '', startSession: async () => { throw new Error('no new sessions here'); },
+    deriveStatus: () => 'idle', statusOf: () => 'idle', paneTail: () => `${'─'.repeat(40)} main ─\n❯ \n${'─'.repeat(50)}\n  ⏸ manual mode on`, startSession: async () => { throw new Error('no new sessions here'); },
     async sendToSession(id, text) {
       (said[id] ||= []).push(text);
       reply[id] = (script[id] || []).shift() ?? 'SUMMARY: nothing scripted\nSIGNAL: BLOCKED';

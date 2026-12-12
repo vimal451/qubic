@@ -167,16 +167,21 @@ ${EDITS[r.edits]}
 Shared team notes (the team's ticket): ${notesFile(g.id)}. Read them before each task and follow everything under "## Shared rules". Write only in the "## ${r.name}" section${role === 'pm' ? ' and "## Requirements"' : ''} (and "## Decisions" when the user agrees on something). Keep entries short and dated, newest first. Qubic writes "## Status", "## Bugs and changes" and "## History"; don't edit those.
 Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line | repro: command | expected: … | got: …), with no long explanations. When a message from the team flow asks for them, end your reply with "SUMMARY: <one line>" and "SIGNAL: <word>". Otherwise, when you finish a piece of work, say in one line who should look at it next.`;
   }
-  // Qubic's status line, and for roles that do not change code, edits to the project folder blocked
-  // (the notes live outside it; not when they would be inside, e.g. a team in the home folder).
+  // Qubic's status line; the notes folder as an extra working folder that may be edited without asking (in settings, not --add-dir:
+  // Claude asks about an --add-dir folder at every start); and for roles that do not change code,
+  // edits to the project folder blocked (not when the notes would be inside it, e.g. a team in the
+  // home folder). One Edit rule covers every editing tool. role null: a group member without a role.
   function settingsFor(g, role, cwd) {
-    const file = path.join(teamDir(g.id), `settings-${role}.json`);
+    const file = path.join(teamDir(g.id), `settings-${role || 'member'}.json`);
     const base = JSON.parse(fs.readFileSync(d.SETTINGS_FILE, 'utf8'));
     const rel = path.relative(cwd, teamDir(g.id));
     const notesInside = !rel.startsWith('..') && !path.isAbsolute(rel);
-    const deny = roleOf(g, role).edits === 'none' && !notesInside ? ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].map((tool) => `${tool}(/${cwd}/**)`) : [];
+    // the notes are Qubic's file, outside the project: writing them never needs asking
+    const permissions = { ...(base.permissions || {}), additionalDirectories: [...(base.permissions?.additionalDirectories || []), teamDir(g.id)],
+      allow: [...(base.permissions?.allow || []), `Edit(/${teamDir(g.id)}/**)`] };
+    if (role && roleOf(g, role).edits === 'none' && !notesInside) permissions.deny = [...(base.permissions?.deny || []), `Edit(/${cwd}/**)`];
     fs.mkdirSync(teamDir(g.id), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ ...base, ...(deny.length ? { permissions: { deny } } : {}) }, null, 2));
+    fs.writeFileSync(file, JSON.stringify({ ...base, permissions }, null, 2));
     return file;
   }
   // Called by startSession: how to launch a session in a group (role: true for a team role, which
@@ -187,12 +192,11 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
     if (!(g.team && mark?.team === g.id && roleOf(g, mark.role))) {
       if (!g.members.includes(sid)) return null;
       ensureNotes(g);
-      return { addDirs: [teamDir(g.id)], prompt: groupBrief(g, sid) };
+      return { settings: settingsFor(g, null, cwd), prompt: groupBrief(g, sid) };
     }
     return {
       role: true,
       settings: settingsFor(g, mark.role, cwd),
-      addDirs: [teamDir(g.id)],
       args: ['--permission-mode', MODE_OK.has(g.team.modes?.[mark.role]) ? g.team.modes[mark.role] : defaultMode(mark.role)],
       prompt: brief(g, mark.role, cwd),
     };
@@ -373,16 +377,29 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
       g.creating = true;
       fs.mkdirSync(teamDir(g.id), { recursive: true });
       save();
-      for (const role of order) {
+      const startRole = async (role) => {
         const sid = await d.startSession(`${roleOf(g, role).short} · ${name}`, cwd, [], { team: { team: g.id, role } });
         g.members.push(sid); g.team.roles[sid] = role;
         save();
-      }
-      delete g.creating; delete g.team.plan; save();
-      ensureNotes(g);
-      teamFlow(g, true);
-      if (auto && teams) autoRun(g.id); else deliverGoal(g.id);
-      res.json({ id: g.id, sessions: [...g.members] });
+        return sid;
+      };
+      // The first role starts alone. In a folder Claude has not been told to trust yet it asks first
+      // (the card says so); once you answer, the others start in a trusted folder and don't ask again.
+      const first = await startRole(order[0]);
+      res.json({ id: g.id, sessions: [first], starting: order.slice(1) });
+      (async () => {
+        const ready = await whenReady(d, first, { wait: GOAL_WAIT, stillWanted: () => !!groups[g.id], setState: (s) => { if (groups[g.id]?.team) { g.team.goalState = s; save(); } } });
+        if (!groups[g.id]) return;
+        try { if (ready) for (const role of order.slice(1)) { if (!groups[g.id]) return; await startRole(role); } }
+        catch (e) { console.error('team start:', e); }
+        delete g.creating; delete g.team.plan;
+        if (!ready) g.team.goalState = 'unsent'; // the first role did not start (it was told No, or closed)
+        save();
+        ensureNotes(g);
+        teamFlow(g, true);
+        if (!ready) return;
+        if (auto && teams) autoRun(g.id); else deliverGoal(g.id);
+      })();
     } catch (e) {
       for (const g of Object.values(groups)) if (g.creating) delete g.creating; // whatever started stays grouped
       save();

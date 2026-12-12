@@ -110,7 +110,8 @@ function fixtures(dir, home, data) {
 function fakeCommands(dir, cli) {
   const bin = path.join(dir, 'bin');
   const rule = '─'.repeat(90);
-  write(path.join(dir, 'screens', '_idle'), `\n Claude Code\n\n${rule}\n❯ \n${rule}\n  ⏸ plan mode on (shift+tab to cycle)\n`);
+  // Like the real one in a git repository: the branch is written into the divider above the input box.
+  write(path.join(dir, 'screens', '_idle'), `\n Claude Code\n\n${rule.slice(0, 70)} main ─\n❯ \n${rule}\n  ⏸ plan mode on (shift+tab to cycle)\n`);
   // Records how it was started and every line typed into it (runs/<id>.args, .env, .inbox). In a
   // Lab copy it first asks to trust the folder, as the real one does.
   write(path.join(bin, 'claude'), `#!/bin/bash
@@ -121,13 +122,14 @@ printf '%s\\n' "$@" > "$R/.$$.args" && mv -f "$R/.$$.args" "$R/$CLAUDE_DASH_ID.a
 env > "$R/.$$.env" && mv -f "$R/.$$.env" "$R/$CLAUDE_DASH_ID.env"
 clear
 # Like the real one: no numbers, "No, exit" selected first, arrows move, Enter answers.
-if [ -n "$QUBIC_LAB" ] && ! grep -qxF "$PWD" "${dir}/trusted" 2>/dev/null; then
+# A folder with a file named .ask-trust asks too (a new project folder for a team).
+if { [ -n "$QUBIC_LAB" ] || [ -e .ask-trust ]; } && ! grep -qxF "$PWD" "${dir}/trusted" 2>/dev/null; then
   sel=0
   ask() {
     clear
     printf '%s\\n Accessing workspace:\\n\\n %s\\n\\n Quick safety check: Is this a project you created or one you trust?\\n\\n' "${rule}" "$PWD"
     if [ $sel = 0 ]; then printf ' ❯ No, exit\\n   Yes, I trust this folder\\n'; else printf '   No, exit\\n ❯ Yes, I trust this folder\\n'; fi
-    printf '\\n Enter to confirm · Esc to cancel\\n'
+    printf '\\n enter to confirm · esc to cancel\\n'
   }
   ask
   while IFS= read -rsn1 k; do
