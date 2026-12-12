@@ -191,7 +191,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       custom: [{ id: 'x-design', name: 'Designer', edits: 'none', job: 'Design the screens and check them against the requirements.' }, { id: 'x-unused', name: 'Unused', job: 'Not picked.' }] });
     assert(r.status === 200 && r.body.sessions?.length === 1 && r.body.starting?.join() === 'dev,sec,x-design', `create answered ${r.status} ${r.body.error || ''} ${JSON.stringify(r.body)}`);
     // the first role starts alone; the others once it is ready (so a trust question is asked only once)
-    team = { id: r.body.id, sessions: await until('every role to start', async () => { const g = (await state()).groups.find((x) => x.id === r.body.id); return g?.members.length === 4 && g.members; }) };
+    team = { id: r.body.id, sessions: await until('every role to start', async () => { const g = (await state()).groups.find((x) => x.id === r.body.id); return g?.members.length === 4 && g.members; }, 60000) }; // one after another, each once Claude is up
     const [pm, dev, sec, design] = team.sessions;
     const s = await state();
     const g = s.groups.find((x) => x.id === team.id);

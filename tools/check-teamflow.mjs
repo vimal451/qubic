@@ -31,7 +31,7 @@ export async function checkTeamFlow({ step, assert }) {
   const notes = path.join(home, 'notes.md');
   const SIDS = { pm: 'tpm', dev: 'tdev', qa: 'tqa' };
   const meta = Object.fromEntries(Object.values(SIDS).map((s) => [s, { name: s }]));
-  const said = {}, script = {}, mark = {}, reply = {};
+  const said = {}, script = {}, mark = {}, reply = {}, turnDone = {};
   let usage = 10;
   // a role session: what it is sent is recorded; it answers with the next line of its script
   const d = {
@@ -39,10 +39,14 @@ export async function checkTeamFlow({ step, assert }) {
     deriveStatus: () => 'idle', statusOf: () => 'idle', paneTail: () => `${'─'.repeat(40)} main ─\n❯ \n${'─'.repeat(50)}\n  ⏸ manual mode on`, startSession: async () => { throw new Error('no new sessions here'); },
     async sendToSession(id, text) {
       (said[id] ||= []).push(text);
-      reply[id] = (script[id] || []).shift() ?? 'SUMMARY: nothing scripted\nSIGNAL: BLOCKED';
+      const next = (script[id] || []).shift() ?? 'SUMMARY: nothing scripted\nSIGNAL: BLOCKED';
+      // { early, full, after }: like Claude pausing before its final words, the screen quiet meanwhile
+      if (typeof next === 'object') { reply[id] = next.early; turnDone[id] = false; setTimeout(() => { reply[id] = next.full; turnDone[id] = true; }, next.after); }
+      else { reply[id] = next; turnDone[id] = true; }
       mark[id] = (mark[id] || 0) + 1;
       return { code: 200 };
     },
+    turnEnded: (id) => turnDone[id] !== false,
     replyMark: (id) => mark[id] || 0, replySince: (id) => reply[id] || '', replyAfter: (id) => reply[id] || '', lastReply: (id) => reply[id] || '',
   };
   const app = fakeApp();
@@ -142,6 +146,34 @@ export async function checkTeamFlow({ step, assert }) {
       await app.call('POST', `${F}/run`);
       v = await ended();
       assert(v.team.state === 'needs' && /without a SIGNAL line/.test(teams.view(g.id).text), 'a reply with no SIGNAL line did not stop the team');
+    });
+
+    await step('a role that pauses before its final words is waited for: its turn ends when Claude says so, not when the screen goes quiet', async () => {
+      fresh();
+      script[SIDS.pm] = [{ early: 'Every flow I probed works. I\'m recording the review in the notes now.', full: ok('Wrote requirements.', 'READY'), after: 6000 }, ok('Ok.', 'ACCEPT')];
+      script[SIDS.dev] = [ok('Built.')];
+      script[SIDS.qa] = [ok('pass', 'PASS')];
+      await app.call('POST', `${F}/run`);
+      const v = await ended();
+      assert(v.team.state === 'done', `the team stopped on the half-written reply: ${teams.view(g.id).text}`);
+      assert(v.nodes.find((n) => n.label === 'Product manager').hist?.[0]?.signal === 'READY', 'the product manager\'s signal was not read from its final words');
+    });
+
+    await step('after a missing SIGNAL line, ▶ on that role\'s Signal block reads its latest reply and carries on', async () => {
+      const f = fresh();
+      script[SIDS.pm] = ['I wrote the requirements but forgot the lines.'];
+      await app.call('POST', `${F}/run`);
+      let v = await ended();
+      assert(v.team.state === 'needs' && !said[SIDS.dev], 'the team did not stop for the missing SIGNAL line');
+      reply[SIDS.pm] = ok('Requirements R1-R2 written.', 'READY'); // you asked it to add its lines
+      script[SIDS.dev] = [ok('Built.')];
+      script[SIDS.qa] = [ok('pass', 'PASS')];
+      script[SIDS.pm] = [ok('Ok.', 'ACCEPT')];
+      const sig = f.nodes.find((n) => n.label === 'Product manager · signal').id;
+      assert((await app.call('POST', `${F}/run`, { from: sig })).status === 200, 'run from the Signal block refused');
+      v = await ended();
+      assert(said[SIDS.dev]?.[0].includes('SUMMARY: Requirements R1-R2 written.'), 'the Signal block did not read the latest reply');
+      assert(v.team.state === 'done', `the team did not carry on to the end: ${teams.view(g.id).text}`);
     });
 
     await step('the usage brake holds the team before the next role starts', async () => {
