@@ -8,7 +8,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // the screen not drawn again yet): consecutive divider lines count as one.
 export function hasInputBox(screen) {
   const lines = screen.split('\n');
-  const isRule = (l) => /^[─━]+$/.test(l.trim());
+  // Claude can write the git branch into the divider: "──── main ─".
+  const isRule = (l) => /^[─━]+(?: \S(?:.*\S)? [─━]+)?$/.test(l.trim());
   const rules = []; // [first line, last line] of each divider
   lines.forEach((l, i) => {
     if (!isRule(l)) return;

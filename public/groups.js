@@ -523,7 +523,7 @@ function closedGroupRows() {
       $('fName').value = ''; $('fCwd').value = ''; goal.value = ''; closePicker();
       list.replaceChildren(); // fresh roles and briefs next time
       await refresh();
-      toast(auto.checked ? 'Team started. Once every role is ready the product manager gets the goal, and the hand-offs run on their own (Flow on the team to watch).' : 'Team started as a group. Click it to see its roles; the first one has the goal.');
+      toast('Team started. If Claude asks whether to trust the folder, answer it in the first role; the other roles start after that.');
     } catch (err) { $('fErr').textContent = err.message; }
     finally { $('fOk').disabled = false; }
   };

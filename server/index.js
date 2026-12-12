@@ -178,7 +178,7 @@ function isPrompt(tail) {
     if (bottom.slice(i + 1).some((l) => /^[\s│┃|]*❯(\s|$)/.test(l) && !OPT.test(l))) continue;
     if ([bottom[i - 1], bottom[i + 1]].some((l) => l && OPT.test(l))) return true;
   }
-  if (lines.slice(-6).some((l) => /Enter to (confirm|select)|Esc to cancel/.test(l) && !/^\s*[●⎿✻✶>❯]/.test(l))) return true;
+  if (lines.slice(-6).some((l) => /enter to (confirm|select)|esc to cancel/i.test(l) && !/^\s*[●⎿✻✶>❯]/.test(l))) return true; // Claude writes these in lower case now
   return /\(y\/n\)\s*$/i.test(lines[lines.length - 1] || '');
 }
 

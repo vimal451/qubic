@@ -399,7 +399,7 @@ export function mountLab(app, d) {
       const lines = d.paneTail(b.session).split('\n');
       const yes = lines.findLastIndex((l) => /Yes, I trust this folder/.test(l));
       const sel = lines.findLastIndex((l, i) => i >= yes - 3 && /^\s*❯\s*\S/.test(l));
-      if (yes < 0 || sel < 0 || !lines.some((l) => /Enter to confirm/.test(l))) return bad(res, 409, 'Claude is not asking to trust the folder right now.');
+      if (yes < 0 || sel < 0 || !lines.some((l) => /enter to confirm/i.test(l))) return bad(res, 409, 'Claude is not asking to trust the folder right now.');
       const moves = yes > sel ? Array(yes - sel).fill('Down') : Array(sel - yes).fill('Up');
       await d.sendKeys(b.session, ...moves);
       await sleep(250);

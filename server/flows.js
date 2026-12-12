@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { hasInputBox } from './firstmessage.js';
 
 const TYPES = new Set(['prompt', 'shell', 'check', 'alert', 'wait', 'decision', 'chat']);
 const PORTS = new Set(['ok', 'fail', 'c0', 'c1', 'c2', 'c3']);
@@ -213,8 +214,22 @@ export function mountFlows(app, d) {
       if (!live()) return;
       if (!ready) return finish(f, n, false, { err: 'The new session did not become ready.' });
     } else {
-      if (!d.loadMeta()[id] || !(await d.liveSessions()).has(id)) return finish(f, n, false, { err: 'That session is not running.' });
+      if (!d.loadMeta()[id] || !(await d.liveSessions()).has(id)) return finish(f, n, false, { err: 'That session is not running. Start it again (for a team: Resume group), then run.' });
       n.st.session = id;
+      // Only type into Claude's own input box: never into a question (such as "trust this folder",
+      // where Enter would pick "No, exit") or a screen that is still starting.
+      const t0w = Date.now();
+      for (;;) {
+        if (!live()) return;
+        await d.pollPane(id);
+        const st = d.deriveStatus(id);
+        n.st.state = st === 'waiting' ? 'needs' : 'running';
+        if (st !== 'waiting' && hasInputBox(d.paneTail(id))) break;
+        if (Date.now() - t0w > cfg.timeoutMin * 60000) return finish(f, n, false, { err: 'The session never showed its input box.' });
+        if (!(await d.liveSessions()).has(id)) return finish(f, n, false, { err: 'The session ended.' });
+        await sleep(1000);
+      }
+      n.st.state = 'running';
     }
     const text = fill(cfg.text, clip(prev, 4000), code);
     if (!text.trim()) return finish(f, n, false, { err: 'No message set.' });

@@ -189,8 +189,9 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     const r = await call('POST', '/api/teams', { name: 'Todo app', cwd: project, goal: GOAL, roles: ['x-design', 'sec', 'dev', 'pm'], briefs: { dev: 'Build it with plain HTML and no framework.' },
       modes: { sec: 'plan', pm: 'bypassPermissions' },
       custom: [{ id: 'x-design', name: 'Designer', edits: 'none', job: 'Design the screens and check them against the requirements.' }, { id: 'x-unused', name: 'Unused', job: 'Not picked.' }] });
-    assert(r.status === 200 && r.body.sessions?.length === 4, `create answered ${r.status} ${r.body.error || ''}`);
-    team = r.body;
+    assert(r.status === 200 && r.body.sessions?.length === 1 && r.body.starting?.join() === 'dev,sec,x-design', `create answered ${r.status} ${r.body.error || ''} ${JSON.stringify(r.body)}`);
+    // the first role starts alone; the others once it is ready (so a trust question is asked only once)
+    team = { id: r.body.id, sessions: await until('every role to start', async () => { const g = (await state()).groups.find((x) => x.id === r.body.id); return g?.members.length === 4 && g.members; }) };
     const [pm, dev, sec, design] = team.sessions;
     const s = await state();
     const g = s.groups.find((x) => x.id === team.id);
@@ -210,7 +211,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert(/teammates[^\n]*Developer, Security, Designer/.test(brief(pm)), `the first role was not told its teammates: ${brief(pm).split('\n')[2]}`);
     const settings = (id) => JSON.parse(read(after(id, '--settings')));
     const deny = settings(sec).permissions?.deny || [];
-    assert(deny.includes(`Edit(/${project}/**)`) && deny.includes(`Write(/${project}/**)`), `Security can edit the project: ${JSON.stringify(deny)}`);
+    assert(deny.join() === `Edit(/${project}/**)`, `Security's deny rules (one Edit rule covers every editing tool): ${JSON.stringify(deny)}`);
     assert(!settings(dev).permissions?.deny?.length, 'the Developer cannot edit the project');
     assert((settings(design).permissions?.deny || []).includes(`Edit(/${project}/**)`), 'a reports-only custom role can edit the project');
     assert(settings(sec).statusLine && settings(dev).statusLine, 'a role lost Qubic\'s status line');
@@ -234,9 +235,31 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert(/## Requirements[\s\S]*## Status[\s\S]*## Bugs and changes[\s\S]*## History/.test(notes.text), 'the notes are not laid out as a ticket');
     assert(notes.text.includes(GOAL) && /## Shared rules[\s\S]*## Product manager[\s\S]*## Developer[\s\S]*## Security[\s\S]*## Designer/.test(notes.text), 'the notes lack the goal, the rules or a role\'s section');
     assert(!path.relative(project, notes.path).match(/^[^.]/) && fs.existsSync(notes.path), `notes are inside the project: ${notes.path}`);
-    assert(args(pm).includes(path.dirname(notes.path)), 'the notes folder is not open to the roles');
+    const st = JSON.parse(read(after(pm, '--settings')));
+    assert(st.permissions?.additionalDirectories?.includes(path.dirname(notes.path)) && st.permissions?.allow?.includes(`Edit(/${path.dirname(notes.path)}/**)`), 'the notes folder is not open to the roles, or editing it asks');
+    assert(!args(pm).includes(path.dirname(notes.path)), 'the notes folder is passed with --add-dir, which Claude asks about at every start');
     const put = await call('PUT', `/api/groups/${team.id}/notes`, { text: `${notes.text}\nChecked.\n` });
     assert(put.status === 200 && read(notes.path).includes('Checked.'), 'notes could not be saved');
+  });
+
+  await step('in a folder Claude asks to trust, only the first role starts; nothing is typed into the question; after one answer the rest start and the flow begins', async () => {
+    const dir = path.join(project, 'fresh-team');
+    fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, '.ask-trust'), '');
+    const r = await call('POST', '/api/teams', { name: 'Fresh', cwd: dir, goal: GOAL, roles: ['pm', 'dev'] });
+    assert(r.status === 200 && r.body.sessions.length === 1, `create answered ${r.status}`);
+    const [pm] = r.body.sessions;
+    await until('the trust question to show as needing you', async () => { const s = await state(); return s.sessions.find((x) => x.id === pm)?.status === 'waiting' && s.groups.find((g) => g.id === r.body.id)?.team.goalState === 'trust'; });
+    await sleep(4000);
+    assert(!inbox(pm).trim(), 'something was typed into the trust question');
+    assert((await state()).groups.find((g) => g.id === r.body.id).members.length === 1, 'the other roles started before the folder was trusted');
+    assert((await call('POST', `/api/sessions/${pm}/key`, { keys: ['down', 'enter'] })).status === 200, 'could not answer');
+    await until('the developer to start', async () => (await state()).groups.find((g) => g.id === r.body.id)?.members.length === 2);
+    await until('the goal to reach the product manager', () => inbox(pm).includes(GOAL));
+    const dev = (await state()).groups.find((g) => g.id === r.body.id).members[1];
+    await sleep(1500);
+    assert(!/trust/i.test(read(path.join(runs, `${dev}.inbox`))) && (await state()).sessions.find((x) => x.id === dev)?.status !== 'waiting', 'the second role was asked to trust the folder again');
+    assert((await call('DELETE', `/api/groups/${r.body.id}`)).status === 200, 'ungroup failed');
+    for (const sid of [pm, dev]) await call('DELETE', `/api/sessions/${sid}`);
   });
 
   await step('a closed group is one row under Recent, and Resume group brings the roles back with their briefs', async () => {

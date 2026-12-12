@@ -988,8 +988,8 @@ function promptOptions(text) {
   let idx;
   if (numbered.length >= 2 && numbered.includes(sel)) idx = numbered;
   else {
-    if (!lines.slice(sel).some((l) => /Enter to (confirm|select)|Esc to cancel/.test(l))) return null; // a real menu always has its footer
-    const stop = (l) => !l.trim() || /Enter to (confirm|select)|Esc to cancel/.test(l);
+    if (!lines.slice(sel).some((l) => /enter to (confirm|select)|esc to cancel/i.test(l))) return null; // a real menu always has its footer
+    const stop = (l) => !l.trim() || /enter to (confirm|select)|esc to cancel/i.test(l);
     let a = sel, b = sel;
     while (a > 0 && !stop(lines[a - 1])) a--;
     while (b < lines.length - 1 && !stop(lines[b + 1])) b++;
