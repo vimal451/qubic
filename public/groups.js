@@ -89,6 +89,12 @@ function groupCell(id) {
     list.append(r);
   }
   if (mine.length > shown.length) list.append(el('div', 'g-more-n', `+${mine.length - shown.length} more`));
+  const later = g.team?.later || [];
+  for (const lr of later.slice(0, Math.max(0, 6 - shown.length))) { // roles that have not started yet
+    const r = el('div', 'g-row later'); r.title = `${lr.name} starts when the work first reaches it`;
+    r.append(el('i', 'g-wait'), el('span', 'g-rn', lr.name), el('span', 'g-st', 'starts on its turn'));
+    list.append(r);
+  }
   const foot = el('div', 'g-foot');
   const alone = el('button', 'st-link g-alone', 'View alone'); alone.type = 'button'; alone.title = 'Show only this group\'s sessions';
   alone.onclick = (e) => { e.stopPropagation(); viewGroupAlone(g.id); };
@@ -120,6 +126,7 @@ function groupDrawer(g) {
   acts.append(alone, ...(g.team?.run?.flow ? [flowBtn(g)] : []), n, more, fold); h.append(acts);
   const rm = runMark(g); if (rm) name.after(rm);
   p.append(h, ...mine.map((s) => sessionCard(s, state.sessions.indexOf(s))));
+  if (g.team?.later?.length) p.append(el('p', 'gp-later', `Start when the work first reaches them: ${g.team.later.map((x) => x.name).join(', ')}.`));
   return p;
 }
 // Called after the home grid is drawn: each open group's drawer goes after the last card of its row.
@@ -449,13 +456,121 @@ function closedGroupRows() {
   form.querySelector('h2').after(kind);
 
   const box = el('div', 'nt hidden'); box.id = 'fTeam';
-  const goalL = el('label', null, 'What should the team build?');
+  const goalL = el('label', null, 'What should the team do?');
   const goal = el('textarea'); goal.id = 'fGoal'; goal.rows = 3; goal.maxLength = 4000;
-  goal.placeholder = 'For example: a small todo app with sign-in and reminders.';
+  goal.placeholder = 'For example: a small todo app with sign-in and reminders. Or: a video factory that animates the videos I describe.';
   goalL.append(goal);
+  // The Team Architect: suggests the roles for the goal, what each does and who checks whom.
+  const arch = el('div', 'nt-arch');
+  const design = el('button', 'ghost', 'Design the team'); design.type = 'button'; design.id = 'fDesign';
+  design.title = 'The Team Architect reads your goal and suggests the roles, what each one does and who checks whose work. You can change all of it before starting.';
+  const maxSel = el('select', 'nt-mode'); maxSel.id = 'fMax'; maxSel.setAttribute('aria-label', 'The most roles to suggest');
+  for (let i = 3; i <= 12; i++) maxSel.append(new Option(`up to ${i} roles`, String(i)));
+  maxSel.value = '6';
+  const archMsg = el('span', 'nt-archmsg'); archMsg.id = 'fArchMsg';
+  arch.append(design, maxSel, archMsg);
+  const note = el('p', 'nt-note hidden'); note.id = 'fDesignNote';
+  const std = el('button', 'st-link nt-std hidden', 'Use the standard software roles instead'); std.type = 'button'; std.id = 'fStd';
+  std.onclick = () => drawRoles();
+  let designed = false;
   const list = el('div', 'nt-roles'); list.id = 'fRoles';
+  // A designed team's final review: the lead checks the finished work, and who fixes what it finds.
+  const rev = el('div', 'nt-rev hidden'); rev.id = 'fRev';
+  const revCb = el('input'); revCb.type = 'checkbox'; revCb.id = 'fReview';
+  const revL = el('label', null, 'The lead reviews the finished work. Fixes go to:'); revL.htmlFor = 'fReview';
+  const revBack = el('span', 'nt-back');
+  rev.append(revCb, revL, revBack);
+  const KIND_WORD = [['lead', 'Leads'], ['make', 'Makes'], ['check', 'Checks']];
+  const rowsD = () => [...list.querySelectorAll('.nt-d')];
+  const kindOf = (row) => row.querySelector('.nt-kind').value;
+  function backSelects(holder, choices, chosen, label) {
+    holder.replaceChildren();
+    if (label) holder.append(el('span', 'nt-bl', label));
+    for (let i = 0; i < 2; i++) {
+      const sel = el('select', 'nt-mode'); sel.setAttribute('aria-label', `${label || 'Fixes go to'}, choice ${i + 1}`);
+      sel.append(new Option(i ? '(no second)' : '(nobody)', ''));
+      for (const c of choices) sel.append(new Option(c.name || 'unnamed role', c.id));
+      sel.value = choices.some((c) => c.id === chosen[i]) ? chosen[i] : '';
+      holder.append(sel);
+    }
+  }
+  const picked = (holder, fallback) => (holder.querySelector('select') ? [...holder.querySelectorAll('select')].map((x) => x.value) : fallback || []);
+  // Number the roles, keep "Leads" for the first, and offer each check only the roles before it.
+  function refreshDesign() {
+    const rows = rowsD();
+    rows.forEach((row, i) => {
+      row.querySelector('.nt-num').textContent = `${i + 1}`;
+      const k = row.querySelector('.nt-kind');
+      k.options[0].disabled = i > 0;
+      if (i > 0 && k.value === 'lead') k.value = 'make';
+      const holder = row.querySelector('.nt-back');
+      const cur = picked(holder, row.wantBack);
+      if (kindOf(row) !== 'check') { holder.replaceChildren(); holder.classList.add('hidden'); return; }
+      holder.classList.remove('hidden');
+      const earlier = rows.slice(0, i).filter((x) => kindOf(x) !== 'check').map((x) => ({ id: x.dataset.role, name: x.querySelector('.nt-dname').value.trim() }));
+      backSelects(holder, earlier, cur, 'Sends problems back to');
+    });
+    const makers = rows.filter((x) => kindOf(x) === 'make').map((x) => ({ id: x.dataset.role, name: x.querySelector('.nt-dname').value.trim() }));
+    backSelects(revBack, makers, picked(revBack, rev.wantBack));
+    rev.classList.toggle('hidden', !designed || !rows[0] || kindOf(rows[0]) !== 'lead');
+    showCost();
+  }
+  function designRow(d = {}) {
+    const row = el('div', 'nt-role nt-d'); row.dataset.role = d.id || newRoleId(); row.dataset.custom = '1';
+    const name = el('input', 'nt-dname'); name.maxLength = 30; name.value = d.name || ''; name.placeholder = 'Role name'; name.setAttribute('aria-label', 'Role name');
+    const kind = el('select', 'nt-mode nt-kind'); kind.setAttribute('aria-label', 'What this role does in the flow');
+    kind.title = 'Leads: plans the work first. Makes: produces something. Checks: reviews earlier work and sends problems back.';
+    for (const [v, t] of KIND_WORD) kind.append(new Option(t, v));
+    kind.value = d.kind || 'make';
+    const edits = el('select', 'nt-mode nt-dedits'); edits.setAttribute('aria-label', 'May it change files?');
+    edits.append(new Option('Changes files', 'all'), new Option('Reports only', 'none'));
+    edits.value = d.edits === 'none' ? 'none' : 'all';
+    const mode = el('select', 'nt-mode'); mode.setAttribute('aria-label', 'How it asks before acting'); mode.title = 'How this role asks before acting';
+    for (const [v, t] of grp.modes) mode.append(new Option(t, v));
+    mode.value = d.mode || 'default';
+    const btn = (t, title, fn) => { const b = el('button', 'ib nt-mv', t); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
+    const mvs = el('span', 'nt-mvs');
+    mvs.append(
+      btn('↑', 'Move up', () => { const p = row.previousElementSibling; if (p) p.before(row); refreshDesign(); }),
+      btn('↓', 'Move down', () => { const n = row.nextElementSibling; if (n) n.after(row); refreshDesign(); }),
+      btn('✕', 'Remove this role', () => { row.remove(); refreshDesign(); }),
+    );
+    const job = el('textarea', 'nt-brief nt-djob'); job.rows = 2; job.maxLength = 2000; job.value = d.job || '';
+    job.placeholder = 'What this role makes or checks, and where it saves its work'; job.setAttribute('aria-label', 'What this role does');
+    const back = el('div', 'nt-back hidden');
+    const needs = el('div', `nt-needs${d.needs ? '' : ' hidden'}`, d.needs ? `Needs: ${d.needs}` : '');
+    row.wantBack = d.back || [];
+    kind.onchange = refreshDesign; name.oninput = refreshDesign;
+    row.append(el('span', 'nt-num'), name, kind, edits, mode, mvs, job, back, needs);
+    row.read = () => ({ id: row.dataset.role, name: name.value.trim(), edits: edits.value, job: job.value.trim(), kind: kind.value, mode: mode.value, back: picked(back).filter(Boolean) });
+    return row;
+  }
+  function showDesign(dz) {
+    designed = true;
+    list.classList.add('designed');
+    rev.wantBack = dz.reviewBack || [];
+    revBack.replaceChildren();
+    list.replaceChildren(...dz.roles.map(designRow));
+    revCb.checked = !!dz.review;
+    note.textContent = dz.note || ''; note.classList.toggle('hidden', !dz.note);
+    std.classList.remove('hidden');
+    addCustom.textContent = '+ Role';
+    rest.checked = dz.roles.length > 5;
+    refreshDesign();
+  }
+  design.onclick = async () => {
+    if (!goal.value.trim()) { $('fErr').textContent = 'Say what the team should do first.'; goal.focus(); return; }
+    design.disabled = true; $('fErr').textContent = '';
+    archMsg.textContent = 'The Team Architect is designing your team (usually 15 to 60 seconds)…';
+    try {
+      showDesign(await api('POST', '/api/teams/design', { goal: goal.value, max: Number(maxSel.value) }));
+      archMsg.textContent = 'Here is the suggested team. Change anything you like.';
+    } catch (e) { archMsg.textContent = ''; $('fErr').textContent = e.message; }
+    finally { design.disabled = false; }
+  };
   const addCustom = el('button', 'st-link nt-add', '+ Custom role'); addCustom.type = 'button'; addCustom.id = 'fAddRole';
   addCustom.onclick = () => {
+    if (designed) { const row = designRow({ kind: 'make' }); list.append(row); refreshDesign(); row.querySelector('.nt-dname').focus(); return; }
     const row = el('div', 'nt-role nt-custom'); row.dataset.role = newRoleId(); row.dataset.custom = '1';
     const cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.onchange = showCost; cb.setAttribute('aria-label', 'Include this role');
     const f = customFields('nt-cf');
@@ -468,16 +583,29 @@ function closedGroupRows() {
   };
   const cost = el('p', 'nt-cost');
   const autoL = el('label', 'nt-auto'); const auto = el('input'); auto.type = 'checkbox'; auto.checked = true; auto.id = 'fAuto';
-  autoL.append(auto, ' Hand off automatically: product manager → developer → the checking roles → review, until done or a brake stops it');
-  box.append(goalL, el('div', 'nt-h', 'Roles'), list, addCustom, autoL, cost);
+  autoL.append(auto, el('span', 'nt-autot'));
+  const restL = el('label', 'nt-auto'); const rest = el('input'); rest.type = 'checkbox'; rest.id = 'fRest';
+  restL.append(rest, ' Close roles while they wait: only the role at work stays open, and each reopens with its conversation when work comes back. Lighter for big teams.');
+  auto.onchange = () => showCost();
+  box.append(goalL, arch, note, el('div', 'nt-h', 'Roles'), list, rev, addCustom, std, autoL, restL, cost);
   $('fErr').before(box);
 
-  const count = () => list.querySelectorAll('input[type=checkbox]:checked').length;
+  const count = () => (designed ? rowsD().length : list.querySelectorAll('input[type=checkbox]:checked').length);
   const showCost = () => {
     const n = count();
-    cost.textContent = n >= 2 ? `Starts ${n} Claude sessions in this folder, grouped. Each one uses your Claude limits while it works; the team stops at 80% of your 5-hour usage (change it in the team’s Flow).` : 'A team needs at least two roles.';
+    autoL.querySelector('.nt-autot').textContent = designed
+      ? ' Hand off automatically, in this order: the checks send problems back to whoever fixes them, until done or a brake stops it'
+      : ' Hand off automatically: product manager → developer → the checking roles → review, until done or a brake stops it';
+    restL.classList.toggle('hidden', !auto.checked);
+    cost.textContent = n < 2 ? 'A team needs at least two roles.'
+      : auto.checked ? `${n} Claude sessions in this folder, grouped. Only the first starts now; each of the others starts when the work first reaches it. Each one uses your Claude limits while it works; the team stops at 80% of your 5-hour usage (change it in the team’s Flow).`
+        : `Starts ${n} Claude sessions in this folder, grouped. Each one uses your Claude limits while it works.`;
   };
   function drawRoles() {
+    designed = false;
+    list.classList.remove('designed');
+    rev.classList.add('hidden'); note.classList.add('hidden'); std.classList.add('hidden');
+    addCustom.textContent = '+ Custom role'; archMsg.textContent = ''; rest.checked = false;
     list.replaceChildren(...grp.roles.map((r) => {
       const row = el('div', 'nt-role'); row.dataset.role = r.id;
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = r.on; cb.id = `fRole-${r.id}`; cb.onchange = showCost;
@@ -512,6 +640,7 @@ function closedGroupRows() {
 
   window.newTeamMode = () => grp.mode === 'team';
   window.newTeamSubmit = async () => {
+    if (designed) return submitDesigned();
     const rows = [...list.querySelectorAll('.nt-role')];
     const roles = rows.filter((r) => r.querySelector('input').checked).map((r) => r.dataset.role);
     const briefs = Object.fromEntries(rows.filter((r) => !r.dataset.custom).map((r) => [r.dataset.role, r.querySelector('textarea').value]));
@@ -521,15 +650,35 @@ function closedGroupRows() {
     if (custom.some((c) => !c.name || !c.job)) { $('fErr').textContent = 'Give each custom role a name and say what it does.'; return; }
     $('fOk').disabled = true;
     try {
-      await api('POST', '/api/teams', { name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, roles, briefs, custom, modes, auto: auto.checked });
-      $('dlg').close();
-      $('fName').value = ''; $('fCwd').value = ''; goal.value = ''; closePicker();
-      list.replaceChildren(); // fresh roles and briefs next time
-      await refresh();
-      toast('Team started. If Claude asks whether to trust the folder, answer it in the first role; the other roles start after that.');
+      await startTeam({ name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, roles, briefs, custom, modes, auto: auto.checked, rest: auto.checked && rest.checked });
     } catch (err) { $('fErr').textContent = err.message; }
     finally { $('fOk').disabled = false; }
   };
+  async function startTeam(body) {
+    await api('POST', '/api/teams', body);
+    $('dlg').close();
+    $('fName').value = ''; $('fCwd').value = ''; goal.value = ''; closePicker();
+    list.replaceChildren(); designed = false; // fresh roles and briefs next time
+    await refresh();
+    toast(body.auto ? 'Team started with its first role. If Claude asks whether to trust the folder, answer it there; each other role starts when the work reaches it.'
+      : 'Team started. If Claude asks whether to trust the folder, answer it in the first role; the other roles start after that.');
+  }
+  async function submitDesigned() {
+    const rows = rowsD().map((x) => x.read());
+    if (rows.length < 2) { $('fErr').textContent = 'A team needs at least two roles.'; return; }
+    if (rows.some((x) => !x.name || !x.job)) { $('fErr').textContent = 'Give each role a name and say what it does.'; return; }
+    $('fOk').disabled = true;
+    try {
+      await startTeam({
+        name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, auto: auto.checked, rest: auto.checked && rest.checked,
+        roles: rows.map((x) => x.id), custom: rows.map(({ id, name, edits, job }) => ({ id, name, edits, job })),
+        modes: Object.fromEntries(rows.map((x) => [x.id, x.mode])),
+        pipeline: rows.map((x) => ({ role: x.id, kind: x.kind, back: x.back })),
+        review: revCb.checked && !rev.classList.contains('hidden'), reviewBack: picked(revBack).filter(Boolean),
+      });
+    } catch (err) { $('fErr').textContent = err.message; }
+    finally { $('fOk').disabled = false; }
+  }
 })();
 
 // ---------- Make it a team: a goal and a role per session ----------

@@ -185,8 +185,8 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert((await state()).groups.length === before, 'a refused team was kept');
   });
 
-  await step('a new team is a group of one session per role, product manager first, each with its own brief, settings and mode', async () => {
-    const r = await call('POST', '/api/teams', { name: 'Todo app', cwd: project, goal: GOAL, roles: ['x-design', 'sec', 'dev', 'pm'], briefs: { dev: 'Build it with plain HTML and no framework.' },
+  await step('a new team (hand-offs by you) is a group of one session per role, product manager first, each with its own brief, settings and mode', async () => {
+    const r = await call('POST', '/api/teams', { name: 'Todo app', cwd: project, goal: GOAL, auto: false, roles: ['x-design', 'sec', 'dev', 'pm'], briefs: { dev: 'Build it with plain HTML and no framework.' },
       modes: { sec: 'plan', pm: 'bypassPermissions' },
       custom: [{ id: 'x-design', name: 'Designer', edits: 'none', job: 'Design the screens and check them against the requirements.' }, { id: 'x-unused', name: 'Unused', job: 'Not picked.' }] });
     assert(r.status === 200 && r.body.sessions?.length === 1 && r.body.starting?.join() === 'dev,sec,x-design', `create answered ${r.status} ${r.body.error || ''} ${JSON.stringify(r.body)}`);
@@ -217,18 +217,20 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert(settings(sec).statusLine && settings(dev).statusLine, 'a role lost Qubic\'s status line');
   });
 
-  await step('once every role is ready the team flow sends the product manager the goal; the notes are the team\'s ticket', async () => {
+  await step('once every role is ready the product manager is sent the goal; the hand-offs are wired, ready to run; the notes are the team\'s ticket', async () => {
     const [pm, dev, sec] = team.sessions;
     await until('the goal to reach the product manager', () => inbox(pm).includes(GOAL));
     await sleep(2500);
     assert(inbox(pm).split('\n').filter((l) => l.includes(GOAL)).length === 1, 'the goal was sent more than once');
     assert(!inbox(dev).includes(GOAL) && !inbox(sec).includes(GOAL), 'another role was sent the goal');
     assert((await state()).groups.find((t) => t.id === team.id)?.team.goalState === 'sent', 'the team does not say the goal was sent');
-    assert(/SIGNAL: READY or BLOCKED/.test(inbox(pm)), 'the goal did not come from the team flow');
     const fl = (await call('GET', `/api/flows/ft-${team.id}`)).body;
     const labels = (fl.nodes || []).filter((n) => n.type === 'prompt').map((n) => n.label).join(' → ');
     assert(labels === 'Product manager → Developer → Security → Designer → Product manager · review', `the team flow: ${labels}`);
-    assert(fl.team?.group === team.id && fl.brakes?.usage === 80, 'the team flow has no brakes');
+    assert(fl.team?.group === team.id && fl.brakes?.usage === 80 && !fl.run.active, 'the team flow has no brakes, or runs although hand-offs are yours');
+    // run it anyway (Flow → ▶): the product manager is given its turn
+    assert((await call('POST', `/api/flows/ft-${team.id}/run`)).status === 200, 'the team flow did not run');
+    await until('the product manager\'s turn', () => /SIGNAL: READY or BLOCKED/.test(inbox(pm)));
     const run = (await state()).groups.find((t) => t.id === team.id)?.team.run;
     assert(run?.flow === `ft-${team.id}` && ['running', 'needs'].includes(run.state), `the team card has no run state: ${JSON.stringify(run)}`);
     const notes = (await call('GET', `/api/groups/${team.id}/notes`)).body;
@@ -245,7 +247,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
   await step('in a folder Claude asks to trust, only the first role starts; nothing is typed into the question; after one answer the rest start and the flow begins', async () => {
     const dir = path.join(project, 'fresh-team');
     fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, '.ask-trust'), '');
-    const r = await call('POST', '/api/teams', { name: 'Fresh', cwd: dir, goal: GOAL, roles: ['pm', 'dev'] });
+    const r = await call('POST', '/api/teams', { name: 'Fresh', cwd: dir, goal: GOAL, roles: ['pm', 'dev'], auto: false });
     assert(r.status === 200 && r.body.sessions.length === 1, `create answered ${r.status}`);
     const [pm] = r.body.sessions;
     await until('the trust question to show as needing you', async () => { const s = await state(); return s.sessions.find((x) => x.id === pm)?.status === 'waiting' && s.groups.find((g) => g.id === r.body.id)?.team.goalState === 'trust'; });
@@ -260,6 +262,68 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert(!/trust/i.test(read(path.join(runs, `${dev}.inbox`))) && (await state()).sessions.find((x) => x.id === dev)?.status !== 'waiting', 'the second role was asked to trust the folder again');
     assert((await call('DELETE', `/api/groups/${r.body.id}`)).status === 200, 'ungroup failed');
     for (const sid of [pm, dev]) await call('DELETE', `/api/sessions/${sid}`);
+  });
+
+  await step('with automatic hand-offs only the first role starts; each other role starts when the work first reaches it; with "close roles while they wait" only the role at work stays open', async () => {
+    const r = await call('POST', '/api/teams', { name: 'Lazy', cwd: project, goal: GOAL, roles: ['pm', 'dev', 'qa'], rest: true });
+    assert(r.status === 200 && r.body.sessions.length === 1 && r.body.later?.join() === 'dev,qa' && !r.body.starting.length, `create answered ${r.status} ${JSON.stringify(r.body)}`);
+    const [pm] = r.body.sessions, fid = `ft-${r.body.id}`;
+    await until('the product manager\'s turn', () => /SIGNAL: READY or BLOCKED/.test(inbox(pm)));
+    let g = (await state()).groups.find((x) => x.id === r.body.id);
+    assert(g.members.length === 1 && g.team.later.map((x) => x.name).join() === 'Developer,QA' && g.team.rest, `roles still to start: ${JSON.stringify(g.team.later)}`);
+    await openHome(page, mock.url);
+    await page.waitFor(`document.querySelectorAll('.gcard[data-group="${r.body.id}"] .g-row.later').length === 2`, 'the roles still to start, on the card');
+    // the Developer's turn (▶ on its block): it starts now, as the Developer; the product manager closes meanwhile
+    assert((await call('POST', `/api/flows/${fid}/stop`)).status === 200, 'stop failed');
+    const fl = (await call('GET', `/api/flows/${fid}`)).body;
+    const node = (l) => fl.nodes.find((n) => n.label === l).id;
+    assert((await call('POST', `/api/flows/${fid}/run`, { from: node('Developer') })).status === 200, 'run from the Developer failed');
+    const dev = await until('the Developer to start', async () => (await state()).groups.find((x) => x.id === r.body.id)?.members[1], 60000);
+    await until('the Developer\'s turn', () => /Your turn \(Developer\)/.test(inbox(dev)), 60000);
+    assert(/You are the developer/.test(brief(dev)) && after(dev, '--permission-mode') === 'acceptEdits', 'the Developer started without its brief or mode');
+    assert(!(await live()).has(pm), 'the product manager stayed open while the Developer worked');
+    // back to the product manager: it reopens with its conversation, and the Developer closes
+    assert((await call('POST', `/api/flows/${fid}/stop`)).status === 200, 'stop failed');
+    fs.rmSync(path.join(runs, `${pm}.args`), { force: true });
+    assert((await call('POST', `/api/flows/${fid}/run`, { from: node('Product manager') })).status === 200, 'run from the product manager failed');
+    await until('the product manager to reopen', () => args(pm).length > 2, 60000);
+    await until('the Developer to close', async () => !(await live()).has(dev));
+    assert(/You are the product manager/.test(brief(pm)), 'the product manager came back without its brief');
+    g = (await state()).groups.find((x) => x.id === r.body.id);
+    assert(g.members.length === 2 && g.team.later.map((x) => x.name).join() === 'QA', `roles after the Developer started: ${JSON.stringify(g.team.later)}`);
+    await call('POST', `/api/flows/${fid}/stop`);
+    assert((await call('DELETE', `/api/groups/${r.body.id}`)).status === 200, 'ungroup failed');
+    for (const sid of [pm, dev]) await call('DELETE', `/api/sessions/${sid}`);
+  });
+
+  await step('the Team Architect suggests a team for the goal; a designed team hands off in its own order, its checks sending problems back to whoever fixes them', async () => {
+    assert((await call('POST', '/api/teams/design', { goal: ' ' })).status === 400, 'a design without a goal');
+    const d = await call('POST', '/api/teams/design', { goal: 'A video factory that animates the videos I describe.', max: 6 });
+    assert(d.status === 200, `design answered ${d.status} ${d.body.error || ''}`);
+    const a = read(path.join(mock.dir, 'architect.args')).split('\n');
+    assert(a[0] === '-p' && a.includes('--json-schema') && a.includes('--no-session-persistence') && a[a.indexOf('--tools') + 1] === '' && /at most 6 roles/i.test(a.join('\n')) && a.join('\n').includes('A video factory'),
+      `the Team Architect ran with: ${a.filter((x) => x.startsWith('--')).join(' ')}`);
+    assert(!a.some((x) => /dangerously|bypass/i.test(x)), 'the Team Architect ran with a skip-permissions flag');
+    const R = d.body.roles, by = (n) => R.find((x) => x.name === n);
+    assert(R.map((x) => `${x.name}:${x.kind}`).join() === 'Producer:lead,Scriptwriter:make,Animator:make,Video Checker:check', `roles: ${R.map((x) => `${x.name}:${x.kind}`).join()}`);
+    assert(by('Video Checker').back.join() === `${by('Scriptwriter').id},${by('Animator').id}`, 'who fixes what the check finds (an unknown name is dropped)');
+    assert(d.body.review && d.body.reviewBack.join() === by('Animator').id && by('Animator').needs === 'ffmpeg' && by('Animator').mode === 'acceptEdits' && by('Producer').edits === 'none' && /upload it yourself/.test(d.body.note), `the rest of the design: ${JSON.stringify(d.body)}`);
+    const r = await call('POST', '/api/teams', { name: 'Video', cwd: project, goal: 'A video factory', roles: R.map((x) => x.id),
+      custom: R.map(({ id, name, edits, job }) => ({ id, name, edits, job })), modes: Object.fromEntries(R.map((x) => [x.id, x.mode])),
+      pipeline: R.map((x) => ({ role: x.id, kind: x.kind, back: x.back })), review: true, reviewBack: d.body.reviewBack });
+    assert(r.status === 200 && r.body.later?.length === 3, `create answered ${r.status} ${JSON.stringify(r.body)}`);
+    const [lead] = r.body.sessions, fid = `ft-${r.body.id}`;
+    await until('the lead\'s turn', () => /You lead this team[\s\S]*SIGNAL: READY or BLOCKED/.test(inbox(lead)));
+    const fl = (await call('GET', `/api/flows/${fid}`)).body;
+    const labels = fl.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join(' → ');
+    assert(labels === 'Producer → Scriptwriter → Animator → Video Checker → Scriptwriter · fix → Animator · fix → Producer · review → Animator · fix', `the designed flow: ${labels}`);
+    assert(fl.nodes.find((n) => n.label === 'Video Checker · signal').cfg.options.join() === 'PASS,FIX_SCRIPTWRITER,FIX_ANIMATOR,BLOCKED', 'the check\'s signals');
+    assert(/You are the producer/.test(brief(lead)) && /FIX f3 \| for:/.test(brief(lead)) && /"## Producer" section and "## Requirements"/.test(brief(lead)), 'the lead\'s brief');
+    const notes = (await call('GET', `/api/groups/${r.body.id}/notes`)).body.text;
+    assert(/The lead writes the plan/.test(notes) && /## Video Checker/.test(notes), 'the designed team\'s notes');
+    await call('POST', `/api/flows/${fid}/stop`);
+    assert((await call('DELETE', `/api/groups/${r.body.id}`)).status === 200, 'ungroup failed');
+    await call('DELETE', `/api/sessions/${lead}`);
   });
 
   await step('a closed group is one row under Recent, and Resume group brings the roles back with their briefs', async () => {
@@ -339,13 +403,31 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       problems.push(...await page.js(`(${inspect})(['.gdrawer[data-group="${team.id}"] .gp-head .g-name', '.gdrawer[data-group="${team.id}"] .gp-acts button'], { vertical: true })`));
       await page.js("document.getElementById('new').click(); document.querySelector('#fKind button:nth-child(2)').click()");
       await page.waitFor("document.querySelectorAll('#fRoles .nt-role').length === 7", 'the roles');
-      problems.push(...await page.js(`(${inspect})(['#fKind', '#fGoal', '#fRoles .nt-role:first-child input', '#fRoles .nt-role:first-child .nt-mode', '#fRoles .nt-role:last-child .st-link', '#fAuto'], { vertical: true })`));
+      problems.push(...await page.js(`(${inspect})(['#fKind', '#fGoal', '#fDesign', '#fMax', '#fRoles .nt-role:first-child input', '#fRoles .nt-role:first-child .nt-mode'], { vertical: true })`));
+      await page.js("document.getElementById('fAuto').scrollIntoView({ block: 'center' })");
+      problems.push(...await page.js(`(${inspect})(['#fRoles .nt-role:last-child .st-link', '#fAuto', '#fRest'], { vertical: true })`));
       const picked = await page.js("[...document.querySelectorAll('#fRoles .nt-role')].filter((r) => r.querySelector('input').checked).map((r) => r.dataset.role + ':' + r.querySelector('.nt-mode').value).join()");
       if (picked !== 'pm:default,dev:acceptEdits,qa:default') problems.push(`New team picks ${picked}, not PM, Developer (Auto-accept edits) and QA`);
       if (await page.js("[...document.querySelectorAll('#fRoles .nt-mode option')].some((o) => /bypass|skip/i.test(o.value + o.textContent))")) problems.push('a role can be set to skip permissions');
       await page.js("document.getElementById('fAddRole').click(); document.querySelector('.nt-custom').scrollIntoView({ block: 'center' })");
       problems.push(...await page.js(`(${inspect})(['.nt-custom .cr-name', '.nt-custom .cr-edits', '.nt-custom .cr-job', '.nt-custom .st-link'], { vertical: true })`));
       await page.js("document.querySelector('.nt-custom .st-link').click()");
+      // the Team Architect's suggestion, as editable rows
+      await page.js("document.getElementById('fGoal').value = 'A video factory'; document.getElementById('fDesign').click()");
+      await page.waitFor("document.querySelectorAll('#fRoles .nt-d').length === 4 && !document.getElementById('fDesign').disabled", 'the suggested team');
+      await page.js("document.getElementById('fDesignNote').scrollIntoView({ block: 'start' })");
+      problems.push(...await page.js(`(${inspect})(['#fDesignNote', '#fRoles .nt-d:first-child .nt-dname', '#fRoles .nt-d:first-child .nt-kind', '#fRoles .nt-d:first-child .nt-mv'], { vertical: true })`));
+      await page.js("document.getElementById('fStd').scrollIntoView({ block: 'end' })");
+      problems.push(...await page.js(`(${inspect})(['#fRoles .nt-d:last-child .nt-back select', '#fRoles .nt-d:last-child .nt-mv', '#fReview', '#fStd'], { vertical: true })`));
+      const back = await page.js("[...document.querySelectorAll('#fRoles .nt-d:last-child .nt-back select')].map((x) => x.selectedOptions[0].textContent).join()");
+      if (back !== 'Scriptwriter,Animator') problems.push(`the check sends back to ${back}`);
+      // moved above the Animator, the check can no longer send work to it
+      await page.js("document.querySelector('#fRoles .nt-d:last-child .nt-mv').click()");
+      const opts = await page.js("[...document.querySelector('#fRoles .nt-d:nth-child(3) .nt-back select').options].map((o) => o.textContent).join()");
+      if (opts !== '(nobody),Producer,Scriptwriter') problems.push(`moved up, the check offers ${opts}`);
+      if (!await page.js("/only the first starts now/i.test(document.querySelector('.nt-cost').textContent)")) problems.push('New team does not say the roles start on their turn');
+      await page.js("document.getElementById('fStd').click()");
+      await page.waitFor("document.querySelectorAll('#fRoles .nt-role').length === 7 && !document.querySelector('#fRoles .nt-d')", 'the standard roles again');
       await page.js("document.getElementById('fOk').scrollIntoView({ block: 'nearest' })");
       problems.push(...await page.js(`(${inspect})(['#fOk'], { vertical: true })`));
       await page.js("document.getElementById('dlg').close()");

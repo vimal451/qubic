@@ -23,7 +23,7 @@ const str = (v, n) => String(v ?? '').slice(0, n);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const expand = (p) => { p = String(p || '').trim(); if (!p) return os.homedir(); return path.resolve(p.startsWith('~') ? path.join(os.homedir(), p.slice(1)) : p); };
 // The hand-off part of a reply: its SUMMARY line and BUG / ISSUE / CHANGE lines (one per item).
-export const handoff = (t) => String(t || '').split('\n').map((l) => l.trim().replace(/^[-*]\s+/, '').replace(/^\*\*(\w+)\*\*/, '$1')).filter((l) => /^(SUMMARY:|BUG\b|ISSUE\b|CHANGE\b)/.test(l)).join('\n');
+export const handoff = (t) => String(t || '').split('\n').map((l) => l.trim().replace(/^[-*]\s+/, '').replace(/^\*\*(\w+)\*\*/, '$1')).filter((l) => /^(SUMMARY:|BUG\b|ISSUE\b|CHANGE\b|FIX\b)/.test(l)).join('\n');
 // The last "SIGNAL: WORD" line of a reply, or ''.
 export const signalOf = (t) => { const m = [...String(t || '').matchAll(/^[\s>*_`-]*SIGNAL:?[\s*_`]*([A-Za-z_]+)/gm)]; return m.length ? m[m.length - 1][1].toUpperCase() : ''; };
 const fill = (t, prev, code) => String(t || '').split('{{prev}}').join(prev).split('{{code}}').join(code ?? '').split('{{handoff}}').join(handoff(prev) || '(nothing listed)');
@@ -198,6 +198,12 @@ export function mountFlows(app, d) {
   async function runPrompt(f, n, prev, code, live) {
     const cfg = n.cfg;
     let id = cfg.session;
+    if (f.team && hooks.session) { // a team role: its session is started, or reopened, when its turn comes
+      const r = await hooks.session(f, n, live, (s) => { if (live()) { n.st.state = s; dirty(); } });
+      if (!live()) return;
+      if (r?.err) return finish(f, n, false, { err: r.err });
+      if (r?.id) id = r.id;
+    }
     if (!id || id === 'new') {
       const cwd = expand(cfg.cwd);
       if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return finish(f, n, false, { err: `Folder not found: ${cwd}` });

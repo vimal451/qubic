@@ -117,6 +117,8 @@ function fakeCommands(dir, cli) {
   write(path.join(bin, 'claude'), `#!/bin/bash
 [ "$1" = --version ] && { echo "2.1.336 (Claude Code)"; exit 0; }
 [ "$1" = mcp ] && exit 0
+# Print mode (the Team Architect): records its arguments and answers with a made-up team.
+if [ "$1" = -p ]; then printf '%s\n' "$@" > "${dir}/architect.args"; cat "${dir}/architect.json"; exit 0; fi
 R="${dir}/runs"; mkdir -p "$R"
 printf '%s\\n' "$@" > "$R/.$$.args" && mv -f "$R/.$$.args" "$R/$CLAUDE_DASH_ID.args"
 env > "$R/.$$.env" && mv -f "$R/.$$.env" "$R/$CLAUDE_DASH_ID.env"
@@ -145,6 +147,16 @@ stty -echo 2>/dev/null
 while IFS= read -r line; do printf '%s\\n' "$line" >> "$R/$CLAUDE_DASH_ID.inbox"; done
 while :; do sleep 3600; done
 `, 0o755);
+  // The Team Architect's answer: a small video team (a lead, two makers, a check that sends back to both).
+  write(path.join(dir, 'architect.json'), JSON.stringify({ type: 'result', is_error: false, result: '', structured_output: {
+    roles: [
+      { name: 'Producer', kind: 'lead', job: 'Plan the video and what done means.', edits: 'none', sendsBackTo: [], needs: '' },
+      { name: 'Scriptwriter', kind: 'make', job: 'Write the script in script.md.', edits: 'all', sendsBackTo: [], needs: '' },
+      { name: 'Animator', kind: 'make', job: 'Animate the script into scenes/.', edits: 'all', sendsBackTo: [], needs: 'ffmpeg' },
+      { name: 'Video Checker', kind: 'check', job: 'Watch the result and report problems.', edits: 'none', sendsBackTo: ['Scriptwriter', 'Animator', 'Nobody'], needs: '' },
+    ],
+    finalReview: true, reviewSendsBackTo: ['Animator'], note: 'A short animated video; you upload it yourself.',
+  } }));
   // One made-up "running elsewhere" Claude. The real process list is never read on macOS.
   write(path.join(bin, 'pgrep'), '#!/bin/sh\necho 4242\n', 0o755);
   write(path.join(bin, 'ps'), '#!/bin/sh\ncase "$*" in *eww*) echo claude;; *) echo "ttys009 claude";; esac\n', 0o755);
