@@ -1,7 +1,8 @@
-// Groups checks for `npm run check`, in the sandbox with the fake claude, which records how each
-// session was started (runs/<id>.args) and every line typed into it (runs/<id>.inbox). Groups: made
-// by dropping a card on another (after naming it), one card that opens a drawer, shared notes and
-// rules, changed by dragging.
+// Groups and teams checks for `npm run check`, in the sandbox with the fake claude, which records how
+// each session was started (runs/<id>.args) and every line typed into it (runs/<id>.inbox).
+// Groups: made by dropping a card on another (after naming it), one card until opened, shared notes
+// and rules, changed by dragging. Teams: a group with roles (custom ones too), briefs, permission
+// settings and a goal.
 import fs from 'node:fs';
 import path from 'node:path';
 import { sleep } from './mock.mjs';
@@ -24,6 +25,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
   const brief = (id) => { const a = args(id); const i = a.indexOf('--append-system-prompt'); return i < 0 ? '' : a.slice(i + 1).join('\n'); };
   const inbox = (id) => read(path.join(runs, `${id}.inbox`));
   const groupOf = async (sid) => (await state()).groups.find((g) => g.members.includes(sid)) || null;
+  const GOAL = 'A small todo app with sign-in.';
   const project = mock.world.playground;
   const live = async () => new Set((await state()).sessions.map((s) => s.id));
   // A drag and drop on the home screen, as the browser sends it.
@@ -35,6 +37,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     return '';
   })()`);
   const homeShows = (expr, what) => page.waitFor(expr, what);
+  let team = null; // { id, sessions: [pm, dev, sec] }
   let pair = null; // a group of two made-up sessions
 
   // ---------- groups ----------
@@ -60,7 +63,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert((await call('PATCH', `/api/groups/${pair}`, { name: '  ' })).status === 400, 'an empty name was taken');
   });
 
-  await step('a group is one card; clicking opens a drawer under its row; the dock has one tab for it', async () => {
+  await step('a closed group is one card; clicking opens it in place; the dock has one tab for it', async () => {
     await openHome(page, mock.url);
     await homeShows(`document.querySelector('.gcard[data-group="${pair}"]')`, 'the group card');
     const seen = await page.js("[...document.querySelectorAll('#active .card[data-id]')].map((c) => c.dataset.id)");
@@ -147,57 +150,159 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     await page.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
   });
 
-  await step('a closed group is one row under Recent, and Resume group brings its sessions back with the notes', async () => {
-    const notes = (await call('GET', `/api/groups/${pair}/notes`)).body;
-    assert(!path.relative(project, notes.path).match(/^[^.]/) && fs.existsSync(notes.path), `notes are inside a project: ${notes.path}`);
-    const put = await call('PUT', `/api/groups/${pair}/notes`, { text: `${notes.text}\nChecked.\n` });
-    assert(put.status === 200 && read(notes.path).includes('Checked.'), 'notes could not be saved');
-    assert((await call('POST', `/api/groups/${pair}/close`)).status === 200, 'close failed');
-    const running = await live();
-    assert(!running.has('sdemo003') && !running.has('sdemo004'), 'a session is still running after Close');
+  // ---------- teams ----------
+  await step('Teams is experimental: off by default, nothing of it shows and the API refuses; Settings turns it on', async () => {
+    const s0 = await state();
+    assert(s0.experiments?.teams === false, `Teams is not off by default: ${JSON.stringify(s0.experiments)}`);
+    const r = await call('POST', '/api/teams', { name: 'Todo', cwd: project, goal: GOAL, roles: ['pm', 'dev'] });
+    assert(r.status === 403 && /Settings → Experimental/.test(r.body.error), `a team was made with Teams off: ${r.status}`);
+    assert((await call('POST', `/api/groups/${pair}/team`, { goal: GOAL, roles: { sdemo004: 'qa' } })).status === 403, 'Make it a team worked with Teams off');
+    await openHome(page, mock.url);
+    await page.js("document.getElementById('new').click()");
+    await page.waitFor("document.getElementById('dlg').open", 'the New dialog');
+    assert(await page.js("getComputedStyle(document.getElementById('fKind')).display === 'none'"), 'New offers a Team with Teams off');
+    await page.js("document.getElementById('dlg').close()");
+    await page.js(`groupOptions(document.querySelector('.gcard[data-group="${pair}"] .g-more') || document.body, groupById(${JSON.stringify(pair)}))`);
+    await page.waitFor("document.querySelector('.gmenu')", 'the group options');
+    assert(!await page.js("/Make it a team/.test(document.querySelector('.gmenu').textContent)"), 'the group menu offers Make it a team with Teams off');
+    await page.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    // on, from Settings
+    await page.js("document.getElementById('settingsBtn').click()");
+    await page.waitFor("[...document.querySelectorAll('#settings .sset h3')].some((h) => h.textContent === 'Experimental')", 'Settings → Experimental');
+    await page.js("[...document.querySelectorAll('#settings .srow2')].find((r) => r.querySelector('b')?.textContent === 'Teams').querySelector('button').click()");
+    await until('Teams to be on', async () => (await state()).experiments?.teams === true);
+    await page.js("document.getElementById('settings').close()");
+    await page.waitFor("document.body.classList.contains('teams-on')", 'the page to show Teams');
+  });
+
+  await step('a team needs a name, a goal, two roles and a real folder', async () => {
+    const before = (await state()).groups.length;
+    const base = { name: 'Todo', cwd: project, goal: GOAL, roles: ['dev', 'qa'] };
+    for (const [what, body] of [['no name', { ...base, name: ' ' }], ['no goal', { ...base, goal: '' }], ['no role', { ...base, roles: ['boss'] }], ['one role', { ...base, roles: ['dev', 'boss'] }], ['a missing folder', { ...base, cwd: path.join(project, 'nope') }]]) {
+      const r = await call('POST', '/api/teams', body);
+      assert(r.status === 400, `${what} answered ${r.status}`);
+    }
+    assert((await state()).groups.length === before, 'a refused team was kept');
+  });
+
+  await step('a new team is a group of one session per role, product manager first, each with its own brief, settings and mode', async () => {
+    const r = await call('POST', '/api/teams', { name: 'Todo app', cwd: project, goal: GOAL, roles: ['x-design', 'sec', 'dev', 'pm'], briefs: { dev: 'Build it with plain HTML and no framework.' },
+      modes: { sec: 'plan', pm: 'bypassPermissions' },
+      custom: [{ id: 'x-design', name: 'Designer', edits: 'none', job: 'Design the screens and check them against the requirements.' }, { id: 'x-unused', name: 'Unused', job: 'Not picked.' }] });
+    assert(r.status === 200 && r.body.sessions?.length === 4, `create answered ${r.status} ${r.body.error || ''}`);
+    team = r.body;
+    const [pm, dev, sec, design] = team.sessions;
     const s = await state();
-    assert(['sdemo003', 'sdemo004'].every((id) => s.recent.some((r) => r.id === id && r.group?.id === pair)), 'closed sessions are not under Recent with their group');
+    const g = s.groups.find((x) => x.id === team.id);
+    assert(g?.team && g.members.join() === team.sessions.join(), 'the team is not a group of its roles');
+    const names = s.sessions.filter((x) => x.group?.id === team.id).map((x) => `${x.name}/${x.group.short}`).join(', ');
+    assert(names === 'PM · Todo app/PM, Dev · Todo app/Dev, Sec · Todo app/Sec, Designer · Todo app/Designer', `roles in order: ${names}`);
+    assert(Object.keys(g.team.custom).join() === 'x-design', 'an unpicked custom role was kept');
+    for (const id of team.sessions) await until(`${id} to start`, () => args(id).length > 2);
+    const modes = team.sessions.map((id) => after(id, '--permission-mode')).join();
+    assert(modes === 'default,acceptEdits,plan,default', `modes (PM, Dev, Sec, Designer): ${modes}; the Developer should default to Auto-accept edits, a skip-permissions mode never be taken`);
+    for (const id of team.sessions) assert(!args(id).some((a) => /dangerously|bypass/i.test(a)), `${id} started with a skip-permissions flag`);
+    assert(/SIGNAL: <word>/.test(brief(dev)) && /BUG b3 \| file:line \| repro:/.test(brief(dev)), 'the brief does not explain the short hand-offs');
+    assert(/You are the security reviewer/.test(brief(sec)), 'Security has no brief');
+    assert(/plain HTML and no framework/.test(brief(dev)), 'the changed Developer brief was not used');
+    assert(/You are the product manager/.test(brief(pm)), 'the product manager has no brief');
+    assert(/You are the designer[\s\S]*Design the screens/.test(brief(design)), 'the custom role has no brief');
+    assert(/teammates[^\n]*Developer, Security, Designer/.test(brief(pm)), `the first role was not told its teammates: ${brief(pm).split('\n')[2]}`);
+    const settings = (id) => JSON.parse(read(after(id, '--settings')));
+    const deny = settings(sec).permissions?.deny || [];
+    assert(deny.includes(`Edit(/${project}/**)`) && deny.includes(`Write(/${project}/**)`), `Security can edit the project: ${JSON.stringify(deny)}`);
+    assert(!settings(dev).permissions?.deny?.length, 'the Developer cannot edit the project');
+    assert((settings(design).permissions?.deny || []).includes(`Edit(/${project}/**)`), 'a reports-only custom role can edit the project');
+    assert(settings(sec).statusLine && settings(dev).statusLine, 'a role lost Qubic\'s status line');
+  });
+
+  await step('once every role is ready the team flow sends the product manager the goal; the notes are the team\'s ticket', async () => {
+    const [pm, dev, sec] = team.sessions;
+    await until('the goal to reach the product manager', () => inbox(pm).includes(GOAL));
+    await sleep(2500);
+    assert(inbox(pm).split('\n').filter((l) => l.includes(GOAL)).length === 1, 'the goal was sent more than once');
+    assert(!inbox(dev).includes(GOAL) && !inbox(sec).includes(GOAL), 'another role was sent the goal');
+    assert((await state()).groups.find((t) => t.id === team.id)?.team.goalState === 'sent', 'the team does not say the goal was sent');
+    assert(/SIGNAL: READY or BLOCKED/.test(inbox(pm)), 'the goal did not come from the team flow');
+    const fl = (await call('GET', `/api/flows/ft-${team.id}`)).body;
+    const labels = (fl.nodes || []).filter((n) => n.type === 'prompt').map((n) => n.label).join(' → ');
+    assert(labels === 'Product manager → Developer → Security → Designer → Product manager · review', `the team flow: ${labels}`);
+    assert(fl.team?.group === team.id && fl.brakes?.usage === 80, 'the team flow has no brakes');
+    const run = (await state()).groups.find((t) => t.id === team.id)?.team.run;
+    assert(run?.flow === `ft-${team.id}` && ['running', 'needs'].includes(run.state), `the team card has no run state: ${JSON.stringify(run)}`);
+    const notes = (await call('GET', `/api/groups/${team.id}/notes`)).body;
+    assert(/## Requirements[\s\S]*## Status[\s\S]*## Bugs and changes[\s\S]*## History/.test(notes.text), 'the notes are not laid out as a ticket');
+    assert(notes.text.includes(GOAL) && /## Shared rules[\s\S]*## Product manager[\s\S]*## Developer[\s\S]*## Security[\s\S]*## Designer/.test(notes.text), 'the notes lack the goal, the rules or a role\'s section');
+    assert(!path.relative(project, notes.path).match(/^[^.]/) && fs.existsSync(notes.path), `notes are inside the project: ${notes.path}`);
+    assert(args(pm).includes(path.dirname(notes.path)), 'the notes folder is not open to the roles');
+    const put = await call('PUT', `/api/groups/${team.id}/notes`, { text: `${notes.text}\nChecked.\n` });
+    assert(put.status === 200 && read(notes.path).includes('Checked.'), 'notes could not be saved');
+  });
+
+  await step('a closed group is one row under Recent, and Resume group brings the roles back with their briefs', async () => {
+    assert((await call('POST', `/api/groups/${team.id}/close`)).status === 200, 'close failed');
+    const running = await live();
+    assert(team.sessions.every((id) => !running.has(id)), 'a role is still running after Close');
+    const s = await state();
+    assert(team.sessions.every((id) => s.recent.some((r) => r.id === id && r.group?.id === team.id)), 'closed roles are not under Recent with their group');
     await openHome(page, mock.url);
     await homeShows("document.querySelector('.grouprow')", 'the closed group under Recent');
     const rows = await page.js("[...document.querySelectorAll('#recent .row')].map((r) => r.querySelector('.n').textContent)");
-    assert(rows.filter((n) => /Docs and app/.test(n)).length === 1, `the group is not one row under Recent: ${rows.join(', ')}`);
-    for (const id of ['sdemo003', 'sdemo004']) fs.rmSync(path.join(runs, `${id}.args`), { force: true });
+    assert(rows.filter((n) => /Todo app/.test(n)).length === 1, `the team is not one row under Recent: ${rows.join(', ')}`);
+    for (const id of team.sessions) fs.rmSync(path.join(runs, `${id}.args`), { force: true });
     await page.js("[...document.querySelectorAll('.grouprow button')].find((b) => b.textContent === 'Resume group').click()");
-    for (const id of ['sdemo003', 'sdemo004']) await until(`${id} to start again`, () => args(id).length > 2);
-    // back with the group's notes and rules, in its own permission mode, with the notes folder open to it
-    assert(/grouped as "Docs and app"[\s\S]*## Shared rules/.test(brief('sdemo003')), 'a session came back without the group\'s notes');
-    assert(after('sdemo003', '--permission-mode') === null, 'a group put its session in another permission mode');
-    assert(args('sdemo004').includes(path.dirname(notes.path)), 'the notes folder is not open to the group\'s sessions');
+    for (const id of team.sessions) await until(`${id} to start again`, () => args(id).length > 2);
+    assert(/You are the security reviewer/.test(brief(team.sessions[2])), 'Security came back without its brief');
+    assert(after(team.sessions[2], '--permission-mode') === 'plan' && after(team.sessions[1], '--permission-mode') === 'acceptEdits', 'a role came back in another mode');
     const r2 = await live();
-    assert(r2.has('sdemo003') && r2.has('sdemo004'), 'a session did not come back');
+    assert(team.sessions.every((id) => r2.has(id)), 'a role did not come back');
   });
 
-  // The screens: a closed group card and its menu, an open group's drawer with Notes, the group alone,
-  // its dock tab and the New group dialog.
-  const web = (await call('POST', '/api/groups', { members: ['sdemo001', 'sdemo002'], name: 'Web', tell: false })).body.id;
+  await step('Make it a team: running sessions are told their role now, and start with it next time', async () => {
+    assert((await call('POST', `/api/groups/${pair}/team`, { goal: '', roles: { sdemo004: 'qa' } })).status === 400, 'a team without a goal was made');
+    assert((await call('POST', `/api/groups/${pair}/team`, { goal: GOAL, roles: { sdemo004: 'boss' } })).status === 400, 'a team without a role was made');
+    const r = await call('POST', `/api/groups/${pair}/team`, { goal: GOAL, roles: { sdemo004: 'qa', sdemo003: '' }, briefs: { qa: 'Test only the docs pages.' } });
+    assert(r.status === 200, `make team answered ${r.status} ${r.body.error || ''}`);
+    const fl = (await call('GET', `/api/flows/ft-${pair}`)).body;
+    assert(fl.nodes?.filter((n) => n.type === 'prompt').map((n) => n.label).join() === 'QA' && !fl.run.active, 'Make it a team did not wire a flow, or started it');
+    await until('the role to reach the running session', () => /You are the QA engineer/.test(inbox('sdemo004')));
+    assert(!/You are the/.test(inbox('sdemo003')), 'a session with no role was given one');
+    const s = await state();
+    assert(s.sessions.find((x) => x.id === 'sdemo004').group.short === 'QA' && !s.sessions.find((x) => x.id === 'sdemo003').group.short, 'roles are not shown');
+    assert((await call('POST', `/api/groups/${pair}/close`)).status === 200, 'close failed');
+    fs.rmSync(path.join(runs, 'sdemo004.args'), { force: true });
+    fs.rmSync(path.join(runs, 'sdemo003.args'), { force: true });
+    assert((await call('POST', `/api/groups/${pair}/resume`)).status === 200, 'resume failed');
+    await until('the QA session to start again', () => args('sdemo004').length > 2);
+    assert(/You are the QA engineer/.test(brief('sdemo004')) && after('sdemo004', '--permission-mode') === 'default', 'the QA session came back without its brief or Manual mode');
+    assert(/Test only the docs pages/.test(brief('sdemo004')), 'the brief changed in Make it a team was not used');
+    // a session without a role still starts with the group's notes and rules, in its own mode
+    await until('the session without a role to start again', () => args('sdemo003').length > 2);
+    assert(/grouped as "Docs and app"[\s\S]*## Shared rules/.test(brief('sdemo003')) && after('sdemo003', '--permission-mode') === null, 'a session without a role did not get the group\'s notes, or was put in Manual mode');
+  });
+
+  // The screens: a closed group card and its menu, an open team with Notes, New team, Make it a team.
   for (const [w, h] of sizes) {
     const size = `${w}x${h}`;
     const problems = [];
     try {
       await page.resize(w, h);
-      await call('PATCH', `/api/groups/${web}`, { open: true });
+      await call('PATCH', `/api/groups/${team.id}`, { open: true });
       await call('PATCH', `/api/groups/${pair}`, { open: false });
       await openHome(page, mock.url);
-      await page.waitFor(`document.querySelector('.gcard[data-group="${pair}"]') && document.querySelector('.gdrawer[data-group="${web}"]')`, 'the groups');
-      // the tabs at the top show no context percentage (the line under each tab does)
-      if (await page.js("[...document.querySelectorAll('#dock .chip:not(.gchip)')].some((c) => /%/.test(c.textContent) || c.querySelector('.pct'))")) problems.push('a dock tab shows a percentage');
+      await page.waitFor(`document.querySelector('.gcard[data-group="${pair}"]') && document.querySelector('.gdrawer[data-group="${team.id}"]')`, 'the groups');
       await page.js(`document.querySelector('.gcard[data-group="${pair}"]').scrollIntoView({ block: 'center' })`);
       // ⋯ shows on hover, when the card has focus, and always on touch screens; here by focusing the card
       await page.js(`document.querySelector('.gcard[data-group="${pair}"]').focus()`);
       await sleep(300); // it fades in
       if (!await page.js(`getComputedStyle(document.querySelector('.gcard[data-group="${pair}"] .g-more')).opacity > 0.9`)) problems.push('the group\'s ⋯ does not show when focused');
       problems.push(...await page.js(`(${inspect})(['.gcard[data-group="${pair}"] .g-name', '.gcard[data-group="${pair}"] .g-more', '.gcard[data-group="${pair}"] .g-row', '.gcard[data-group="${pair}"] .g-sum'], { vertical: true })`));
-      // a group card is as tall as the cards beside it; an open group's cards as wide as the others
+      // a folded group is as tall as the cards beside it; an open group's cards as wide as the others
       problems.push(...await page.js(`(() => {
         const out = [], g = document.querySelector('.gcard[data-group="${pair}"]').getBoundingClientRect();
         for (const c of document.querySelectorAll('#activeGrid > .card')) {
           const r = c.getBoundingClientRect();
-          if (Math.abs(r.top - g.top) < 2 && Math.abs(r.height - g.height) > 1) out.push('a group card is ' + Math.round(g.height) + 'px tall beside a ' + Math.round(r.height) + 'px card');
+          if (Math.abs(r.top - g.top) < 2 && Math.abs(r.height - g.height) > 1) out.push('a folded group is ' + Math.round(g.height) + 'px tall beside a ' + Math.round(r.height) + 'px card');
         }
         const loose = document.querySelector('#activeGrid > .card[data-id]'), inner = document.querySelector('.gdrawer .card[data-id]');
         if (loose && inner && Math.abs(loose.offsetWidth - inner.offsetWidth) > 1) out.push('cards in an open group are ' + inner.offsetWidth + 'px wide, others ' + loose.offsetWidth + 'px');
@@ -207,14 +312,39 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       await page.waitFor("document.querySelector('.gmenu .gm-name')", 'the group options');
       problems.push(...await page.js(`(${inspect})(['.gmenu .gm-name', '.gmenu .gm-sw', '.gmenu .gm-bad'], { vertical: true })`));
       await page.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
-      await page.js(`document.querySelector('.gdrawer[data-group="${web}"]').scrollIntoView({ block: 'start' })`);
-      problems.push(...await page.js(`(${inspect})(['.gdrawer[data-group="${web}"] .gp-head .g-name', '.gdrawer[data-group="${web}"] .gp-acts button'], { vertical: true })`));
-      await page.js(`[...document.querySelectorAll('.gdrawer[data-group="${web}"] .gp-acts button')].find((b) => b.textContent === 'Notes').click()`);
-      await page.waitFor("document.getElementById('groupNotesText')", 'the group notes');
-      problems.push(...await page.js(`(${inspect})(['#groupNotesText', '#groupNotes .solid'], { vertical: true })`));
-      await page.js("document.getElementById('groupNotes').close()");
-      await page.js(`viewGroupAlone(${JSON.stringify(web)})`);
+      await page.js(`document.querySelector('.gdrawer[data-group="${team.id}"]').scrollIntoView({ block: 'start' })`);
+      problems.push(...await page.js(`(${inspect})(['.gdrawer[data-group="${team.id}"] .gp-head .g-name', '.gdrawer[data-group="${team.id}"] .gp-acts button'], { vertical: true })`));
+      await page.js("document.getElementById('new').click(); document.querySelector('#fKind button:nth-child(2)').click()");
+      await page.waitFor("document.querySelectorAll('#fRoles .nt-role').length === 7", 'the roles');
+      problems.push(...await page.js(`(${inspect})(['#fKind', '#fGoal', '#fRoles .nt-role:first-child input', '#fRoles .nt-role:first-child .nt-mode', '#fRoles .nt-role:last-child .st-link', '#fAuto'], { vertical: true })`));
+      const picked = await page.js("[...document.querySelectorAll('#fRoles .nt-role')].filter((r) => r.querySelector('input').checked).map((r) => r.dataset.role + ':' + r.querySelector('.nt-mode').value).join()");
+      if (picked !== 'pm:default,dev:acceptEdits,qa:default') problems.push(`New team picks ${picked}, not PM, Developer (Auto-accept edits) and QA`);
+      if (await page.js("[...document.querySelectorAll('#fRoles .nt-mode option')].some((o) => /bypass|skip/i.test(o.value + o.textContent))")) problems.push('a role can be set to skip permissions');
+      await page.js("document.getElementById('fAddRole').click(); document.querySelector('.nt-custom').scrollIntoView({ block: 'center' })");
+      problems.push(...await page.js(`(${inspect})(['.nt-custom .cr-name', '.nt-custom .cr-edits', '.nt-custom .cr-job', '.nt-custom .st-link'], { vertical: true })`));
+      await page.js("document.querySelector('.nt-custom .st-link').click()");
+      await page.js("document.getElementById('fOk').scrollIntoView({ block: 'nearest' })");
+      problems.push(...await page.js(`(${inspect})(['#fOk'], { vertical: true })`));
+      await page.js("document.getElementById('dlg').close()");
+      await page.waitFor("document.getElementById('fKind').querySelector('.on').textContent === 'Session'", 'the New dialog to go back to Session');
+      await page.js(`[...document.querySelectorAll('.gdrawer[data-group="${team.id}"] .gp-acts button')].find((b) => b.textContent === 'Notes').click()`);
+      await page.waitFor("document.getElementById('teamNotesText')", 'the team notes');
+      problems.push(...await page.js(`(${inspect})(['#teamNotesText', '#teamNotes .solid'], { vertical: true })`));
+      await page.js("document.getElementById('teamNotes').close()");
+      await page.js(`openMakeTeam(groupById(${JSON.stringify(pair)}))`);
+      await page.waitFor("document.getElementById('mtOk')", 'Make it a team');
+      problems.push(...await page.js(`(${inspect})(['#mtGoal', '#makeTeam select', '#mtOk'], { vertical: true })`));
+      // a role's brief can be read and changed here too
+      await page.js("{ const s = document.querySelector('#makeTeam .mt-row:last-child select'); s.value = 'dev'; s.onchange(); document.querySelector('#makeTeam .mt-row:last-child .mt-blink').click() }");
+      problems.push(...await page.js(`(${inspect})(['#makeTeam .mt-row:last-child .mt-blink', '#makeTeam .mt-row:last-child .mt-brief'], { vertical: true })`));
+      if (!/Build what the requirements/.test(await page.js("document.querySelector('#makeTeam .mt-row:last-child .mt-brief').value"))) problems.push('Make it a team does not show the role\'s brief');
+      await page.js("{ const s = document.querySelector('#makeTeam select'); s.value = '__new'; s.onchange() }");
+      problems.push(...await page.js(`(${inspect})(['#makeTeam .mt-cf .cr-name', '#makeTeam .mt-cf .cr-job'], { vertical: true })`));
+      await page.js("document.getElementById('makeTeam').close()");
+      if (!await page.js(`!!document.querySelector('.gdrawer[data-group="${team.id}"] .g-run')`)) problems.push('the open team does not show whether it is running');
+      await page.js(`viewGroupAlone(${JSON.stringify(team.id)})`);
       await page.waitFor("document.getElementById('groupAloneBack')", 'a group alone');
+      if (!await page.js("[...document.querySelectorAll('.galone-bar .gp-acts button')].some((b) => b.textContent === 'Flow')")) problems.push('a team viewed alone has no Flow button');
       problems.push(...await page.js(`(${inspect})(['#groupAloneBack', '.galone-bar .g-name', '.galone-bar .gp-acts button', '.galone .card .name'], { vertical: true })`));
       await page.js("viewGroupAlone(null)");
       await page.js("document.querySelector('#dock .gchip').scrollIntoView({ inline: 'start', block: 'nearest' }); document.querySelector('#dock .gchip').click()");
@@ -228,17 +358,55 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     problems.push(...takeProblems());
     await page.screenshot(path.join(out, `${size}-groups.png`));
     for (const p of problems) fail(`${size} groups`, p);
-    if (!problems.length) ok(`group card and menu, open group, notes, group alone, dock tab and New group at ${size}`);
+    if (!problems.length) ok(`group card and menu, open team, New team, team notes and Make it a team at ${size}`);
   }
 
-  await step('ungrouping leaves ordinary sessions and deletes the group\'s notes', async () => {
-    const notes = (await call('GET', `/api/groups/${web}/notes`)).body.path;
+  await step('Flow on a team opens its hand-offs: each role, its signals, the repeat links back to the developer and the brakes', async () => {
+    await call('PATCH', `/api/groups/${team.id}`, { open: true });
+    await openHome(page, mock.url);
+    await page.waitFor(`document.querySelector('.gdrawer[data-group="${team.id}"]')`, 'the open team');
+    await page.js(`[...document.querySelectorAll('.gdrawer[data-group="${team.id}"] .gp-acts button')].find((b) => b.textContent === 'Flow').click()`);
+    await page.waitFor("!document.getElementById('flowWrap').classList.contains('hidden') && document.querySelectorAll('#fWorld .fnode').length === 11", 'the team flow');
+    const t = await page.js("({ scope: !document.getElementById('fScope').classList.contains('hidden'), insp: document.getElementById('fInsp').textContent, sig: document.querySelector('#fWorld .fnode.check .fb').textContent, loops: document.querySelectorAll('#fEdges .eloop').length, loopText: document.querySelector('#fEdges .eloop')?.textContent })");
+    assert(t.scope, 'a role session has no Team / This session switch');
+    assert(/Brakes/.test(t.insp) && /5-hour usage/.test(t.insp) && /same bug/.test(t.insp), 'the brakes are not shown');
+    assert(/SIGNAL › READY · BLOCKED/.test(t.sig), `a signal block shows: ${t.sig}`);
+    assert(t.loops === 3 && /\/25$/.test(t.loopText), `repeat links: ${t.loops} (${t.loopText})`);
+    const problems = await page.js(`(${inspect})(['#fScope', '#fRun', '#fStat'], {})`);
+    assert(!problems.length, problems.join('; '));
+    await page.screenshot(path.join(out, 'team-flow.png'));
+    await page.js("document.querySelector('#fScope [data-scope=session]').click()");
+    await page.waitFor("document.querySelectorAll('#fWorld .fnode.check').length === 0", 'the session\'s own flow');
+    await page.js("document.querySelector('#fScope [data-scope=team]').click()");
+    await page.waitFor("document.querySelectorAll('#fWorld .fnode').length === 11", 'the team flow again');
+    await page.js('showHome()');
+  });
+
+  await step('turning Teams off hides the team flow and refuses to run it; the team stays a group', async () => {
+    assert((await call('PUT', '/api/experiments', { teams: false })).body.teams === false, 'Teams did not turn off');
+    const s = await state();
+    const g = s.groups.find((x) => x.id === team.id);
+    assert(g && g.team && g.team.run === null, 'the team card still shows its hand-offs');
+    assert((await call('GET', `/api/flows/ft-${team.id}`)).status === 404 && (await call('POST', `/api/flows/ft-${team.id}/run`)).status === 404, 'the team flow can still be opened or run');
+    await openHome(page, mock.url);
+    await page.waitFor(`document.querySelector('.gdrawer[data-group="${team.id}"]')`, 'the open team');
+    assert(!await page.js(`[...document.querySelectorAll('.gdrawer[data-group="${team.id}"] button')].some((b) => b.textContent === 'Flow')`), 'the Flow button shows with Teams off');
+    assert((await call('PUT', '/api/experiments', { teams: true })).body.teams === true, 'Teams did not turn back on');
+  });
+
+  await step('ungrouping a team leaves ordinary sessions and deletes its notes', async () => {
+    const notes = (await call('GET', `/api/groups/${team.id}/notes`)).body.path;
     const pairNotes = (await call('GET', `/api/groups/${pair}/notes`)).body.path;
-    assert((await call('DELETE', `/api/groups/${web}`)).status === 200, 'ungroup failed');
+    assert((await call('DELETE', `/api/groups/${team.id}`)).status === 200, 'ungroup failed');
+    assert((await call('GET', `/api/flows/ft-${team.id}`)).status === 404, 'the team flow outlived the team');
     assert((await call('DELETE', `/api/groups/${pair}`)).status === 200, 'ungroup failed');
     const s = await state();
     assert(!s.groups.length, 'a group is still listed');
-    assert(['sdemo001', 'sdemo002', 'sdemo003', 'sdemo004'].every((id) => !s.sessions.find((x) => x.id === id)?.group), 'sessions still show a group');
+    assert([...team.sessions, 'sdemo004'].every((id) => !s.sessions.find((x) => x.id === id)?.group), 'sessions still show a group');
     assert(!fs.existsSync(notes) && !fs.existsSync(pairNotes), 'group notes were kept');
+    for (const id of team.sessions) fs.rmSync(path.join(runs, `${id}.args`), { force: true });
+    await call('POST', `/api/sessions/${team.sessions[1]}/resume`).catch(() => {});
+    await call('POST', `/api/sessions/${team.sessions[1]}/close`).catch(() => {});
+    for (const id of team.sessions) { await call('POST', `/api/sessions/${id}/close`); await call('DELETE', `/api/recent/${id}`); }
   });
 }

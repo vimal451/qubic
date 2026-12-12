@@ -25,6 +25,9 @@
   const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
   const isLocked = (n) => !!cur?.run?.active && LOCKED.has(n.st?.state);
   const sessionName = (id) => (state.sessions.find((s) => s.id === id) || {}).name || '';
+  const isSignal = (n) => n.type === 'check' && n.cfg.mode === 'signal';
+  const picks = (n) => n.type === 'decision' || isSignal(n); // its outputs are c0…c3
+  const optsOf = (n) => (n.type === 'decision' ? n.cfg.options : n.cfg.options || []);
   const sessionIdOf = (n) => (n.type === 'chat' ? n.cfg.session : n.st?.session || (n.cfg.session && n.cfg.session !== 'new' ? n.cfg.session : ''));
 
   // ---------- state shown on a block ----------
@@ -49,8 +52,23 @@
   }
 
   // ---------- the Flow tab of the open session ----------
-  const flowId = () => `fs-${openId}`;
-  function enter() { if (isOpen || !openId) return; isOpen = true; clearTimeout(bgT); load(); }
+  // A team role's Flow tab shows the team's flow (Team), or its own (This session).
+  let scope = 'team';
+  const teamHere = () => { const s = state.sessions.find((x) => x.id === openId), g = s?.group?.role && (state.groups || []).find((x) => x.id === s.group.id); return g?.team?.run?.flow ? g : null; };
+  const flowId = () => (scope === 'team' && teamHere() ? `ft-${teamHere().id}` : `fs-${openId}`);
+  q('fScope').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.dataset.scope === scope) return; scope = b.dataset.scope; showScope(); if (isOpen) load(); });
+  function showScope() {
+    const t = teamHere();
+    q('fScope').classList.toggle('hidden', !t);
+    q('fScope').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.scope === (t ? scope : 'session')));
+  }
+  // The Flow button of a team: its first role, on the Flow tab, showing the team's flow.
+  window.openTeamFlow = (gid) => {
+    const g = (state.groups || []).find((x) => x.id === gid), sid = g && g.members.find((m) => g.team?.roles[m] && state.sessions.some((s) => s.id === m));
+    if (!sid) { toast('Start the team’s sessions first (Resume group).'); return; }
+    scope = 'team'; openSession(sid); setTab('flow');
+  };
+  function enter() { if (isOpen || !openId) return; isOpen = true; clearTimeout(bgT); showScope(); load(); }
   function leave() {
     if (!isOpen) return;
     isOpen = false; clearTimeout(pollT);
@@ -114,6 +132,8 @@
   window.onStateChange = function (prev, next) {
     if (origState) origState.call(this, prev, next);
     for (const s of next.sessions) if (s.flowRunning && !watch.has(`fs-${s.id}`)) watch.set(`fs-${s.id}`, s.name);
+    for (const g of next.groups || []) if (g.team?.run?.state === 'running' && !watch.has(`ft-${g.id}`)) watch.set(`ft-${g.id}`, `Team · ${g.name}`);
+    if (isOpen) { const want = flowId(); showScope(); if (cur && cur.id !== want && version === saved) load(); }
     const here = next.sessions.find((s) => s.id === openId);
     q('tabFlow').classList.toggle('run', !!here?.flowRunning);
     ensureBg();
@@ -135,7 +155,7 @@
   }
 
   // ---------- saving ----------
-  const payload = () => ({ name: cur.name, nodes: cur.nodes.map(({ id, type, x, y, label, cfg }) => ({ id, type, x, y, label, cfg })), edges: cur.edges.map(({ id, from, to, port, loop, max }) => ({ id, from, to, port, loop: !!loop, max })) });
+  const payload = () => ({ name: cur.name, ...(cur.brakes ? { brakes: cur.brakes } : {}), nodes: cur.nodes.map(({ id, type, x, y, label, cfg }) => ({ id, type, x, y, label, cfg })), edges: cur.edges.map(({ id, from, to, port, loop, max }) => ({ id, from, to, port, loop: !!loop, max })) });
   function touch() { version++; clearTimeout(saveT); saveT = setTimeout(save, 500); }
   function flushSave() { if (version !== saved && cur) { clearTimeout(saveT); return save(); } return Promise.resolve(); }
   async function save() {
@@ -166,6 +186,8 @@
     const c = n.cfg;
     if (n.type === 'prompt') return c.text ? c.text : 'No message yet';
     if (n.type === 'shell') return c.cmd ? `$ ${c.cmd}` : 'No command yet';
+    if (isSignal(n)) { const h = n.st?.signal; return `SIGNAL › ${(c.options || []).join(' · ')}${h ? `  (got ${h})` : ''}`; }
+    if (n.type === 'prompt' && n.hist?.length) { const h = n.hist[n.hist.length - 1]; return `${h.signal}${h.summary ? ` · ${h.summary}` : ''}${n.hist.length > 1 ? `  (${n.hist.length} turns)` : ''}`; }
     if (n.type === 'check') return c.value ? `${{ contains: 'contains', notcontains: 'does not contain', regex: 'matches' }[c.mode]} “${c.value}”` : 'No text yet';
     if (n.type === 'alert') return c.title || 'Alert';
     if (n.type === 'wait') return c.text || 'Waits for you';
@@ -202,20 +224,25 @@
       if (!isLocked(n)) mk('✕', 'Delete this block', () => removeNode(n.id));
       ff.append(btns);
       d.querySelectorAll('.fport.out').forEach((p) => {
-        const k = p.dataset.port, dec = n.type === 'decision';
-        const off = /^c\d$/.test(k) ? !dec || +k[1] >= (n.cfg.options || []).length : dec || (k === 'fail' && (n.type === 'alert' || n.type === 'wait'));
+        const k = p.dataset.port, dec = picks(n);
+        const off = /^c\d$/.test(k) ? !dec || +k[1] >= optsOf(n).length : dec || (k === 'fail' && (n.type === 'alert' || n.type === 'wait'));
         p.classList.toggle('off', off);
-        if (dec && !off && /^c\d$/.test(k)) p.title = n.cfg.options[+k[1]];
+        if (dec && !off && /^c\d$/.test(k)) p.title = optsOf(n)[+k[1]];
       });
       d.querySelector('.fport.in').classList.toggle('off', n.type === 'chat');
       d.querySelector('.fport.out.ok').title = n.type === 'check' ? 'Yes' : 'On success';
       d.querySelector('.fport.out.fail').title = n.type === 'check' ? 'No' : 'On failure';
     }
     drawEdges();
-    const active = cur.run.active;
-    q('fRun').classList.toggle('hidden', active); q('fStop').classList.toggle('hidden', !active);
+    const active = cur.run.active, paused = !active && cur.run.paused, team = !!cur.team;
+    q('fRun').classList.toggle('hidden', active); q('fStop').classList.toggle('hidden', !active && !paused);
+    q('fRun').textContent = paused ? '↺ Start over' : '▶ Run'; q('fRun').className = paused ? 'ghost' : 'solid';
+    q('fResume').classList.toggle('hidden', !paused);
+    q('fPause').classList.toggle('hidden', !(team && active)); q('fPause').disabled = !!cur.run.pauseReq;
+    q('fPause').textContent = cur.run.pauseReq ? '⏸ Pausing…' : '⏸ Pause';
     q('fRun').disabled = !cur.nodes.length;
-    q('fStat').textContent = active ? `Running · ${dur(Date.now() - cur.run.startedAt)}` : cur.run.endedAt ? `Last run · ${dur(cur.run.endedAt - cur.run.startedAt)}` : '';
+    q('fStat').textContent = active ? `Running · ${dur(Date.now() - cur.run.startedAt)}` : paused ? `Held · ${paused.why}` : cur.run.endedAt ? `Last run · ${dur(cur.run.endedAt - cur.run.startedAt)}` : '';
+    q('fStat').title = q('fStat').textContent;
     q('fHint').classList.toggle('hidden', cur.nodes.length > 0);
     renderInsp(false);
   }
@@ -234,7 +261,7 @@
       const g = document.createElementNS(NS, 'g');
       const hit = document.createElementNS(NS, 'path'); hit.setAttribute('d', d); hit.setAttribute('class', 'ehit');
       const vis = document.createElementNS(NS, 'path'); vis.setAttribute('d', d);
-      const fired = a.type === 'decision' ? a.st?.state === 'done' && e.port === `c${a.st.pick}` : (a.st?.state === 'done' && e.port === 'ok') || (a.st?.state === 'failed' && e.port === 'fail');
+      const fired = picks(a) ? a.st?.state === 'done' && e.port === `c${a.st.pick}` : (a.st?.state === 'done' && e.port === 'ok') || (a.st?.state === 'failed' && e.port === 'fail');
       vis.setAttribute('class', `edge ${e.port}${e.loop ? ' loop' : ''}${selEdge === e.id ? ' sel' : ''}${fired && cur.run.active ? ' fired' : ''}`);
       hit.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); selEdge = e.id; sel = null; render(); renderInsp(true); });
       g.append(vis, hit);
@@ -265,7 +292,7 @@
     const cfg = {
       prompt: { session: first || 'new', name: '', cwd: dir, text: '', timeoutMin: 60 },
       shell: { cmd: '', cwd: dir, timeoutMin: 30 },
-      check: { mode: 'contains', value: '' },
+      check: { mode: 'contains', value: '', options: [] },
       alert: { title: 'Flow alert', text: '' },
       wait: { text: '' },
       decision: { text: '', options: ['Option 1', 'Option 2'] },
@@ -385,8 +412,18 @@
     if (se && se.loop) {
       host.append(el('h3', null, 'Repeat link'), el('p', 'fhint', 'When the block at the start of this link ends that way, the flow jumps back to the block it points at and runs from there again. After the limit, the other links from the same dot run instead.'));
       const eid = se.id;
-      host.append(field('Repeat at most (times)', input(String(se.max || 3), (v) => { const m = cur?.edges.find((x) => x.id === eid); if (!m) return; m.max = Math.max(1, Math.min(10, parseInt(v, 10) || 3)); touch(); drawEdges(); }, '3', false)));
+      host.append(field('Repeat at most (times, up to 99)', input(String(se.max || 3), (v) => { const m = cur?.edges.find((x) => x.id === eid); if (!m) return; m.max = Math.max(1, Math.min(99, parseInt(v, 10) || 3)); touch(); drawEdges(); }, '3', false)));
       host.append(el('p', 'fhint', `Used so far this run: ${se.n || 0}`));
+      return;
+    }
+    if (!n && cur?.brakes) { // a team flow: its brakes, then how it works
+      host.append(el('h3', null, 'Brakes'), el('p', 'fhint', 'The team keeps handing off until every role passes. These stop it before the next role starts, so you can look.'));
+      const b = cur.brakes, setB = (k, v, lo, hi) => { if (!cur?.brakes) return; const x = parseInt(v, 10); cur.brakes[k] = Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : cur.brakes[k]; touch(); };
+      host.append(field('Stop at 5-hour usage (%)', input(String(b.usage), (v) => setB('usage', v, 0, 100), '80', false), '0 turns this brake off.'));
+      host.append(field('Stop when the same bug is reported (times)', input(String(b.sameBug), (v) => setB('sameBug', v, 0, 20), '3', false), 'A bug the developer could not fix. 0 turns this brake off.'));
+      const ul = el('ul', 'ftips');
+      ['A role ending with SIGNAL: BLOCKED (or no SIGNAL line) stops the team and asks you.', 'Pause lets the current role finish its turn, then holds. Resume carries on from there.', 'The dashed links send work back to the developer. Each has a safety cap; click one to change it.', 'Click a role’s block to see its turns: each one’s signal and summary.'].forEach((t) => ul.append(el('li', null, t)));
+      host.append(el('span', 'fl', 'How it works'), ul);
       return;
     }
     if (!n) {
@@ -416,8 +453,18 @@
       host.append(field('Folder', input(c.cwd, (v) => set('cwd', v), '~/Workspace/project', lock)));
       host.append(field('Give up after (minutes)', input(c.timeoutMin, (v) => set('timeoutMin', Number(v) || 30), '30', lock)));
     } else if (n.type === 'check') {
-      host.append(field('Previous output', select([['contains', 'contains'], ['notcontains', 'does not contain'], ['regex', 'matches pattern']], c.mode, (v) => set('mode', v), lock)));
-      host.append(field('Text', input(c.value, (v) => set('value', v), 'e.g. FAIL', lock), 'Green dot = yes, red dot = no.'));
+      host.append(field('Previous output', select([['contains', 'contains'], ['notcontains', 'does not contain'], ['regex', 'matches pattern'], ['signal', 'SIGNAL line picks the way']], c.mode, (v) => { set('mode', v); const m = now(); if (m && v === 'signal' && !m.cfg.options?.length) m.cfg.options = ['DONE', 'BLOCKED']; render(); renderInsp(true); }, lock)));
+      if (c.mode !== 'signal') host.append(field('Text', input(c.value, (v) => set('value', v), 'e.g. FAIL', lock), 'Green dot = yes, red dot = no.'));
+      else {
+        host.append(el('p', 'fhint', 'Reads the last “SIGNAL: WORD” line of the previous reply. Each word has its own dot; a word with no link, or no SIGNAL line, ends the run.'));
+        (c.options || []).forEach((o, i) => host.append(field(`Signal ${i + 1}`, input(o, (v) => { const m = now(); if (!m) return; m.cfg.options[i] = v.toUpperCase().replace(/[^A-Z_]/g, ''); touch(); const d = nodeEls.get(nid); if (d) d.children[1].textContent = summary(m); }, 'DONE', lock))));
+        if (!lock) {
+          const row = el('div', 'frow');
+          if ((c.options || []).length < 4) { const b = el('button', 'ghost', '+ Signal'); b.onclick = () => { const m = now(); if (!m) return; m.cfg.options.push('NEW'); touch(); render(); renderInsp(true); }; row.append(b); }
+          if ((c.options || []).length > 1) { const b = el('button', 'ghost', '− Last signal'); b.onclick = () => { const m = now(); if (!m) return; const k = m.cfg.options.length - 1; cur.edges = cur.edges.filter((e) => !(e.from === nid && e.port === `c${k}`)); m.cfg.options.pop(); touch(); render(); renderInsp(true); }; row.append(b); }
+          host.append(row);
+        }
+      }
     } else if (n.type === 'alert') {
       host.append(field('Title', input(c.title, (v) => set('title', v), 'Tests failed', lock)));
       host.append(field('Text', input(c.text, (v) => set('text', v), '{{prev}}', lock), 'Use {{prev}} for the previous block’s output.'));
@@ -435,6 +482,12 @@
       host.append(field('Note', input(c.text, (v) => set('text', v), 'Approve before deploying?', lock)));
     } else if (n.type === 'chat') {
       host.append(field('Message you sent', area(c.text, () => {}, '', true, 4), 'Done when Claude finishes replying to it. The reply becomes this block’s output.'));
+    }
+    if (n.hist?.length) { // a team role: its turns, newest first
+      host.append(el('span', 'fl', `Turns (${n.hist.length})`));
+      const ul = el('ul', 'fhist');
+      for (const h of [...n.hist].reverse()) { const li = el('li'); li.append(el('b', `sig sig-${h.signal.replace(/\W/g, '')}`, h.signal), ` ${new Date(h.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${h.summary || '(no summary)'}`); ul.append(li); }
+      host.append(ul);
     }
     const out = outText(n);
     host.append(el('span', 'fl', 'Output'));
@@ -461,5 +514,7 @@
   for (const t of Object.keys(TYPES).filter((k) => k !== 'chat')) { const b = el('button', `fadd-btn ${t}`, `+ ${TYPES[t].name}`); b.title = TYPES[t].tip; b.onclick = () => addNode(t); add.append(b); }
   q('fRun').onclick = () => runFlow();
   q('fStop').onclick = stopFlow;
+  q('fPause').onclick = async () => { try { apply(await api('POST', `/api/flows/${cur.id}/pause`)); toast('The current role finishes its turn, then the team holds.'); } catch (e) { toast(e.message); } };
+  q('fResume').onclick = async () => { await flushSave(); try { apply(await api('POST', `/api/flows/${cur.id}/resume`)); watch.set(cur.id, cur.name); schedulePoll(); } catch (e) { toast(e.message); } };
 
 })();

@@ -1,0 +1,195 @@
+// Team hand-off checks: the real flow engine (server/flows.js) and team logic (server/teams.js) with
+// role sessions that answer from a script, so every path is exercised without Claude: the default
+// wiring, Signal checks, bugs going back to the developer as one-line hand-offs, the brakes (same bug,
+// usage, BLOCKED), Pause and Resume, and the notes kept as the team's ticket.
+// Run alone (node tools/check-teamflow.mjs) or from check.mjs.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { mountFlows } from '../server/flows.js';
+import { makeTeams, buildFlow, setSection } from '../server/teams.js';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A tiny stand-in for express: routes by method and pattern, called directly.
+function fakeApp() {
+  const routes = [];
+  const add = (m) => (p, h) => routes.push({ m, re: new RegExp(`^${p.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), h });
+  const app = { get: add('GET'), put: add('PUT'), post: add('POST'), delete: add('DELETE'), patch: add('PATCH') };
+  app.call = (m, url, body) => new Promise((resolve) => {
+    const r = routes.find((x) => x.m === m && x.re.test(url));
+    if (!r) return resolve({ status: 404, body: { error: 'no route' } });
+    const res = { code: 200, status(c) { this.code = c; return this; }, json(b) { resolve({ status: this.code, body: b }); } };
+    r.h({ params: { ...r.re.exec(url).groups }, query: {}, body: body || {} }, res);
+  });
+  return app;
+}
+
+export async function checkTeamFlow({ step, assert }) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qtf-'));
+  const notes = path.join(home, 'notes.md');
+  const SIDS = { pm: 'tpm', dev: 'tdev', qa: 'tqa' };
+  const meta = Object.fromEntries(Object.values(SIDS).map((s) => [s, { name: s }]));
+  const said = {}, script = {}, mark = {}, reply = {};
+  let usage = 10;
+  // a role session: what it is sent is recorded; it answers with the next line of its script
+  const d = {
+    HOME: home, loadMeta: () => meta, liveSessions: async () => new Set(Object.keys(meta)), pollPane: async () => {},
+    deriveStatus: () => 'idle', statusOf: () => 'idle', paneTail: () => '', startSession: async () => { throw new Error('no new sessions here'); },
+    async sendToSession(id, text) {
+      (said[id] ||= []).push(text);
+      reply[id] = (script[id] || []).shift() ?? 'SUMMARY: nothing scripted\nSIGNAL: BLOCKED';
+      mark[id] = (mark[id] || 0) + 1;
+      return { code: 200 };
+    },
+    replyMark: (id) => mark[id] || 0, replySince: (id) => reply[id] || '', replyAfter: (id) => reply[id] || '', lastReply: (id) => reply[id] || '',
+  };
+  const app = fakeApp();
+  const flows = mountFlows(app, d);
+  const g = { id: 'g0000beef', name: 'Todo', members: Object.values(SIDS), team: { goal: 'A todo app', roles: Object.fromEntries(Object.entries(SIDS).map(([r, s]) => [s, r])) } };
+  const NAMES = { pm: 'Product manager', dev: 'Developer', qa: 'QA' };
+  const roleName = (_g, r) => NAMES[r] || r;
+  const teams = makeTeams({ flows: flows.team, limits: () => ({ five: { used_percentage: usage } }), group: () => g, roleName, notesFile: () => notes });
+  const fresh = () => {
+    fs.writeFileSync(notes, '# Team notes: Todo\n\n## Goal\n\nA todo app\n\n## Requirements\n\n(x)\n\n## Status\n\nNot started.\n\n## Bugs and changes\n\nNone open.\n\n## History\n\n## Developer\n\n');
+    for (const k of Object.keys(said)) delete said[k];
+    const f = buildFlow(g, { roleName, notesFile: () => notes });
+    flows.team.put(g.id, f);
+    return flows.team.get(g.id);
+  };
+  const F = `/api/flows/ft-${g.id}`;
+  const view = async () => (await app.call('GET', F)).body;
+  const until = async (what, fn, ms = 90000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return; await sleep(250); } throw new Error(`timed out waiting for ${what}`); };
+  const ended = async () => { await until('the run to end', async () => !(await view()).run.active); await sleep(50); return view(); };
+  const ok = (sum, sig = 'DONE', more = '') => `I did the thing.\n${more}${more ? '\n' : ''}SUMMARY: ${sum}\nSIGNAL: ${sig}`;
+
+  try {
+    await step('a team flow is wired from its roles: PM → Developer → QA → PM review → Team finished, fixes go back to the developer', async () => {
+      const f = fresh();
+      const labels = f.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join(' → ');
+      assert(labels === 'Product manager → Developer → QA → Product manager · review', `wiring: ${labels}`);
+      const checks = f.nodes.filter((n) => n.type === 'check');
+      assert(checks.length === 4 && checks.every((n) => n.cfg.mode === 'signal'), 'each role is not followed by a Signal check');
+      const loops = f.edges.filter((e) => e.loop);
+      const devId = f.nodes.find((n) => n.label === 'Developer').id;
+      assert(loops.length === 2 && loops.every((e) => e.to === devId && e.port === 'c1' && e.max === 25), `repeat links: ${JSON.stringify(loops.map((e) => [e.port, e.max]))}`);
+      assert(f.brakes.usage === 80 && f.brakes.sameBug === 3, 'the default brakes are not 80% and 3 times');
+      const v = await view();
+      assert(v.team?.group === g.id && v.brakes?.usage === 80, 'the flow API does not show a team flow with its brakes');
+      // a role left: a two-role team (no product manager) still has a way to finish
+      const g2 = { ...g, members: [SIDS.dev, SIDS.qa] };
+      const f2 = buildFlow(g2, { roleName, notesFile: () => notes });
+      assert(f2.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join() === 'Developer,QA' && f2.edges.some((e) => e.to === f2.team.done), 'a team without a product manager cannot finish');
+    });
+
+    await step('a full run: QA reports a bug, the developer is handed just that line, fixes it, and the team finishes', async () => {
+      fresh();
+      script[SIDS.pm] = [ok('Wrote 3 requirements.', 'READY'), ok('All requirements met.', 'ACCEPT')];
+      script[SIDS.dev] = [ok('Built the list and the form.'), ok('Fixed b1: empty titles are refused.')];
+      script[SIDS.qa] = [ok('One bug.', 'BUGS', 'Some notes first.\n- BUG b1 | app.js:12 | repro: npm test -- empty | expected: refused | got: saved'), ok('b1 fixed, all pass.', 'PASS')];
+      assert((await app.call('POST', `${F}/run`)).status === 200, 'run refused');
+      const v = await ended();
+      assert(said[SIDS.pm]?.length === 2 && said[SIDS.dev]?.length === 2 && said[SIDS.qa]?.length === 2, `turns: pm ${said[SIDS.pm]?.length}, dev ${said[SIDS.dev]?.length}, qa ${said[SIDS.qa]?.length}`);
+      assert(/^Team goal: A todo app/.test(said[SIDS.pm][0]) && /SIGNAL: READY or BLOCKED/.test(said[SIDS.pm][0]), 'the product manager was not sent the goal and its signals');
+      const fix = said[SIDS.dev][1];
+      assert(fix.includes('BUG b1 | app.js:12 | repro: npm test -- empty | expected: refused | got: saved') && fix.includes('SUMMARY: One bug.'), 'the developer was not handed the bug line');
+      assert(!fix.includes('Some notes first') && !fix.includes('I did the thing'), 'the developer was handed the whole reply, not just the hand-off');
+      assert(/fix only those/.test(fix) && /re-run only its repro/.test(fix), 'the developer was not told to fix only the listed items');
+      assert(/re-check each open item/.test(said[SIDS.qa][1]), 'QA was not told to re-check open bugs first');
+      assert(v.team.state === 'done' && v.run.notices.some((n) => /finished/.test(n.title)), `the team did not finish: ${v.team.state}`);
+      const dev = v.nodes.find((n) => n.label === 'Developer');
+      assert(dev.hist?.length === 2 && dev.hist[1].summary === 'Fixed b1: empty titles are refused.' && dev.hist[1].signal === 'DONE', 'the developer block does not keep its turns');
+      const text = fs.readFileSync(notes, 'utf8');
+      assert(/## Status\n\nFinished/.test(text), 'the notes Status is not Finished');
+      assert(/## Bugs and changes\n\nNone open\.\n\nFixed:\n- \[x\] BUG b1/.test(text), `the notes do not list b1 as fixed:\n${text}`);
+      const hist = /## History\n\n([\s\S]*?)\n\n## /.exec(text)?.[1] || '';
+      assert(hist.split('\n').length >= 7 && /Team finished/.test(hist.split('\n')[0]) && /QA: BUGS · One bug\./.test(hist), `the History is not kept, newest first:\n${hist}`);
+      assert(/## Developer\n/.test(text) && /## Goal\n\nA todo app/.test(text), 'a section the roles own was lost');
+    });
+
+    await step('a bug that keeps coming back stops the team before the developer\'s third try; Resume carries on', async () => {
+      fresh();
+      const bug = 'BUG b2 | app.js:40 | repro: npm test -- dates | expected: sorted | got: unsorted';
+      script[SIDS.pm] = [ok('Requirements.', 'READY'), ok('Accepted.', 'ACCEPT')];
+      script[SIDS.dev] = [ok('Built.'), ok('Tried.'), ok('Tried again.'), ok('Fixed for real.')];
+      script[SIDS.qa] = [ok('b2', 'BUGS', bug), ok('b2 again', 'BUGS', bug), ok('b2 still', 'BUGS', bug), ok('pass', 'PASS')];
+      await app.call('POST', `${F}/run`);
+      let v = await ended();
+      assert(v.run.paused && /b2 was reported 3 times/.test(v.run.paused.why), `no same-bug brake: ${JSON.stringify(v.run.paused)}`);
+      assert(said[SIDS.dev].length === 3, `the developer had ${said[SIDS.dev].length} turns, not 3 (build + 2 fixes)`);
+      assert(v.team.state === 'needs' && teams.view(g.id).state === 'needs', 'the team is not marked as needing you');
+      assert(/reported 3 times/.test(fs.readFileSync(notes, 'utf8')), 'the notes do not show how often the bug came back');
+      assert((await app.call('PUT', F, { ...v, brakes: { usage: 80, sameBug: 0 } })).status === 200 && (await view()).brakes.sameBug === 0, 'the brake could not be changed');
+      assert((await app.call('POST', `${F}/resume`)).status === 200, 'resume refused');
+      v = await ended();
+      assert(said[SIDS.dev].length === 4 && said[SIDS.dev][3].includes(bug), 'Resume did not give the developer the bug again');
+      assert(v.team.state === 'done', `the resumed team did not finish: ${v.team.state}`);
+      const loop = v.edges.find((e) => e.loop && e.n);
+      assert(loop?.n === 3, `Resume reset the repeat count (${loop?.n})`);
+    });
+
+    await step('BLOCKED, or no SIGNAL line, stops the team and asks you', async () => {
+      fresh();
+      script[SIDS.pm] = [ok('Requirements.', 'READY')];
+      script[SIDS.dev] = [ok('Need the API key from the user.', 'BLOCKED')];
+      await app.call('POST', `${F}/run`);
+      let v = await ended();
+      assert(said[SIDS.qa] === undefined, 'QA ran after the developer was blocked');
+      assert(v.team.state === 'needs' && v.run.notices.some((n) => n.title === 'Team needs you' && /Need the API key/.test(n.text)), 'BLOCKED did not ask you');
+      fresh();
+      script[SIDS.pm] = ['I wrote things but forgot the lines.'];
+      await app.call('POST', `${F}/run`);
+      v = await ended();
+      assert(v.team.state === 'needs' && /without a SIGNAL line/.test(teams.view(g.id).text), 'a reply with no SIGNAL line did not stop the team');
+    });
+
+    await step('the usage brake holds the team before the next role starts', async () => {
+      fresh();
+      usage = 85;
+      await app.call('POST', `${F}/run`);
+      const v = await ended();
+      usage = 10;
+      assert(!said[SIDS.pm] && v.run.paused && /usage is at 85%/.test(v.run.paused.why), 'the team started over the usage brake');
+      assert(v.team.state === 'needs', 'the usage brake did not mark the team as needing you');
+    });
+
+    await step('Pause lets the current role finish, then holds; Resume hands on what it said', async () => {
+      fresh();
+      script[SIDS.pm] = [ok('Wrote requirements R1-R3.', 'READY'), ok('Ok.', 'ACCEPT')];
+      script[SIDS.dev] = [ok('Built.')];
+      script[SIDS.qa] = [ok('pass', 'PASS')];
+      await app.call('POST', `${F}/run`);
+      await until('the product manager to be sent the goal', async () => said[SIDS.pm]?.length === 1);
+      const p = await app.call('POST', `${F}/pause`);
+      assert(p.status === 200 && p.body.run.pauseReq, 'pause refused');
+      let v = await ended();
+      assert(v.run.paused?.why === 'Paused.' && !said[SIDS.dev], 'the team did not hold before the developer');
+      assert(v.team.state === 'paused' && teams.view(g.id).state === 'paused', 'the team does not say it is paused');
+      await app.call('POST', `${F}/resume`);
+      v = await ended();
+      assert(said[SIDS.dev]?.[0].includes('SUMMARY: Wrote requirements R1-R3.'), 'after Resume the developer was not handed the product manager\'s summary');
+      assert(v.team.state === 'done', 'the resumed team did not finish');
+      assert((await app.call('POST', `${F}/pause`)).status === 409, 'a flow that is not running could be paused');
+    });
+
+    await step('the notes keep their other sections when Qubic writes Status', async () => {
+      const t = setSection('# T\n\n## Goal\n\nG\n\n## Status\n\nold\n\n## Mine\n\nkeep\n', 'Status', 'new');
+      assert(t === '# T\n\n## Goal\n\nG\n\n## Status\n\nnew\n\n## Mine\n\nkeep\n', `setSection: ${JSON.stringify(t)}`);
+      assert(setSection('# T\n', 'History', '- a').endsWith('## History\n\n- a\n\n'), 'a missing section was not added');
+    });
+  } finally {
+    for (const id of flows.team.ids()) flows.team.remove(id);
+    await sleep(1200); // the flow timer stops once nothing runs
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  let failed = 0;
+  const step = async (name, fn) => { try { await fn(); console.log(`  ok   ${name}`); } catch (e) { failed++; console.log(`  FAIL ${name}\n       ${e.message}`); } };
+  const assert = (c, m) => { if (!c) throw new Error(m); };
+  await checkTeamFlow({ step, assert });
+  console.log(failed ? `${failed} FAILED` : 'PASSED');
+  process.exit(failed ? 1 : 0);
+}

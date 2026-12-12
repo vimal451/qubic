@@ -12,6 +12,7 @@ import { launch } from './chrome.mjs';
 import { checkLab } from './check-lab.mjs';
 import { checkKeep } from './check-keep.mjs';
 import { checkGroups } from './check-groups.mjs';
+import { checkTeamFlow } from './check-teamflow.mjs';
 import { sameFileClashes } from '../server/samefile.js';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
@@ -198,8 +199,8 @@ function inspect(selectors, { vertical }) {
     const hit = document.elementFromPoint(x, y);
     if (hit && !e.contains(hit) && !hit.contains(e)) out.push(`${sel} is covered by ${hit.tagName.toLowerCase()}.${String(hit.className).split(' ')[0]}`);
   }
-  // Any control that runs off the side, unless it sits in a strip that is meant to scroll.
-  const scrolls = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowX)) return true; return false; };
+  // Any control that runs off the side, unless it sits in a strip that is meant to scroll (or on the Flow canvas, which pans).
+  const scrolls = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowX) || p.classList.contains('fcanvas')) return true; return false; };
   for (const e of document.querySelectorAll('button, input, textarea, select, .card')) {
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height || getComputedStyle(e).visibility === 'hidden') continue;
@@ -534,8 +535,10 @@ try {
     console.log('4. Lab');
     await checkLab({ step, assert, second: mock, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
     await checkKeep({ step, assert, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
-    console.log('5. Groups');
+    console.log('5. Groups and teams');
     await checkGroups({ step, assert, mock, page, out, inspect, openHome, sizes: SIZES, takeProblems: page.takeProblems, fail, ok });
+    console.log('6. Team hand-offs');
+    await checkTeamFlow({ step, assert });
   }
 } catch (e) {
   if (!e.quick) fail('check', e.message);

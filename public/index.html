@@ -116,10 +116,13 @@
 
       <div id="flowWrap" class="flow-wrap hidden">
         <div class="ftool">
+          <span id="fScope" class="seg fscope hidden" role="tablist"><button type="button" data-scope="team" class="on">Team</button><button type="button" data-scope="session">This session</button></span>
           <span id="fAdd" class="fadd"></span>
           <span class="fsp"></span>
           <span id="fStat" class="fstat"></span>
           <button id="fRun" class="solid">▶ Run</button>
+          <button id="fResume" class="solid hidden">▶ Resume</button>
+          <button id="fPause" class="ghost hidden" title="Let the current role finish its turn, then hold">⏸ Pause</button>
           <button id="fStop" class="ghost hidden">■ Stop</button>
         </div>
         <div class="fbody">

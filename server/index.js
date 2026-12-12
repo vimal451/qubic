@@ -222,14 +222,17 @@ async function branchOf(cwd) {
 }
 
 let lab = null; // set once Lab is mounted
-let groups = null; // set once groups are mounted
-async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug } = {}) {
+let groups = null; // set once groups (and teams) are mounted
+async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug, team } = {}) {
   const id = reuseId || `s${crypto.randomBytes(4).toString('hex')}`;
   // A Lab chat keeps being one when it is resumed: its own settings, briefing and environment.
   labSlug = labSlug || loadMeta()[id]?.lab || null;
-  // A session in a group starts with the group's notes and rules.
-  const launch = labSlug ? lab?.launch(labSlug) : groups?.launch(id) || null;
+  // So does a team role: its brief and permission settings come back with it.
+  team = labSlug ? null : team || loadMeta()[id]?.team || null;
+  // A session in a group gets the group's notes; a team role also its brief and settings.
+  const launch = labSlug ? lab?.launch(labSlug) : groups?.launch(id, team, cwd) || null;
   if (labSlug && !launch) throw new Error('This Lab idea no longer exists.');
+  if (team && !launch?.role) team = null; // the team was removed: an ordinary session from now on
   const prompts = [];
   // An indexed project: put the "use the code index" guidance in Claude's system prompt, so it
   // survives /clear and compaction and needs no message from the user.
@@ -249,7 +252,7 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab
   );
   await tmux('set-option', '-t', id, 'status', 'off');
   const meta = loadMeta();
-  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}) };
+  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}), ...(team ? { team } : {}) };
   saveMeta(meta);
   return id;
 }
@@ -606,7 +609,7 @@ async function buildState() {
       recent.push({
         id, name: m.name, color: m.color || null, cwd: m.cwd,
         closedAt: m.closedAt || snap?.updatedAt || m.createdAt,
-        group: groups?.markOf(id) || null,
+        group: groups?.markOf(id, m.team) || null,
         resumable: !!m.sessionId,
         activeMs: timesFor(m.sessionId ? findTranscript(m.cwd, m.sessionId) : null).activeMs,
         model: d.model?.display_name || null,
@@ -628,7 +631,7 @@ async function buildState() {
       cwd: m.cwd,
       lab: m.lab || null,
       createdAt: m.createdAt,
-      group: groups?.markOf(id) || null,
+      group: groups?.markOf(id, m.team) || null,
       alive,
       status: alive ? statusOf(id) : 'stopped',
       background: alive && deriveStatus(id) === 'idle' && !!paneState.get(id)?.bg,
@@ -657,7 +660,7 @@ async function buildState() {
     sessions.sort((a, b) => (rank.get(a.id) || 0) - (rank.get(b.id) || 0) || at.get(a.id) - at.get(b.id));
   }
   recent.sort((a, b) => b.closedAt - a.closedAt);
-  return { sessions, recent: recent.slice(0, 20), external, limits, groups: groups?.summary() || [], instance: await instanceInfo(), now: Date.now() };
+  return { sessions, recent: recent.slice(0, 20), external, limits, groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
 }
 
 // ---------- HTTP ----------
@@ -728,6 +731,7 @@ app.post('/api/adopt', async (req, res) => {
   }
 });
 
+// Close: stop claude but keep the entry so it shows under Recent and can be resumed.
 // Close: stop the session but keep it under Recent, with its conversation, to resume later.
 async function closeSession(id) {
   const meta = loadMeta();
@@ -1701,8 +1705,33 @@ async function bridge(ws, id) {
   for (const d of pendingInput.splice(0)) term.write(d);
 }
 
+// The newest plan usage any running session reported (for a team's usage brake).
+function currentLimits() {
+  let best = null;
+  for (const id of Object.keys(loadMeta())) {
+    const snap = readSnapshot(id), r = snap?.data?.rate_limits;
+    if (r && (!best || snap.updatedAt > best.at)) best = { at: snap.updatedAt, five: r.five_hour, seven: r.seven_day };
+  }
+  return best;
+}
+
+// Experimental features: off until turned on in Settings → Experimental. Kept here, not in the
+// browser, so every browser and the API agree. Teams (with their hand-offs) is one until it is permanent.
+const EXPERIMENTS_FILE = path.join(HOME, 'experiments.json');
+const EXPERIMENT_DEFAULTS = { teams: false };
+let experimentsNow = { ...EXPERIMENT_DEFAULTS };
+try { experimentsNow = { ...EXPERIMENT_DEFAULTS, ...JSON.parse(fs.readFileSync(EXPERIMENTS_FILE, 'utf8')) }; } catch { /* none yet */ }
+const teamsOn = () => !!experimentsNow.teams;
+app.get('/api/experiments', (_req, res) => res.json(experimentsNow));
+app.put('/api/experiments', (req, res) => {
+  for (const k of Object.keys(EXPERIMENT_DEFAULTS)) if (typeof req.body?.[k] === 'boolean') experimentsNow[k] = req.body[k];
+  fs.writeFileSync(EXPERIMENTS_FILE, JSON.stringify(experimentsNow, null, 2));
+  if (!experimentsNow.teams) groups?.teamsOff(); // a team that is handing off stops
+  res.json(experimentsNow);
+});
+
 const flows = mountFlows(app, {
-  HOME, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, startSession, sendToSession,
+  HOME, teamsOn, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, startSession, sendToSession,
   paneTail: (id) => paneState.get(id)?.tail || '', replyMark, replySince, replyAfter, lastReply,
 });
 
@@ -1730,7 +1759,9 @@ lab = mountLab(app, {
 });
 groups = mountGroups(app, {
   // deriveStatus as the card shows it: background work counts as working, so a message waits for it
-  HOME, loadMeta, liveSessions, pollPane, deriveStatus: statusOf, sendToSession, closeSession, resumeSession,
+  HOME, HOMEDIR: os.homedir(), SETTINGS_FILE, loadMeta, liveSessions, pollPane, deriveStatus: statusOf, sendToSession, startSession,
+  closeSession, resumeSession, flows: flows.team, limits: currentLimits, teamsOn,
+  updateMeta: (fn) => { const meta = loadMeta(); fn(meta); saveMeta(meta); },
   paneTail: (id) => paneState.get(id)?.tail || '',
 });
 const version = mountVersion(app, {
