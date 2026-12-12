@@ -278,7 +278,10 @@ Teams is **experimental**: it is off until you turn it on in **Settings → Expe
 
 A team is a group whose sessions each have a job, a shared goal and shared notes. There are two ways to make one:
 
-- **New → Team.** Give the team a name, the project folder and what it should build, and tick the roles you want (at least two; Product manager, Developer and QA are ticked to start with). Each role has a mode picker: the Developer starts in **Auto-accept edits**, the others in **Manual**; **Plan** is there too. Skip-permissions is never offered. The first role starts straight away; if Claude asks whether to trust the folder, answer it there, and the other roles then start in the same folder without asking again. They are grouped from the start. Roles can write the team notes without asking, even in Manual mode. With **Hand off automatically** ticked (the default), the team runs on its own once every role is ready: see *Hand-offs* below. Untick it and only the first role is sent the goal; you pass the work on yourself.
+- **New → Team.** Give the team a name, the project folder and what it should do, and tick the roles you want (at least two; Product manager, Developer and QA are ticked to start with), or let the **Team Architect** suggest them (below). Each role has a mode picker: the Developer starts in **Auto-accept edits**, the others in **Manual**; **Plan** is there too. Skip-permissions is never offered. The first role starts straight away; if Claude asks whether to trust the folder, answer it there, and no other role asks again. Roles can write the team notes without asking, even in Manual mode.
+  - With **Hand off automatically** ticked (the default), the team runs on its own: see *Hand-offs* below. Only the first role starts now; each other role starts when the work first reaches it, so a big team does not keep idle sessions running. The team's card lists those roles as *starts on its turn*.
+  - **Close roles while they wait** (offered with automatic hand-offs, ticked for designed teams of more than five roles): only the role at work stays open. The others close, and each reopens with its conversation when work comes back to it. Lighter, but each reopening takes a few seconds.
+  - Untick **Hand off automatically** and every role starts, one after the other, and only the first is sent the goal; you pass the work on yourself.
 - **⋯ → Make it a team…** on a group you already have. Give a goal and pick a role for each session (or "No role"). Running sessions are told their role straight away. Their full brief and permission settings apply from their next start (fold, **Close all its sessions**, then **Resume group**).
 
 | Role | Its job | Changes code? |
@@ -295,6 +298,18 @@ Security, Code quality, DevOps and Planner are unticked to start with; tick the 
 
 **Brief** next to a role (in New → Team) shows what that role is told; you can change it before starting.
 
+#### The Team Architect: a team designed for your goal
+
+Not every goal is software. In **New → Team**, write the goal (for example *"a video factory that animates the videos I describe"* or *"plan the building of our house"*), choose how many roles at most (6 to start with), and press **Design the team**. The Team Architect takes 15 to 60 seconds and suggests:
+
+- the roles, in the order the work flows, each with what it makes or checks and where it saves it. The first role **leads**: it writes the plan. The others **make** something or **check** earlier work;
+- for each checking role, who fixes what it finds (one or two of the roles before it);
+- whether the lead **reviews the finished work** at the end, and who fixes what that review finds;
+- what each role **needs** that it does not have by itself, such as a text-to-speech service, ffmpeg or an image generator, so you can set it up first;
+- a short note on what the team will deliver and what it cannot do. Anything outward-facing, like uploading or publishing, is only prepared: you do it.
+
+Everything is editable before you start: rename a role, change what it does, whether it changes files, its mode, what it is (Leads, Makes, Checks) and who fixes what; move roles with ↑ ↓, remove one with ✕, or add one with **+ Role**. **Use the standard software roles instead** goes back to the usual list. The Team Architect runs once on your Claude account, using a little of your usage.
+
 In **Make it a team**, **Brief** next to a session's role shows what that role is told, to read or change; sessions with the same role share one brief.
 
 **Custom roles:** **+ Custom role** in New → Team, or **Custom role…** in a session's role list in Make it a team. Give it a name (for example Designer), say whether it changes code or reports only, and what it does. A reports-only custom role cannot edit the project's files, like the built-in ones.
@@ -305,7 +320,7 @@ In **Make it a team**, **Brief** next to a session's role shows what that role i
 
 #### Hand-offs
 
-A team hands work from role to role through its own flow: **product manager → developer → QA → (security → code quality, if ticked) → product manager's review → Team finished**. Each role ends its turn with two lines, `SUMMARY: …` and `SIGNAL: …`, and the signal decides who goes next:
+A team hands work from role to role through its own flow: **product manager → developer → QA → (security → code quality, if ticked) → product manager's review → Team finished**. A designed team follows its own order instead (see *Designed teams* below). Each role ends its turn with two lines, `SUMMARY: …` and `SIGNAL: …`, and the signal decides who goes next:
 
 | Role | Signals |
 |---|---|
@@ -316,6 +331,8 @@ A team hands work from role to role through its own flow: **product manager → 
 | Product manager (review) | **ACCEPT** (the team is finished) or **CHANGES** (back to the developer) |
 
 Hand-offs are kept short to save your usage. A bug is one line, `BUG b3 | app.js:12 | repro: npm test -- empty | expected: refused | got: saved`, and the developer is handed only the summary and those lines, fixes only them and re-runs only their repro. QA re-checks the open bugs first.
+
+**Designed teams** hand off in the order you set. The lead says **READY**, each making role **DONE**, each checking role **PASS**, and the lead's final review **ACCEPT**. A checking role reports each problem as one line, `FIX f3 | for: Animator | scene 2 | the title is cut off | show it for 5 s`, and sends it straight to whoever fixes it with a word like **FIX_ANIMATOR**. That role gets a *fix* turn with just those lines, and the work comes straight back to the same check, without running the roles in between again.
 
 There is no fixed number of rounds. The team stops, before the next role starts, when:
 

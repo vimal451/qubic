@@ -8,8 +8,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { sendWhenReady, whenReady } from './firstmessage.js';
-import { makeTeams } from './teams.js';
+import { makeTeams, teamOrder } from './teams.js';
 
 const GROUP_RE = /^g[0-9a-f]{8}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/; // as server/index.js
@@ -44,11 +45,83 @@ const EDITS = {
   none: 'Do not change the project\'s files: report in the team notes instead. Editing project files is blocked for you; the notes file is not.',
 };
 const CUSTOM_RE = /^x-[a-z0-9]{1,12}$/; // a custom role's id
+const MAX_ROLES = 12;
+const KINDS = new Set(['lead', 'make', 'check']); // a designed team's steps (see server/teams.js)
 // How a role session asks before acting. Never the mode that skips permissions.
 export const MODES = [['default', 'Manual'], ['acceptEdits', 'Auto-accept edits'], ['plan', 'Plan']];
 const MODE_OK = new Set(MODES.map(([m]) => m));
 const defaultMode = (role) => (role === 'dev' ? 'acceptEdits' : 'default');
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
+
+// ---------- the Team Architect: suggests a team for a goal ----------
+// One short run of Claude Code in print mode, with no tools, answering in the shape below. You edit
+// what it suggests before the team starts.
+const DESIGN_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['roles', 'finalReview', 'reviewSendsBackTo', 'note'],
+  properties: {
+    roles: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'kind', 'job', 'edits', 'sendsBackTo', 'needs'], properties: {
+      name: { type: 'string' }, kind: { type: 'string', enum: ['lead', 'make', 'check'] }, job: { type: 'string' },
+      edits: { type: 'string', enum: ['all', 'none'] }, sendsBackTo: { type: 'array', items: { type: 'string' } }, needs: { type: 'string' },
+    } } },
+    finalReview: { type: 'boolean' }, reviewSendsBackTo: { type: 'array', items: { type: 'string' } }, note: { type: 'string' },
+  },
+};
+const designPrompt = (goal, max) => `You design teams of AI agents. Each agent is a separate coding-assistant session. They all work in one shared project folder, where each can read and write files and run commands, and they share one notes file. The work passes from one agent to the next in the order you give; checking agents can send problems back to an earlier agent to fix.
+
+Design a team for this goal:
+${goal}
+
+Rules:
+- At most ${max} roles; fewer if fewer do the job well. List them in the order the work flows.
+- The first role is the lead (kind "lead"): it turns the goal into a plan with checkable requirements. Only the first role is the lead.
+- A "make" role produces something: files, code, documents, scripts or media. A "check" role reviews earlier work and reports problems; it does not make the main work.
+- sendsBackTo: for a check role, the exact names of the one or two earlier make roles that fix what it finds. Empty for other roles, or when nobody earlier could fix it.
+- finalReview: true if the lead should check the finished work at the end. reviewSendsBackTo: up to two make roles that fix what that review finds.
+- edits: "all" if the role creates or changes files in the project folder, "none" if it only reports in the notes.
+- job: one to three concrete sentences: what it makes or checks, and where it saves its work in the project folder.
+- needs: tools, accounts or keys the role needs on this computer that a coding assistant does not have by itself (for example a text-to-speech service, ffmpeg, an image generator, a design program). Empty if none.
+- Anything outward-facing (publishing, uploading, sending, buying, signing) is prepared only, never done: the user does it.
+- note: one or two plain sentences for the user: what the team will deliver, and anything it cannot do.
+- Names are short (at most 30 characters). Write in the language of the goal.`;
+export function runArchitect(goal, max, cwd) {
+  return new Promise((resolve, reject) => {
+    const args = ['-p', designPrompt(goal, max), '--output-format', 'json', '--json-schema', JSON.stringify(DESIGN_SCHEMA), '--tools', '', '--no-session-persistence'];
+    let out = '', err = '';
+    const p = spawn('claude', args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => { p.kill('SIGTERM'); reject(new Error('The Team Architect took too long. Try again, or choose the roles yourself.')); }, 240000);
+    p.stdout.on('data', (b) => { out += b; });
+    p.stderr.on('data', (b) => { err += b; });
+    p.on('error', (e) => { clearTimeout(timer); reject(new Error(e.code === 'ENOENT' ? 'Claude Code was not found on this computer.' : e.message)); });
+    p.on('close', () => {
+      clearTimeout(timer);
+      try {
+        const j = JSON.parse(out);
+        if (j.is_error) throw new Error(String(j.result || 'no answer'));
+        const design = j.structured_output || JSON.parse(String(j.result || '').replace(/^```(?:json)?\s*|\s*```$/g, ''));
+        resolve(design);
+      } catch (e) { reject(new Error(`The Team Architect gave no usable answer: ${String(e.message || err || out).trim().slice(0, 200)}`)); }
+    });
+  });
+}
+// The suggestion, made safe: ids for the roles, at most `max`, one lead (the first), back links only to earlier makers.
+export function normalizeDesign(raw, max) {
+  const list = (Array.isArray(raw?.roles) ? raw.roles : []).slice(0, max);
+  const roles = [], byName = new Map();
+  for (const x of list) {
+    let name = clean(x?.name, 30) || `Role ${roles.length + 1}`;
+    for (let i = 2; [...byName.keys()].includes(name.toLowerCase()); i++) name = `${clean(x?.name, 27)} ${i}`;
+    const kind = roles.length === 0 ? 'lead' : KINDS.has(x?.kind) && x.kind !== 'lead' ? x.kind : 'make';
+    const r = { id: `x-${crypto.randomBytes(4).toString('hex')}`, name, kind, edits: x?.edits === 'none' ? 'none' : 'all',
+      job: String(x?.job || '').trim().slice(0, 2000) || `Do the ${name} part of the goal.`, needs: clean(x?.needs, 300), back: [] };
+    r.mode = r.kind === 'make' && r.edits === 'all' ? 'acceptEdits' : 'default';
+    const earlier = roles.filter((p) => p.kind !== 'check');
+    if (kind === 'check') r.back = [...new Set((Array.isArray(x?.sendsBackTo) ? x.sendsBackTo : []).map((n) => earlier.find((p) => p.name.toLowerCase() === String(n).trim().toLowerCase())?.id).filter(Boolean))].slice(0, 2);
+    roles.push(r); byName.set(name.toLowerCase(), r);
+  }
+  const makers = roles.filter((p) => p.kind === 'make');
+  const reviewBack = [...new Set((Array.isArray(raw?.reviewSendsBackTo) ? raw.reviewSendsBackTo : []).map((n) => makers.find((p) => p.name.toLowerCase() === String(n).trim().toLowerCase())?.id).filter(Boolean))].slice(0, 2);
+  return { roles, review: !!raw?.finalReview && roles.length > 1, reviewBack, note: clean(raw?.note, 600) };
+}
 
 export function mountGroups(app, d) {
   const DIR = path.join(d.HOME, 'groups'); // the same folder as plain groups' notes
@@ -128,13 +201,15 @@ export function mountGroups(app, d) {
     return out;
   }
   // While a new team is starting, its planned roles (not all started yet) are its roles.
-  const teamRoles = (g) => (g.creating && g.team.plan ? g.team.plan : g.members.filter((sid) => g.team.roles[sid]).map((sid) => g.team.roles[sid]));
+  const teamRoles = (g) => (g.team.order?.length ? g.team.order : g.creating && g.team.plan ? g.team.plan : g.members.filter((sid) => g.team.roles[sid]).map((sid) => g.team.roles[sid]));
+  const leadOf = (g) => (g.team.pipeline ? g.team.pipeline.find((p) => p.kind === 'lead')?.role : 'pm') || null;
+  const REQS = (g) => (g.team?.pipeline ? '(The lead writes the plan and how to tell it is done here.)' : '(The product manager writes the requirements and acceptance criteria here.)');
   const RULES = '## Shared rules\n\nEvery session in this group follows these (for example: code style, the branch to work on, files not to touch).\n\n- \n\n';
   function notesTemplate(g) {
     if (!g.team) return `# Group notes: ${g.name}\n\nShared by every session in this group. Each one reads this before a task.\n\n${RULES}## Notes\n\n`;
-    return `# Team notes: ${g.name}\n\nThe team's ticket. Every role reads this before starting a task, follows the shared rules, and writes only in its own section. Keep entries short and dated. Qubic keeps Status, Bugs and changes and History up to date.\n\n## Goal\n\n${g.team.goal || '(not set)'}\n\n${RULES}${TICKET}## Decisions\n\n${roleSections(g)}`;
+    return `# Team notes: ${g.name}\n\nThe team's ticket. Every role reads this before starting a task, follows the shared rules, and writes only in its own section. Keep entries short and dated. Qubic keeps Status, Bugs and changes and History up to date.\n\n## Goal\n\n${g.team.goal || '(not set)'}\n\n${RULES}${TICKET(g)}## Decisions\n\n${roleSections(g)}`;
   }
-  const TICKET = '## Requirements\n\n(The product manager writes the requirements and acceptance criteria here.)\n\n## Status\n\nNot started.\n\n## Bugs and changes\n\nNone open.\n\n## History\n\n';
+  const TICKET = (g) => `## Requirements\n\n${REQS(g)}\n\n## Status\n\nNot started.\n\n## Bugs and changes\n\nNone open.\n\n## History\n\n`;
   const roleSections = (g, have = '') => [...new Set(teamRoles(g))].map((r) => roleName(g, r)).filter((n) => !have.includes(`## ${n}\n`)).map((n) => `## ${n}\n\n`).join('');
   function ensureNotes(g) {
     fs.mkdirSync(teamDir(g.id), { recursive: true });
@@ -143,7 +218,7 @@ export function mountGroups(app, d) {
     if (!g.team) return;
     let text = fs.readFileSync(f, 'utf8');
     if (!text.includes('## Goal\n')) text += `\n## Goal\n\n${g.team.goal}\n\n`;
-    for (const [name, body] of [['Requirements', '(The product manager writes the requirements and acceptance criteria here.)'], ['Status', 'Not started.'], ['Bugs and changes', 'None open.'], ['History', '']]) {
+    for (const [name, body] of [['Requirements', REQS(g)], ['Status', 'Not started.'], ['Bugs and changes', 'None open.'], ['History', '']]) {
       if (!text.includes(`## ${name}\n`)) text += `\n## ${name}\n\n${body}\n`;
     }
     if (!text.includes('## Decisions\n')) text += '\n## Decisions\n\n';
@@ -164,8 +239,8 @@ Team goal: ${g.team.goal || '(ask the user)'}
 Your teammates (other Claude sessions): ${others}. You cannot message them directly: Qubic's team flow hands the work from one role to the next (or the user does).
 Your job: ${g.team.briefs?.[role] || r.job}
 ${EDITS[r.edits]}
-Shared team notes (the team's ticket): ${notesFile(g.id)}. Read them before each task and follow everything under "## Shared rules". Write only in the "## ${r.name}" section${role === 'pm' ? ' and "## Requirements"' : ''} (and "## Decisions" when the user agrees on something). Keep entries short and dated, newest first. Qubic writes "## Status", "## Bugs and changes" and "## History"; don't edit those.
-Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line | repro: command | expected: … | got: …), with no long explanations. When a message from the team flow asks for them, end your reply with "SUMMARY: <one line>" and "SIGNAL: <word>". Otherwise, when you finish a piece of work, say in one line who should look at it next.`;
+Shared team notes (the team's ticket): ${notesFile(g.id)}. Read them before each task and follow everything under "## Shared rules". Write only in the "## ${r.name}" section${role === leadOf(g) ? ' and "## Requirements"' : ''} (and "## Decisions" when the user agrees on something). Keep entries short and dated, newest first. Qubic writes "## Status", "## Bugs and changes" and "## History"; don't edit those.
+Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for: <role that fixes it> | where | what is wrong | what it should be)' : 'each bug, issue or change is one line (BUG b3 | file:line | repro: command | expected: … | got: …)'}, with no long explanations. When a message from the team flow asks for them, end your reply with "SUMMARY: <one line>" and "SIGNAL: <word>". Otherwise, when you finish a piece of work, say in one line who should look at it next.`;
   }
   // Qubic's status line; the notes folder as an extra working folder that may be edited without asking (in settings, not --add-dir:
   // Claude asks about an --add-dir folder at every start); and for roles that do not change code,
@@ -228,13 +303,14 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
   const teamsOff = () => { for (const g of Object.values(groups)) if (g.team) d.flows?.stop(g.id); };
 
   // ---------- the team flow ----------
-  const teams = d.flows ? makeTeams({ flows: d.flows, limits: d.limits || (() => null), group: (id) => groups[id], roleName, notesFile }) : null;
+  const teams = d.flows ? makeTeams({ flows: d.flows, limits: d.limits || (() => null), group: (id) => groups[id], roleName, notesFile, ensureRole: (gid, role, o) => ensureRole(gid, role, o) }) : null;
   if (d.flows) for (const id of d.flows.ids()) if (!groups[id]?.team) d.flows.remove(id); // its team is gone
   // (Re)build a team's flow when its roles change, unless it is running.
   function teamFlow(g, force = false) {
     if (!teams || !g.team) return;
     const f = d.flows.get(g.id);
-    const key = JSON.stringify(Object.entries(g.team.roles).filter(([sid]) => g.members.includes(sid)));
+    // the roles in order and how they hand off; which session plays a role is looked up when its turn comes
+    const key = JSON.stringify([teamOrder(g), g.team.pipeline || null, !!g.team.review, g.team.reviewBack || null]);
     if (f && (f.run?.active || (!force && f.team?.key === key))) return;
     const nf = teams.buildFlow(g, { roleName, notesFile });
     nf.team.key = key;
@@ -242,6 +318,31 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
     if (f?.team?.bugs) nf.team.bugs = f.team.bugs;
     d.flows.put(g.id, nf);
   }
+  // A role's session for its turn: running already, reopened (it was closed), or started now (a role
+  // starts only when the work first reaches it). With team.rest the other roles close meanwhile, so
+  // only the role at work is open; each reopens with its conversation when the work comes back.
+  const roleCwd = (g) => g.team.cwd || d.loadMeta()[g.members[0]]?.cwd || d.HOMEDIR;
+  async function startRole(g, role) {
+    const sid = await d.startSession(`${roleOf(g, role).short} · ${g.name}`, roleCwd(g), [], { team: { team: g.id, role } });
+    g.members.push(sid); g.team.roles[sid] = role;
+    save();
+    return sid;
+  }
+  async function ensureRole(gid, role, { live: still = () => true, setState = () => {} } = {}) {
+    const g = groups[gid];
+    if (!g?.team || !roleOf(g, role)) return { err: 'That role is no longer in the team.' };
+    let sid = g.members.find((x) => g.team.roles[x] === role) || null;
+    try {
+      if (g.team.rest) for (const other of g.members) if (other !== sid && g.team.roles[other] && (await live(other))) await d.closeSession(other);
+      if (!still()) return {};
+      if (sid && (await live(sid))) return { id: sid };
+      if (sid) await d.resumeSession(sid); else sid = await startRole(g, role);
+    } catch (e) { return { err: `Could not start ${roleName(g, role)}: ${e.message || e}` }; }
+    const ok = await whenReady(d, sid, { wait: GOAL_WAIT, stillWanted: () => still() && !!groups[gid], setState: (s) => setState(s === 'trust' ? 'needs' : 'running') });
+    if (!ok) return still() && groups[gid] ? { err: `${roleName(g, role)} did not start (closed, or a question was not answered in time).` } : {};
+    return { id: sid };
+  }
+
   // A new team that hands off on its own: once every role is ready, the flow starts with the product manager.
   async function autoRun(id) {
     const g = groups[id];
@@ -269,6 +370,8 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
     return ordered().map((g) => ({
       id: g.id, name: g.name, color: g.color, open: !!g.open, members: [...g.members],
       team: g.team ? { goal: g.team.goal, goalState: g.team.goalState || null, roles: { ...g.team.roles }, modes: { ...(g.team.modes || {}) }, run: (teamsOn() && teams?.view(g.id)) || null,
+        later: g.creating ? [] : teamOrder(g).filter((r) => !g.members.some((sid) => g.team.roles[sid] === r)).map((r) => ({ id: r, name: roleName(g, r) })),
+        designed: !!g.team.pipeline, rest: !!g.team.rest,
         custom: Object.fromEntries(Object.entries(g.team.custom || {}).map(([k, r]) => [k, { id: k, name: r.name, short: r.short, edits: r.edits, job: r.job }])) } : null,
     }));
   }
@@ -349,7 +452,26 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
     } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
   });
 
-  // A new team: one new session per role, grouped, the product manager first and sent the goal.
+  // A designed team's steps from a request: [{ role, kind, back }] over the team's roles, in order.
+  // One lead at most (the first); a check sends back only to earlier roles that are not checks.
+  function pipelineOf(list, roles) {
+    if (!Array.isArray(list) || !list.length) return null;
+    const out = [];
+    for (const p of list) {
+      const role = String(p?.role || '');
+      if (!roles.includes(role) || out.some((x) => x.role === role)) continue;
+      let kind = KINDS.has(p.kind) ? p.kind : 'make';
+      if (kind === 'lead' && out.length) kind = 'make';
+      const earlier = out.filter((x) => x.kind !== 'check').map((x) => x.role);
+      const back = kind === 'check' ? [...new Set((Array.isArray(p.back) ? p.back : []).map(String))].filter((b) => earlier.includes(b)).slice(0, 2) : [];
+      out.push({ role, kind, back });
+    }
+    return out.length >= 2 ? out : null;
+  }
+
+  // A new team: a session per role, grouped, the lead (product manager) first. With automatic
+  // hand-offs only the first role starts now: each other role starts when the work first reaches it.
+  // Without, every role starts (you pass the work yourself), one after the other.
   app.post('/api/teams', async (req, res) => {
     if (!teamsOn()) return bad(res, 403, OFF);
     try {
@@ -357,10 +479,12 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
       const goal = String(req.body?.goal || '').trim().slice(0, 4000);
       let cwd = String(req.body?.cwd || '').trim();
       const custom = customRoles(req.body?.custom);
-      const roles = [...new Set((Array.isArray(req.body?.roles) ? req.body.roles : []).map(String))].filter((r) => ROLE[r] || custom[r]);
+      const roles = [...new Set((Array.isArray(req.body?.roles) ? req.body.roles : []).map(String))].filter((r) => ROLE[r] || custom[r]).slice(0, MAX_ROLES);
       if (!name) return bad(res, 400, 'Give the team a name.');
       if (!goal) return bad(res, 400, 'Say what the team should work on.');
       if (roles.length < 2) return bad(res, 400, 'A team needs at least two roles.');
+      const pipeline = pipelineOf(req.body?.pipeline, roles);
+      if (req.body?.pipeline && !pipeline) return bad(res, 400, 'A designed team needs at least two roles in order.');
       const modes = {};
       for (const r of roles) modes[r] = MODE_OK.has(req.body?.modes?.[r]) ? req.body.modes[r] : defaultMode(r);
       const auto = req.body?.auto !== false;
@@ -371,26 +495,30 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
       for (const [r, text] of Object.entries(req.body?.briefs || {})) {
         if (ROLE[r] && roles.includes(r) && typeof text === 'string' && text.trim() && text.trim() !== ROLE[r].job) briefs[r] = text.trim().slice(0, 2000);
       }
-      const order = [...ROLES.map((r) => r.id), ...Object.keys(custom)].filter((r) => roles.includes(r)); // the product manager first
-      for (const k of Object.keys(custom)) if (!roles.includes(k)) delete custom[k];
-      const g = newGroup({ name, members: [], team: { goal, briefs, custom, modes, roles: {}, goalState: 'waiting', plan: order } });
+      // the order of work: a designed team's own, else the product manager first
+      const order = pipeline ? pipeline.map((p) => p.role) : [...ROLES.map((r) => r.id), ...Object.keys(custom)].filter((r) => roles.includes(r));
+      for (const k of Object.keys(custom)) if (!order.includes(k)) delete custom[k];
+      const team = { goal, briefs, custom, modes, roles: {}, goalState: 'waiting', plan: order, order, cwd };
+      if (pipeline) {
+        const lead = pipeline.find((p) => p.kind === 'lead');
+        team.pipeline = pipeline;
+        team.review = !!(req.body?.review && lead);
+        if (team.review) team.reviewBack = [...new Set((Array.isArray(req.body?.reviewBack) ? req.body.reviewBack : []).map(String))].filter((b) => pipeline.some((p) => p.role === b && p.kind === 'make')).slice(0, 2);
+      }
+      const lazy = auto && !!teams;
+      if (lazy && req.body?.rest) team.rest = true;
+      const g = newGroup({ name, members: [], team });
       g.creating = true;
       fs.mkdirSync(teamDir(g.id), { recursive: true });
       save();
-      const startRole = async (role) => {
-        const sid = await d.startSession(`${roleOf(g, role).short} · ${name}`, cwd, [], { team: { team: g.id, role } });
-        g.members.push(sid); g.team.roles[sid] = role;
-        save();
-        return sid;
-      };
       // The first role starts alone. In a folder Claude has not been told to trust yet it asks first
       // (the card says so); once you answer, the others start in a trusted folder and don't ask again.
-      const first = await startRole(order[0]);
-      res.json({ id: g.id, sessions: [first], starting: order.slice(1) });
+      const first = await startRole(g, order[0]);
+      res.json({ id: g.id, sessions: [first], starting: lazy ? [] : order.slice(1), later: lazy ? order.slice(1) : [] });
       (async () => {
         const ready = await whenReady(d, first, { wait: GOAL_WAIT, stillWanted: () => !!groups[g.id], setState: (s) => { if (groups[g.id]?.team) { g.team.goalState = s; save(); } } });
         if (!groups[g.id]) return;
-        try { if (ready) for (const role of order.slice(1)) { if (!groups[g.id]) return; await startRole(role); } }
+        try { if (ready && !lazy) for (const role of order.slice(1)) { if (!groups[g.id]) return; await startRole(g, role); } }
         catch (e) { console.error('team start:', e); }
         delete g.creating; delete g.team.plan;
         if (!ready) g.team.goalState = 'unsent'; // the first role did not start (it was told No, or closed)
@@ -405,6 +533,19 @@ Hand-offs are short: each bug, issue or change is one line (BUG b3 | file:line |
       save();
       res.status(500).json({ error: String(e.stderr || e.message || e) });
     }
+  });
+
+  // The Team Architect: a suggested team for a goal, to edit before starting it.
+  app.post('/api/teams/design', async (req, res) => {
+    if (!teamsOn()) return bad(res, 403, OFF);
+    const goal = String(req.body?.goal || '').trim().slice(0, 4000);
+    const max = Math.min(MAX_ROLES, Math.max(2, Math.round(Number(req.body?.max) || 6)));
+    if (!goal) return bad(res, 400, 'Say what the team should work on first.');
+    try {
+      const design = normalizeDesign(await runArchitect(goal, max, DIR), max);
+      if (design.roles.length < 2) return bad(res, 502, 'The Team Architect suggested fewer than two roles. Say a little more about the goal and try again.');
+      res.json(design);
+    } catch (e) { res.status(502).json({ error: String(e.message || e) }); }
   });
 
   // Make an existing group a team: a goal and a role for each member (or none). Running members are

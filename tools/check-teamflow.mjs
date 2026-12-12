@@ -112,6 +112,39 @@ export async function checkTeamFlow({ step, assert }) {
       assert(/## Developer\n/.test(text) && /## Goal\n\nA todo app/.test(text), 'a section the roles own was lost');
     });
 
+    await step('a designed team works in its own order; a check sends a problem straight to the role that fixes it, then checks again', async () => {
+      const P = { 'x-lead': 'tpm', 'x-script': 'tdev', 'x-anim': 'tqa', 'x-chk': 'tchk' };
+      meta.tchk = { name: 'tchk' };
+      Object.assign(NAMES, { 'x-lead': 'Producer', 'x-script': 'Scriptwriter', 'x-anim': 'Animator', 'x-chk': 'Video Checker' });
+      const saved = { members: g.members, team: g.team };
+      g.members = Object.values(P);
+      g.team = { goal: 'A video', roles: Object.fromEntries(Object.entries(P).map(([r, sid]) => [sid, r])), order: Object.keys(P),
+        pipeline: [{ role: 'x-lead', kind: 'lead' }, { role: 'x-script', kind: 'make' }, { role: 'x-anim', kind: 'make' }, { role: 'x-chk', kind: 'check', back: ['x-script', 'x-anim'] }],
+        review: true, reviewBack: ['x-anim'] };
+      try {
+        const f = fresh();
+        const labels = f.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join(' → ');
+        assert(labels === 'Producer → Scriptwriter → Animator → Video Checker → Scriptwriter · fix → Animator · fix → Producer · review → Animator · fix', `wiring: ${labels}`);
+        const sig = (l) => f.nodes.find((n) => n.label === l).cfg.options.join();
+        assert(sig('Video Checker · signal') === 'PASS,FIX_SCRIPTWRITER,FIX_ANIMATOR,BLOCKED' && sig('Producer · review · signal') === 'ACCEPT,FIX_ANIMATOR,BLOCKED' && sig('Producer · signal') === 'READY,BLOCKED', 'the signals of a designed team');
+        assert(f.edges.filter((e) => e.loop).length === 3 && f.edges.filter((e) => e.loop).every((e) => f.nodes.find((n) => n.id === e.to).label.match(/Video Checker|Producer · review/)), 'each fix should go straight back to the check that asked for it');
+        script.tpm = [ok('Plan written.', 'READY'), ok('Looks right.', 'ACCEPT')];
+        script.tdev = [ok('Script written.')];
+        script.tqa = [ok('Scenes animated.'), ok('Fixed f1: the title scene is 5 s now.')];
+        script.tchk = [ok('One problem.', 'FIX_ANIMATOR', 'FIX f1 | for: Animator | scene 1 | the title is cut off | show it for 5 s'), ok('All good.', 'PASS')];
+        assert((await app.call('POST', `${F}/run`)).status === 200, 'run refused');
+        const v = await ended();
+        assert(v.team.state === 'done', `the designed team did not finish: ${teams.view(g.id).text}`);
+        const n = (sid) => said[sid]?.length || 0;
+        assert(n('tpm') === 2 && n('tdev') === 1 && n('tqa') === 2 && n('tchk') === 2, `turns: producer ${n('tpm')}, scriptwriter ${n('tdev')}, animator ${n('tqa')}, checker ${n('tchk')} (the scriptwriter should not be asked again)`);
+        assert(/You lead this team/.test(said.tpm[0]) && /final review/.test(said.tpm[1]), 'the lead was not given the plan and then the final review');
+        assert(/FIX_SCRIPTWRITER sends them to the Scriptwriter; FIX_ANIMATOR sends them to the Animator/.test(said.tchk[0]), 'the check was not told who fixes what');
+        assert(/fix what the Video Checker found/.test(said.tqa[1]) && said.tqa[1].includes('FIX f1 | for: Animator | scene 1') && /for: Animator\)/.test(said.tqa[1]), 'the animator was not handed just the FIX line');
+        assert(said.tchk[1].includes('SUMMARY: Fixed f1') && /re-check each open item/.test(said.tchk[1]), 'the check did not get the fix back');
+        assert(/Fixed:\n- \[x\] FIX f1/.test(fs.readFileSync(notes, 'utf8')), 'the notes do not list f1 as fixed');
+      } finally { g.members = saved.members; g.team = saved.team; delete meta.tchk; }
+    });
+
     await step('a bug that keeps coming back stops the team before the developer\'s third try; Resume carries on', async () => {
       fresh();
       const bug = 'BUG b2 | app.js:40 | repro: npm test -- dates | expected: sorted | got: unsorted';

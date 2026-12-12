@@ -133,6 +133,7 @@
     if (origState) origState.call(this, prev, next);
     for (const s of next.sessions) if (s.flowRunning && !watch.has(`fs-${s.id}`)) watch.set(`fs-${s.id}`, s.name);
     for (const g of next.groups || []) if (g.team?.run?.state === 'running' && !watch.has(`ft-${g.id}`)) watch.set(`ft-${g.id}`, `Team · ${g.name}`);
+    for (const id of [...watch.keys()]) if (id.startsWith('ft-') && !(next.groups || []).some((g) => `ft-${g.id}` === id && g.team)) watch.delete(id); // its team is gone
     if (isOpen) { const want = flowId(); showScope(); if (cur && cur.id !== want && version === saved) load(); }
     const here = next.sessions.find((s) => s.id === openId);
     q('tabFlow').classList.toggle('run', !!here?.flowRunning);
