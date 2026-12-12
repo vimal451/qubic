@@ -40,7 +40,10 @@ function runMark(g) {
   const r = g.team?.run;
   if (!r?.state || !RUN_WORD[r.state]) return null;
   const m = el('span', `g-run ${r.state}`, RUN_WORD[r.state]);
-  m.title = r.text || '';
+  m.title = `${r.text || ''}\nClick to open the team’s Flow.`.trim();
+  m.setAttribute('role', 'button'); m.tabIndex = 0;
+  m.onclick = (e) => { e.stopPropagation(); openTeamFlow(g.id); };
+  m.onkeydown = (e) => { if (e.key === 'Enter') m.onclick(e); };
   return m;
 }
 function flowBtn(g, cls = 'ghost') {

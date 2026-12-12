@@ -256,7 +256,9 @@ export function mountFlows(app, d) {
       if (st === 'working' || st === 'waiting') { seen = true; idle = 0; continue; }
       if (d.replyMark(id) !== mark) seen = true; // the transcript grew: Claude did take the turn
       if (!seen && Date.now() - t0 < 30000) continue;
-      if (++idle >= 3) break; // idle for 3 s in a row: really done
+      idle++;
+      // done: quiet for 3 s and the transcript says the turn is over (or a whole minute of quiet)
+      if (idle >= 3 && (!d.turnEnded || d.turnEnded(id, mark) || idle >= 60)) break;
     }
     if (!live()) return;
     if (Date.now() - t0 >= limit) return finish(f, n, false, { err: 'Timed out.' });
@@ -361,6 +363,17 @@ export function mountFlows(app, d) {
   }
   function startRun(f, from, { keep = false, prev = '' } = {}) {
     if (f.run?.active) throw Object.assign(new Error('This flow is already running.'), { code: 409 });
+    // ▶ on a block after one that already ran: it gets that block's output, as in a run. After a
+    // Prompt, the session's latest reply (you may have asked it to finish or add its SIGNAL line).
+    if (from && !prev) {
+      const e = f.edges.find((x) => x.to === from && !x.loop && getNode(f, x.from)?.st?.state === 'done');
+      const up = e && getNode(f, e.from);
+      if (up) {
+        const sid = up.st.session || up.cfg.session;
+        prev = (up.type === 'prompt' && sid && d.lastReply?.(sid)) || up.st.out || '';
+        if (up.type === 'prompt') up.st.out = clip(prev);
+      }
+    }
     const down = new Set();
     if (from) { const q = [from]; while (q.length) { const i = q.pop(); if (down.has(i)) continue; down.add(i); f.edges.filter((e) => e.from === i && !e.loop).forEach((e) => q.push(e.to)); } }
     for (const n of f.nodes) if (!from || down.has(n.id)) n.st = mkSt();
@@ -417,7 +430,7 @@ export function mountFlows(app, d) {
     for (const n of f.nodes) if (n.type === 'chat') out[n.id] = !d.loadMeta()[n.cfg.session] ? 'gone' : isLatestChat(f, n) ? d.statusOf(n.cfg.session) : 'idle';
     return out;
   };
-  const view = (f) => ({ id: f.id, name: f.name, builtin: !!f.builtin, rev, run: { active: !!f.run?.active, startedAt: f.run?.startedAt || null, endedAt: f.run?.endedAt || null, notices: f.run?.notices || [], paused: f.run?.paused ? { at: f.run.paused.at, from: f.run.paused.from, why: f.run.paused.why } : null, pauseReq: !!f.run?.pauseReq }, team: f.team ? { group: f.team.group, state: f.team.state || null } : null, brakes: f.brakes || null, nodes: f.nodes, edges: f.edges, live: liveOf(f) });
+  const view = (f) => ({ id: f.id, name: f.name, builtin: !!f.builtin, rev, run: { active: !!f.run?.active, startedAt: f.run?.startedAt || null, endedAt: f.run?.endedAt || null, notices: f.run?.notices || [], paused: f.run?.paused ? { at: f.run.paused.at, from: f.run.paused.from, why: f.run.paused.why } : null, pauseReq: !!f.run?.pauseReq }, team: f.team ? { group: f.team.group, state: f.team.state || null, status: f.team.status || '' } : null, brakes: f.brakes || null, nodes: f.nodes, edges: f.edges, live: liveOf(f) });
   const find = (req, res) => {
     const id = req.params.id;
     const f = !ID_RE.test(id) ? null : id.startsWith(SESSION_PREFIX) ? sessionFlow(id.slice(SESSION_PREFIX.length)) : id.startsWith(TEAM_PREFIX) && (!d.teamsOn || d.teamsOn()) ? flows[id] || null : null; // team flows: only with Teams on

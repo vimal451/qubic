@@ -241,7 +241,8 @@
     q('fPause').classList.toggle('hidden', !(team && active)); q('fPause').disabled = !!cur.run.pauseReq;
     q('fPause').textContent = cur.run.pauseReq ? '⏸ Pausing…' : '⏸ Pause';
     q('fRun').disabled = !cur.nodes.length;
-    q('fStat').textContent = active ? `Running · ${dur(Date.now() - cur.run.startedAt)}` : paused ? `Held · ${paused.why}` : cur.run.endedAt ? `Last run · ${dur(cur.run.endedAt - cur.run.startedAt)}` : '';
+    q('fStat').textContent = active ? `Running · ${dur(Date.now() - cur.run.startedAt)}` : paused ? `Held · ${paused.why}` : cur.team?.state === 'needs' ? 'Needs you · see the side panel' : cur.run.endedAt ? `Last run · ${dur(cur.run.endedAt - cur.run.startedAt)}` : '';
+    q('fStat').classList.toggle('needs', !active && cur.team?.state === 'needs');
     q('fStat').title = q('fStat').textContent;
     q('fHint').classList.toggle('hidden', cur.nodes.length > 0);
     renderInsp(false);
@@ -417,6 +418,12 @@
       return;
     }
     if (!n && cur?.brakes) { // a team flow: its brakes, then how it works
+      if (cur.team?.state === 'needs' && !cur.run.active) {
+        const w = el('div', 'fneeds');
+        w.append(el('b', null, 'The team needs you'), el('p', null, cur.team.status.replace(/^Needs you: /, '')),
+          el('p', 'fhint', 'Sort it out in that role’s chat (for example, ask it to finish and end with its SUMMARY and SIGNAL lines), then press ▶ on its Signal block to carry on from there. Resume continues a paused team.'));
+        host.append(w);
+      }
       host.append(el('h3', null, 'Brakes'), el('p', 'fhint', 'The team keeps handing off until every role passes. These stop it before the next role starts, so you can look.'));
       const b = cur.brakes, setB = (k, v, lo, hi) => { if (!cur?.brakes) return; const x = parseInt(v, 10); cur.brakes[k] = Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : cur.brakes[k]; touch(); };
       host.append(field('Stop at 5-hour usage (%)', input(String(b.usage), (v) => setB('usage', v, 0, 100), '80', false), '0 turns this brake off.'));

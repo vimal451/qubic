@@ -1027,6 +1027,28 @@ function replySince(id, mark) { // everything Claude said since `mark`
     return f ? readTranscript(f, mark).entries.filter((e) => e.k === 'assistant').map((e) => e.text).join('\n\n') : '';
   } catch { return ''; }
 }
+// Has Claude finished the turn that started at `mark`? Its last message of a turn is saved with
+// stop_reason "end_turn" (a message before a tool call has "tool_use"). A quiet screen alone is not
+// enough: Claude can pause for a few seconds between its last tool call and its final words.
+function turnEnded(id, mark) {
+  try {
+    const f = sessionFile(id);
+    if (!f) return true;
+    const size = fs.statSync(f).size;
+    if (size <= mark) return false;
+    const fd = fs.openSync(f, 'r');
+    try {
+      const len = Math.min(size - mark, 4 * 1024 * 1024), buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, size - len);
+      let stop = null;
+      for (const line of buf.toString('utf8').split('\n')) {
+        if (!line.includes('"type":"assistant"')) continue;
+        try { const e = JSON.parse(line); if (e.type === 'assistant' && !e.isSidechain) stop = e.message?.stop_reason ?? null; } catch { /* a cut first line */ }
+      }
+      return stop === 'end_turn';
+    } finally { fs.closeSync(fd); }
+  } catch { return true; }
+}
 function replyAfter(id, mark) { // Claude's reply to the one message that starts at `mark`
   try {
     const f = sessionFile(id);
@@ -1732,7 +1754,7 @@ app.put('/api/experiments', (req, res) => {
 
 const flows = mountFlows(app, {
   HOME, teamsOn, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, startSession, sendToSession,
-  paneTail: (id) => paneState.get(id)?.tail || '', replyMark, replySince, replyAfter, lastReply,
+  paneTail: (id) => paneState.get(id)?.tail || '', replyMark, replySince, replyAfter, lastReply, turnEnded,
 });
 
 mountRelay(app, {

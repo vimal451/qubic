@@ -326,7 +326,9 @@ There is no fixed number of rounds. The team stops, before the next role starts,
 
 **Flow** on an open team (or a team viewed alone) shows its flow: a block per role with its latest signal and summary, and a Signal block after each. Click a role's block to see all its turns. With nothing selected the side panel has the **Brakes** (usage % and same-bug count; 0 turns one off). The dashed links back to the developer each have a safety cap of 25 (click one to change it). **Pause**, **Resume**, **Stop** and **Run** (start over) are at the top. You can rewire it like any flow. In a role's Flow tab, **Team / This session** switches between the team's flow and that session's own.
 
-The team's card shows whether it is **running**, **paused**, **needs you** or **finished**, and the latest hand-off.
+The team's card shows whether it is **running**, **paused**, **needs you** or **finished**, and the latest hand-off. Click that marker to open the team's Flow.
+
+**When the team needs you**, the Flow's side panel says why. Sort it out in that role's chat: answer its question, or, if it forgot its lines, ask it to finish and end with its SUMMARY and SIGNAL lines. Then press **▶** on that role's Signal block. It reads the role's latest reply and carries on from there, without running that role again.
 - **Ungroup** on a team ends the team: its sessions become ordinary ones and the team notes are deleted.
 
 ## 6. Usage limits (bottom right)

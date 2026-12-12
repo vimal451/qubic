@@ -1248,3 +1248,8 @@ dialog.maketeam .mt-brief.hidden, dialog.maketeam .mt-blink.hidden { display: no
 .fhist .sig-BUGS, .fhist .sig-ISSUES, .fhist .sig-CHANGES { color: var(--warn); }
 .fhist .sig-BLOCKED, .fhist .sig-none { color: var(--bad, #ff4d4d); }
 body:not(.teams-on) #fKind { display: none; } /* Teams is experimental: off, New makes only sessions */
+.g-run { cursor: pointer; }
+.fneeds { border: 1px solid var(--warn); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.fneeds b { color: var(--warn); }
+.fneeds p { margin: 6px 0 0; font-size: 12.5px; }
+.fstat.needs { color: var(--warn); }
