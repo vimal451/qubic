@@ -576,12 +576,17 @@ async function discoverExternalCached() {
 }
 
 // Which copy of Qubic this is, so the UI can mark anything that is not your everyday one.
+// Windows: Qubic runs inside WSL 2 (Linux under Windows), whose kernel version names Microsoft.
+// QUBIC_WSL=1 or 0 overrides the guess (the checks use it).
+const WSL = process.env.QUBIC_WSL ? process.env.QUBIC_WSL === '1'
+  : process.platform === 'linux' && (() => { try { return /microsoft/i.test(fs.readFileSync('/proc/version', 'utf8')); } catch { return false; } })();
+
 async function instanceInfo() {
   const isDefault = !ISOLATED && !OWN_HOME;
   return {
     isDefault, isolated: ISOLATED,
     name: process.env.QUBIC_INSTANCE || (ISOLATED ? SOCKET : OWN_HOME ? path.basename(HOME) : 'qubic'),
-    port: PORT, socket: SOCKET, home: HOME, branch: await branchOf(ROOT), safe: SAFE,
+    port: PORT, socket: SOCKET, home: HOME, branch: await branchOf(ROOT), safe: SAFE, wsl: WSL,
   };
 }
 

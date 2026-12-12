@@ -1355,7 +1355,7 @@ async function adopt(x) {
 }
 
 const dlg = $('dlg');
-const openNew = () => { $('fErr').textContent = ''; closePicker(); dlg.showModal(); $('fName').focus(); };
+const openNew = () => { $('fErr').textContent = ''; closePicker(); folderHint(); dlg.showModal(); $('fName').focus(); };
 $('new').onclick = openNew;
 $('emptyNew').onclick = openNew;
 $('fCancel').onclick = () => dlg.close();
@@ -1366,7 +1366,7 @@ $('newForm').onsubmit = async (e) => {
   try {
     const j = await api('POST', '/api/sessions', { name: $('fName').value, cwd: $('fCwd').value });
     dlg.close();
-    $('fName').value = ''; $('fCwd').value = ''; closePicker();
+    $('fName').value = ''; $('fCwd').value = ''; closePicker(); folderHint();
     await refresh();
     openSession(j.id);
   } catch (err) { $('fErr').textContent = err.message; }
@@ -1561,6 +1561,7 @@ async function pickerGo(p) {
     const use = el('button', 'solid', 'Use this folder'); use.type = 'button';
     use.onclick = () => {
       $('fCwd').value = j.path;
+      folderHint();
       if (!$('fName').value.trim()) $('fName').value = j.path.split('/').filter(Boolean).pop() || 'session';
       closePicker();
     };
@@ -1570,4 +1571,10 @@ async function pickerGo(p) {
     $('fErr').textContent = '';
   } catch (e) { $('fErr').textContent = e.message; }
 }
+// Windows (WSL): a folder on the Windows drive (/mnt/c/...) works, but is slow and can miss file changes.
+function folderHint() {
+  const slow = !!state.instance?.wsl && /^\/mnt\/[a-z](\/|$)/i.test($('fCwd').value.trim());
+  $('fHint').classList.toggle('hidden', !slow);
+}
+$('fCwd').addEventListener('input', folderHint);
 $('fBrowse').onclick = () => (!$('picker').classList.contains('hidden') ? closePicker() : pickerGo($('fCwd').value.trim() || ''));

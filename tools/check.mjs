@@ -13,6 +13,7 @@ import { checkLab } from './check-lab.mjs';
 import { checkKeep } from './check-keep.mjs';
 import { checkGroups } from './check-groups.mjs';
 import { checkTeamFlow } from './check-teamflow.mjs';
+import { checkWsl } from './check-wsl.mjs';
 import { sameFileClashes } from '../server/samefile.js';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
@@ -539,6 +540,8 @@ try {
     await checkGroups({ step, assert, mock, page, out, inspect, openHome, sizes: SIZES, takeProblems: page.takeProblems, fail, ok });
     console.log('6. Team hand-offs');
     await checkTeamFlow({ step, assert });
+    console.log('7. Windows (WSL 2)');
+    await checkWsl({ step, assert, page, openHome });
   }
 } catch (e) {
   if (!e.quick) fail('check', e.message);

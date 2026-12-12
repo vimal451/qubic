@@ -138,6 +138,8 @@ The button shows when the index is *Out of date* (new commits); choose **Update 
 
 **New** asks for a name and a folder. **Browse…** opens a folder picker so you don't have to type the path.
 
+On Windows (Qubic in WSL 2), a folder on the Windows drive (`/mnt/c/…`) gets a hint: it works, but it is slow and tools that watch files can miss changes. Projects in your Linux home folder are faster.
+
 <img src="docs/animations/09-new-session.gif" alt="The New session dialog" width="760">
 
 <img src="docs/animations/10-folder-picker.gif" alt="The folder picker" width="760">

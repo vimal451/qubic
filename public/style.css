@@ -1253,3 +1253,4 @@ body:not(.teams-on) #fKind { display: none; } /* Teams is experimental: off, New
 .fneeds b { color: var(--warn); }
 .fneeds p { margin: 6px 0 0; font-size: 12.5px; }
 .fstat.needs { color: var(--warn); }
+.whint { margin: 6px 0 0; font-size: 12.5px; color: var(--warn); }

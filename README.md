@@ -78,7 +78,7 @@ See the [User Guide](USER_GUIDE.md) for a walkthrough of every screen and symbol
 
 | Requirement | Notes |
 |---|---|
-| macOS or Linux | Tested on macOS and Debian 12. Windows is not supported. |
+| macOS, Linux, or Windows through WSL 2 (beta) | Tested on macOS and Debian 12. On Windows, Qubic runs inside WSL 2 (Linux under Windows) and opens in your Windows browser: see [Windows (WSL 2, beta)](#windows-wsl-2-beta). |
 | [Node.js](https://nodejs.org) | Version 20 or newer. Tested on v22, v25 and v26. |
 | tmux | **Required for every session** (new, resumed and adopted), not only adopting: each session runs inside it. It is not installed by default on macOS or many Linux systems. Install with `sudo apt install tmux` (Debian/Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS), and check with `tmux -V`. |
 | Claude Code | Installed and signed in, with `claude` on your `PATH`. |
@@ -135,6 +135,38 @@ qubic restart    # installs any packages the new version needs, then restarts
 - Some `node-pty` releases install their prebuilt `spawn-helper` without permission to run, and then every terminal fails. Qubic fixes this itself after `npm install` and each time it starts. If it cannot, `~/.qubic/server.log` says so and gives the `chmod +x` command to run.
 - Do not run Qubic from the Trash or move its folder while it is running.
 
+### Windows (WSL 2, beta)
+
+Qubic runs inside WSL 2, the Linux that comes with Windows 10 (version 2004 or later) and Windows 11, and opens in your normal Windows browser. Everything happens inside Linux: Claude Code, Node.js, tmux and your projects.
+
+> **Beta.** Windows support is new. If something does not work, please [open an issue](https://github.com/vimal451/qubic/issues).
+
+1. **Install WSL and Ubuntu.** In PowerShell, opened as administrator, run `wsl --install`, restart Windows, then open **Ubuntu** from the Start menu and choose a user name and password.
+2. **Install the tools inside Ubuntu:**
+   ```bash
+   sudo apt update && sudo apt install -y git tmux build-essential python3 curl
+   ```
+3. **Install Node.js 20 or newer inside Ubuntu.** The simplest way is [nvm](https://github.com/nvm-sh/nvm#installing-and-updating): run its install command, open a new Ubuntu window, then `nvm install 22`. Ubuntu's own `nodejs` package is too old on most versions.
+4. **Install Claude Code inside Ubuntu** and sign in:
+   ```bash
+   curl -fsSL https://claude.ai/install.sh | bash
+   claude
+   ```
+   A Claude Code or Node.js installed on Windows is not used: Linux needs its own.
+5. **Get Qubic and start it**, in your Linux home folder:
+   ```bash
+   cd ~ && git clone https://github.com/vimal451/qubic.git && cd qubic
+   npm install
+   bin/qubic.sh
+   ```
+   Qubic opens in its own window (Chrome if you have it, otherwise Edge) and adds **Qubic** to the Windows Start menu.
+
+From then on, start Qubic from the **Start menu**. The shortcut runs Qubic without a terminal window and keeps WSL running while Qubic is. If you start it from an Ubuntu terminal instead, Windows may stop WSL soon after you close the last Ubuntu window, and with it Qubic and your sessions.
+
+- **Keep projects in your Linux home folder** (`~/…`), not on the Windows drive (`/mnt/c/…`). Folders on the Windows drive work, but they are slow under WSL and tools that watch files can miss changes; Qubic shows a hint when you choose one. Windows apps still reach your Linux files through `\\wsl.localhost\Ubuntu\home\<you>` in File Explorer.
+- `bin/qubic.sh` checks the setup first and tells you if Claude Code or Node.js is only installed on Windows, or if your Ubuntu runs on WSL 1 (`wsl --set-version Ubuntu 2` moves it to WSL 2).
+- The `qubic` command works as on Linux: link it into `~/.local/bin`.
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -184,7 +216,7 @@ Run `npm run check` after a change. How to run a safe second copy and what the c
 
 ```
 bin/qubic                 start [--safe] | stop | restart | status | rescue
-bin/qubic.sh              Starts the server and opens the app window
+bin/qubic.sh              Starts the server and opens the app window (on Windows: in the Windows browser, plus a Start-menu shortcut)
 bin/qubic-index.js        Code index command line, used by Claude
 bin/qubic-deps.mjs        Checks installed packages against package-lock.json and installs what differs
 bin/dash-statusline.sh    Status line wrapper that records data for the dashboard
@@ -214,6 +246,8 @@ tools/                    npm run check: sandbox (mock backend), headless browse
 | Terminals are running but no sessions appear | They are listed under *Running elsewhere*. Select **Adopt** to manage one in Qubic. |
 | Usage limits show `—` | They appear after a Qubic session reports its first status update, and only on plans where Claude Code reports rate limits. |
 | A change does not show up | Hard-refresh with Ctrl+Shift+R. Server changes require a restart. |
+| Windows: the window says the page cannot be reached, although Qubic started | Windows did not pass `localhost` through to WSL. In PowerShell run `wsl --shutdown`, then start Qubic again from the Start menu. If it keeps happening, turn on mirrored networking: put `networkingMode=mirrored` under `[wsl2]` in `%UserProfile%\.wslconfig`. |
+| Windows: `bin/qubic.sh` says the claude or Node.js it found is the Windows one | Install it inside Ubuntu too (see [Windows (WSL 2, beta)](#windows-wsl-2-beta)). Linux cannot use the Windows copy. |
 | Something else is wrong | Check the server log at `~/.qubic/server.log`. |
 
 ## Contributing

@@ -121,3 +121,9 @@ A second copy shows a badge, does not list or adopt Claude running elsewhere, an
 ## Platforms
 
 macOS and Linux. Finding Claude running elsewhere is written separately for each (`ps`/`lsof` or `/proc`), so test changes there on both.
+
+Windows is Linux under WSL 2: the same code, with three differences, all keyed off WSL being detected (`microsoft` in `/proc/version`; `QUBIC_WSL=1` or `0` overrides it):
+
+- `bin/qubic.sh` checks that Claude Code and Node.js are Linux installs, not Windows ones (WSL puts Windows' `PATH` after Linux's), and notes WSL 1. It opens the page in the Windows browser through `powershell.exe`, and the everyday copy adds a Start-menu shortcut once (remembered in `~/.qubic/windows-shortcut`). The shortcut runs `bin/qubic.sh --hold`, which waits while Qubic is up so Windows keeps WSL running.
+- The server reports `instance.wsl`, and the New box shows a hint for folders under `/mnt/<drive>/`.
+- `tools/check-wsl.mjs` (section 7 of the check) runs the launcher with Windows' `powershell.exe` and `wslpath` faked, and checks the hint. Nothing here has run on a real Windows PC yet: a change to the Windows parts needs a try there.
