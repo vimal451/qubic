@@ -188,7 +188,13 @@ export function mountGroups(app, d) {
   }
 
   // ---------- teams: briefs, settings, notes ----------
-  const roleOf = (g, role) => ROLE[role] || g?.team?.custom?.[role] || null;
+  // A role's definition. A built-in role can be renamed for a team (team.names): its new name is
+  // also what the role is called in its brief, its notes section and the flow.
+  const roleOf = (g, role) => {
+    const base = ROLE[role] || g?.team?.custom?.[role] || null;
+    const n = base && ROLE[role] && g?.team?.names?.[role];
+    return n ? { ...base, name: n, short: n.slice(0, 12), as: n.toLowerCase() } : base;
+  };
   const roleName = (g, role) => roleOf(g, role)?.name || role;
   // Custom roles from a request: [{ id: 'x-…', name, edits: 'all'|'none', job }].
   function customRoles(list) {
@@ -303,20 +309,72 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
   const teamsOff = () => { for (const g of Object.values(groups)) if (g.team) d.flows?.stop(g.id); };
 
   // ---------- the team flow ----------
-  const teams = d.flows ? makeTeams({ flows: d.flows, limits: d.limits || (() => null), group: (id) => groups[id], roleName, notesFile, ensureRole: (gid, role, o) => ensureRole(gid, role, o) }) : null;
+  const teams = d.flows ? makeTeams({ flows: d.flows, limits: d.limits || (() => null), group: (id) => groups[id], roleName, notesFile, ensureRole: (gid, role, o) => ensureRole(gid, role, o),
+    afterRun: (gid) => { const g = groups[gid]; if (g?.team?.rewire) { delete g.team.rewire; save(); teamFlow(g, true); } } }) : null;
   if (d.flows) for (const id of d.flows.ids()) if (!groups[id]?.team) d.flows.remove(id); // its team is gone
   // (Re)build a team's flow when its roles change, unless it is running.
   function teamFlow(g, force = false) {
     if (!teams || !g.team) return;
     const f = d.flows.get(g.id);
     // the roles in order and how they hand off; which session plays a role is looked up when its turn comes
-    const key = JSON.stringify([teamOrder(g), g.team.pipeline || null, !!g.team.review, g.team.reviewBack || null]);
-    if (f && (f.run?.active || (!force && f.team?.key === key))) return;
+    // (and their names, which the flow's blocks and messages use)
+    const key = JSON.stringify([teamOrder(g), g.team.pipeline || null, !!g.team.review, g.team.reviewBack || null, teamOrder(g).map((r) => roleName(g, r))]);
+    if (f?.run?.active) { if (force || f.team?.key !== key) { g.team.rewire = true; save(); } return false; } // wired again when the run ends
+    if (f && !force && f.team?.key === key) return false;
     const nf = teams.buildFlow(g, { roleName, notesFile });
     nf.team.key = key;
     if (f?.brakes) nf.brakes = f.brakes;
     if (f?.team?.bugs) nf.team.bugs = f.team.bugs;
+    if (f?.team && !f.run?.paused) { nf.team.state = f.team.state; nf.team.status = f.team.status; }
+    // each role keeps its turns (a software team's kinds match a designed team's)
+    const KIND = { start: 'lead', dev: 'make', qa: 'check', review: 'check' };
+    const keyOf = (fl, n) => { const m = fl.team?.nodes?.[n.id]; return m && `${m.role}:${KIND[m.kind] || m.kind}`; };
+    const hist = new Map();
+    for (const n of f?.nodes || []) if (n.hist?.length && keyOf(f, n)) hist.set(keyOf(f, n), n.hist);
+    for (const n of nf.nodes) if (hist.has(keyOf(nf, n))) n.hist = hist.get(keyOf(nf, n));
     d.flows.put(g.id, nf);
+    return true;
+  }
+  // A software team (no pipeline) as a designed one: product manager leads, developer makes, the
+  // others check and send fixes to the developer, the product manager reviews.
+  function standardPipeline(g) {
+    const order = teamOrder(g).filter((r) => roleOf(g, r));
+    const sorted = [...order.filter((r) => r === 'pm'), ...order.filter((r) => r === 'dev'), ...order.filter((r) => r !== 'pm' && r !== 'dev')];
+    const dev = sorted.includes('dev');
+    return sorted.map((role) => ({ role, kind: role === 'pm' ? 'lead' : role === 'dev' ? 'make' : 'check', back: role !== 'pm' && role !== 'dev' && dev ? ['dev'] : [] }));
+  }
+  // Everything Edit team shows: the roles in order, how each hands off, which session plays it, and
+  // the group's sessions without a role. A card renamed by you suggests its role's name.
+  function lineupOf(g) {
+    const meta = d.loadMeta();
+    const pipe = g.team.pipeline || standardPipeline(g);
+    const rows = pipe.filter((p) => roleOf(g, p.role)).map((p) => {
+      const r = roleOf(g, p.role);
+      const sid = g.members.find((x) => g.team.roles[x] === p.role) || '';
+      const card = meta[sid]?.name || '';
+      const auto = !card || card === r.name || card === `${r.short} · ${g.name}` || card.endsWith(` · ${g.name}`);
+      return { role: p.role, builtIn: !!ROLE[p.role], name: auto ? r.name : clean(card, 30), kind: p.kind, back: p.back || [], edits: r.edits,
+        job: (ROLE[p.role] && g.team.briefs?.[p.role]) || r.job, mode: g.team.modes?.[p.role] || defaultMode(p.role), session: sid, card };
+    });
+    const hasDev = rows.some((x) => x.role === 'dev');
+    return {
+      goal: g.team.goal, rows,
+      review: g.team.pipeline ? !!g.team.review : rows[0]?.kind === 'lead' && rows.length > 1,
+      reviewBack: g.team.pipeline ? g.team.reviewBack || [] : hasDev ? ['dev'] : [],
+      unassigned: g.members.filter((sid) => !g.team.roles[sid]).map((sid) => ({ session: sid, name: meta[sid]?.name || sid })),
+      running: !!d.flows?.get(g.id)?.run?.active,
+    };
+  }
+  // Your card renamed: a role's card and its role keep one name.
+  function renamed(sid, name) {
+    const g = groupOf(sid), role = g?.team?.roles[sid];
+    if (!role || !teamsOn() || !roleOf(g, role)) return;
+    const n = clean(String(name).split(` · ${g.name}`)[0], 30);
+    const r = roleOf(g, role);
+    if (!n || n === r.name || n === r.short) return;
+    if (ROLE[role]) (g.team.names ||= {})[role] = n;
+    else Object.assign(g.team.custom[role], { name: n, short: n.slice(0, 12), as: n.toLowerCase() });
+    save(); ensureNotes(g); teamFlow(g);
   }
   // A role's session for its turn: running already, reopened (it was closed), or started now (a role
   // starts only when the work first reaches it). With team.rest the other roles close meanwhile, so
@@ -371,7 +429,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
       id: g.id, name: g.name, color: g.color, open: !!g.open, members: [...g.members],
       team: g.team ? { goal: g.team.goal, goalState: g.team.goalState || null, roles: { ...g.team.roles }, modes: { ...(g.team.modes || {}) }, run: (teamsOn() && teams?.view(g.id)) || null,
         later: g.creating ? [] : teamOrder(g).filter((r) => !g.members.some((sid) => g.team.roles[sid] === r)).map((r) => ({ id: r, name: roleName(g, r) })),
-        designed: !!g.team.pipeline, rest: !!g.team.rest,
+        designed: !!g.team.pipeline, rest: !!g.team.rest, rewire: !!g.team.rewire,
         custom: Object.fromEntries(Object.entries(g.team.custom || {}).map(([k, r]) => [k, { id: k, name: r.name, short: r.short, edits: r.edits, job: r.job }])) } : null,
     }));
   }
@@ -535,6 +593,63 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     }
   });
 
+  // Edit team: the lineup, and saving it. Saving makes the team a designed one (its own order), wires
+  // the flow again (when the current run ends, if one is running), starts a session for each new
+  // role, tells running sessions whose role changed, and gives a renamed role's card the new name.
+  app.get('/api/groups/:id/lineup', (req, res) => {
+    const g = group(req, res); if (!g) return;
+    if (!g.team) return bad(res, 400, 'This group is not a team.');
+    res.json(lineupOf(g));
+  });
+  app.post('/api/groups/:id/team/edit', async (req, res) => {
+    if (!teamsOn()) return bad(res, 403, OFF);
+    const g = group(req, res); if (!g) return;
+    if (!g.team) return bad(res, 400, 'This group is not a team.');
+    const rows = [];
+    for (const x of (Array.isArray(req.body?.rows) ? req.body.rows : []).slice(0, MAX_ROLES)) {
+      const role = String(x?.role || '');
+      if (!(ROLE[role] || CUSTOM_RE.test(role)) || rows.some((y) => y.role === role)) continue;
+      const name = clean(x.name, 30), job = String(x.job || '').trim().slice(0, 2000);
+      if (!name || !job) return bad(res, 400, 'Give each role a name and say what it does.');
+      let session = String(x.session || '');
+      if (!g.members.includes(session) || rows.some((y) => y.session === session)) session = 'new';
+      rows.push({ role, name, job, kind: x.kind, back: x.back, edits: x.edits, mode: x.mode, session });
+    }
+    if (rows.length < 2) return bad(res, 400, 'A team needs at least two roles.');
+    const pipeline = pipelineOf(rows.map((x) => ({ role: x.role, kind: x.kind, back: x.back })), rows.map((x) => x.role));
+    const before = { roles: { ...g.team.roles }, names: Object.fromEntries(rows.map((x) => [x.role, roleOf(g, x.role) ? roleName(g, x.role) : null])), jobs: Object.fromEntries(rows.map((x) => [x.role, roleOf(g, x.role) ? ((ROLE[x.role] && g.team.briefs?.[x.role]) || roleOf(g, x.role).job) : null])) };
+    const custom = {}, names = {}, briefs = {}, modes = {};
+    for (const x of rows) {
+      if (ROLE[x.role]) { if (x.name !== ROLE[x.role].name) names[x.role] = x.name; if (x.job !== ROLE[x.role].job) briefs[x.role] = x.job; }
+      else custom[x.role] = { id: x.role, name: x.name, short: x.name.slice(0, 12), as: x.name.toLowerCase(), edits: x.edits === 'none' ? 'none' : 'all', job: x.job, custom: true };
+      modes[x.role] = MODE_OK.has(x.mode) ? x.mode : defaultMode(x.role);
+    }
+    const roles = Object.fromEntries(rows.filter((x) => x.session !== 'new').map((x) => [x.session, x.role]));
+    const lead = pipeline.find((p) => p.kind === 'lead');
+    const goal = String(req.body?.goal ?? g.team.goal).trim().slice(0, 4000) || g.team.goal;
+    const cwd = g.team.cwd || roleCwd(g);
+    Object.assign(g.team, { goal, custom, names, briefs, modes, roles, order: pipeline.map((p) => p.role), pipeline, cwd,
+      review: !!(req.body?.review && lead), reviewBack: [...new Set((Array.isArray(req.body?.reviewBack) ? req.body.reviewBack : []).map(String))].filter((b) => pipeline.some((p) => p.role === b && p.kind === 'make')).slice(0, 2) });
+    for (const sid of g.members) setRoleMark(sid, roles[sid] ? { team: g.id, role: roles[sid] } : null);
+    // a role renamed, or a session given another role: its card takes the role's name
+    d.updateMeta((meta) => { for (const [sid, role] of Object.entries(roles)) if (meta[sid] && (before.names[role] !== roleName(g, role) || before.roles[sid] !== role)) meta[sid].name = roleName(g, role); });
+    save();
+    ensureNotes(g);
+    const applied = teamFlow(g, true) !== false;
+    const fresh = rows.filter((x) => x.session === 'new').map((x) => x.role);
+    res.json({ ok: true, applied, starting: fresh.map((r) => roleName(g, r)) });
+    (async () => {
+      for (const role of fresh) { if (!groups[g.id]?.team?.order?.includes(role)) break; try { await startRole(g, role); } catch (e) { console.error('team edit:', e); } }
+      const meta = d.loadMeta();
+      for (const [sid, role] of Object.entries(roles)) {
+        const changed = before.roles[sid] !== role || before.names[role] !== roleName(g, role) || before.jobs[role] !== ((ROLE[role] && g.team.briefs?.[role]) || roleOf(g, role).job);
+        if (!changed || !(await live(sid))) continue;
+        const text = `Your part in the team changed.\n\n${brief(g, role, meta[sid].cwd)}\n\nReply in one or two lines to confirm. Don't start work until your turn comes.`;
+        sendWhenReady(d, sid, text, { wait: GOAL_WAIT, stillWanted: () => groups[g.id]?.team?.roles[sid] === role });
+      }
+    })();
+  });
+
   // The Team Architect: a suggested team for a goal, to edit before starting it.
   app.post('/api/teams/design', async (req, res) => {
     if (!teamsOn()) return bad(res, 403, OFF);
@@ -595,5 +710,5 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     res.json({ ok: true });
   });
 
-  return { launch, markOf, summary, order: ordered, teamsOff };
+  return { launch, markOf, summary, order: ordered, teamsOff, renamed };
 }

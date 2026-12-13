@@ -327,6 +327,54 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     for (const sid of all) await call('DELETE', `/api/sessions/${sid}`);
   });
 
+  await step('Edit team: a renamed card renames its role and the flow; a session joining the team, or a new one, is wired in where you put it, when the current run ends', async () => {
+    const r = await call('POST', '/api/teams', { name: 'Ed', cwd: project, goal: GOAL, roles: ['pm', 'dev', 'qa'] });
+    assert(r.status === 200, `create answered ${r.status} ${JSON.stringify(r.body)}`);
+    const gid = r.body.id, fid = `ft-${gid}`;
+    const [pm, dev, qa] = await until('every role to start', async () => { const g = (await state()).groups.find((x) => x.id === gid); return g?.members.length === 3 && [...g.members]; }, 60000);
+    let lu = (await call('GET', `/api/groups/${gid}/lineup`)).body;
+    assert(lu.rows.map((x) => `${x.name}:${x.kind}:${x.back.join('+')}`).join() === 'Product manager:lead:,Developer:make:,QA:check:dev' && lu.review && lu.reviewBack.join() === 'dev', `lineup: ${JSON.stringify(lu.rows.map((x) => [x.name, x.kind, x.back]))}`);
+    // your card renamed: the role takes the name, in the flow and in its brief
+    assert((await call('PATCH', `/api/sessions/${dev}`, { name: 'Director' })).status === 200, 'rename failed');
+    await until('the flow to use the new name', async () => (await call('GET', `/api/flows/${fid}`)).body.nodes?.some((n) => n.label === 'Director'));
+    lu = (await call('GET', `/api/groups/${gid}/lineup`)).body;
+    assert(lu.rows[1].name === 'Director' && (await state()).sessions.find((x) => x.id === dev).group.short === 'Director', 'the renamed role');
+    // a session joins the team: it has no role until Edit team gives it one
+    const made = await call('POST', '/api/sessions', { name: 'Scriptwriter', cwd: project });
+    assert(made.status === 200, `new session answered ${made.status}`);
+    const sw = made.body.id;
+    assert((await call('POST', `/api/groups/${gid}/members`, { session: sw })).status === 200, 'join failed');
+    lu = (await call('GET', `/api/groups/${gid}/lineup`)).body;
+    assert(lu.unassigned.map((u) => u.session).join() === sw, 'the joined session is offered for a role');
+    const run = await until('the run to be going', async () => (await call('GET', `/api/flows/${fid}`)).body.run?.active || null, 60000);
+    assert(run, 'the team flow did not start');
+    // in between: Scriptwriter (the joined session) after the lead, a new Editor checking at the end
+    const rows = [
+      { role: 'pm', name: 'Producer', kind: 'lead', job: lu.rows[0].job, session: pm },
+      { role: 'x-scriptw', name: 'Scriptwriter', kind: 'make', edits: 'all', job: 'Write the script in script.md.', session: sw },
+      { role: 'dev', name: 'Director', kind: 'make', job: lu.rows[1].job, session: dev },
+      { role: 'qa', name: 'QA', kind: 'check', back: ['dev', 'x-scriptw'], job: lu.rows[2].job, session: qa },
+      { role: 'x-editor', name: 'Editor', kind: 'check', edits: 'none', back: ['dev'], job: 'Check the cut against the script.', session: 'new' },
+    ];
+    assert((await call('POST', `/api/groups/${gid}/team/edit`, { goal: GOAL, rows: rows.slice(0, 1) })).status === 400, 'a one-role team was saved');
+    const e = await call('POST', `/api/groups/${gid}/team/edit`, { goal: GOAL, rows, review: true, reviewBack: ['dev'] });
+    assert(e.status === 200 && e.body.applied === false && e.body.starting.join() === 'Editor', `edit answered ${e.status} ${JSON.stringify(e.body)}`);
+    const before = (await call('GET', `/api/flows/${fid}`)).body.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join(' → ');
+    assert(!before.includes('Scriptwriter'), 'a running flow was rewired');
+    const all = await until('the new role to start', async () => { const g = (await state()).groups.find((x) => x.id === gid); return g?.members.length === 5 && [...g.members]; }, 60000);
+    await until('the joined session to be told its part', () => /Your part in the team changed[\s\S]*Scriptwriter/i.test(inbox(sw)));
+    const s = await state(), card = (id) => s.sessions.find((x) => x.id === id);
+    assert(card(pm).name === 'Producer' && card(sw).group.short === 'Scriptwriter', `cards: ${card(pm).name}, ${card(sw).group.short}`);
+    // the run ends: the hand-offs follow the new order
+    await call('POST', `/api/flows/${fid}/stop`);
+    const labels = await until('the flow to be wired again', async () => { const l = (await call('GET', `/api/flows/${fid}`)).body.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join(' → '); return l.includes('Scriptwriter') && l; });
+    assert(labels === 'Producer → Scriptwriter → Director → QA → Director · fix → Scriptwriter · fix → Editor → Director · fix → Producer · review → Director · fix', `the edited flow: ${labels}`);
+    assert(!(await state()).groups.find((x) => x.id === gid).team.rewire, 'the edit is still waiting');
+    await sleep(3000); // the open page sees the run has ended and stops following it
+    assert((await call('DELETE', `/api/groups/${gid}`)).status === 200, 'ungroup failed');
+    for (const sid of all) await call('DELETE', `/api/sessions/${sid}`);
+  });
+
   await step('a closed group is one row under Recent, and Resume group brings the roles back with their briefs', async () => {
     assert((await call('POST', `/api/groups/${team.id}/close`)).status === 200, 'close failed');
     const running = await live();
@@ -403,8 +451,20 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       await page.js(`document.querySelector('.gdrawer[data-group="${team.id}"]').scrollIntoView({ block: 'start' })`);
       problems.push(...await page.js(`(${inspect})(['.gdrawer[data-group="${team.id}"] .gp-head .g-name', '.gdrawer[data-group="${team.id}"] .gp-acts button'], { vertical: true })`));
       await page.js("document.getElementById('new').click(); document.querySelector('#fKind button:nth-child(2)').click()");
+      // no roles to start with: a suggestion, your own (+ Role), or the standard software roles
+      await page.waitFor("!document.getElementById('fEmpty').classList.contains('hidden')", 'the empty role list');
+      if (await page.js("document.querySelectorAll('#fRoles .nt-role').length") !== 0) problems.push('New team starts with roles picked');
+      problems.push(...await page.js(`(${inspect})(['#fKind', '#fGoal', '#fDesign', '#fMax', '#fEmpty', '#fAddRole'], { vertical: true })`));
+      await page.js("document.getElementById('fAddRole').click()");
+      if (await page.js("document.querySelector('#fRoles .nt-d .nt-kind')?.value") !== 'lead' || !await page.js("document.getElementById('fEmpty').classList.contains('hidden')")) problems.push('+ Role on an empty team does not add a leading role');
+      await page.js("document.querySelector('#fRoles .nt-d .nt-mv[aria-label=\"Remove this role\"]').click()");
+      if (await page.js("document.getElementById('fEmpty').classList.contains('hidden')")) problems.push('removing the last role does not show the empty list again');
+      await page.js("document.getElementById('fStd').scrollIntoView({ block: 'nearest' })");
+      problems.push(...await page.js(`(${inspect})(['#fStd'], { vertical: true })`));
+      await page.js("document.getElementById('fStd').click()");
       await page.waitFor("document.querySelectorAll('#fRoles .nt-role').length === 7", 'the roles');
-      problems.push(...await page.js(`(${inspect})(['#fKind', '#fGoal', '#fDesign', '#fMax', '#fRoles .nt-role:first-child input', '#fRoles .nt-role:first-child .nt-mode'], { vertical: true })`));
+      await page.js("document.getElementById('fGoal').scrollIntoView({ block: 'start' })");
+      problems.push(...await page.js(`(${inspect})(['#fRoles .nt-role:first-child input', '#fRoles .nt-role:first-child .nt-mode'], { vertical: true })`));
       await page.js("document.getElementById('fAuto').scrollIntoView({ block: 'center' })");
       problems.push(...await page.js(`(${inspect})(['#fRoles .nt-role:last-child .st-link', '#fAuto', '#fOnTurn'], { vertical: true })`));
       const picked = await page.js("[...document.querySelectorAll('#fRoles .nt-role')].filter((r) => r.querySelector('input').checked).map((r) => r.dataset.role + ':' + r.querySelector('.nt-mode').value).join()");
@@ -449,6 +509,17 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       if (!/Build what the requirements/.test(await page.js("document.querySelector('#makeTeam .mt-row:last-child .mt-brief').value"))) problems.push('Make it a team does not show the role\'s brief');
       await page.js("{ const s = document.querySelector('#makeTeam select'); s.value = '__new'; s.onchange() }");
       problems.push(...await page.js(`(${inspect})(['#makeTeam .mt-cf .cr-name', '#makeTeam .mt-cf .cr-job'], { vertical: true })`));
+      await page.js("document.getElementById('makeTeam').close()");
+      // Edit team: the roles in work order, each with who plays it, and + Role
+      await page.js(`openEditTeam(groupById(${JSON.stringify(team.id)}))`);
+      await page.waitFor("document.getElementById('etOk')", 'Edit team');
+      const et = await page.js("[...document.querySelectorAll('#etRoles .nt-d')].map((r) => r.querySelector('.nt-dname').value + ':' + r.querySelector('.nt-kind').value + ':' + !r.querySelector('.nt-who').value.startsWith('new')).join()");
+      if (et !== 'Product manager:lead:true,Developer:make:true,Security:check:true,Designer:check:true') problems.push(`Edit team rows: ${et}`);
+      problems.push(...await page.js(`(${inspect})(['#etGoal', '#etRoles .nt-d:first-child .nt-dname', '#etRoles .nt-d:first-child .nt-kind', '#etRoles .nt-d:first-child .nt-mv', '#etRoles .nt-d:first-child .nt-who', '#etOk'], { vertical: true })`));
+      await page.js("document.getElementById('etAdd').scrollIntoView({ block: 'nearest' })");
+      problems.push(...await page.js(`(${inspect})(['#etAdd'], { vertical: true })`));
+      await page.js("document.getElementById('etAdd').click()");
+      if (await page.js("document.querySelectorAll('#etRoles .nt-d').length") !== 5) problems.push('+ Role in Edit team did not add a role');
       await page.js("document.getElementById('makeTeam').close()");
       if (!await page.js(`!!document.querySelector('.gdrawer[data-group="${team.id}"] .g-run')`)) problems.push('the open team does not show whether it is running');
       await page.js(`viewGroupAlone(${JSON.stringify(team.id)})`);

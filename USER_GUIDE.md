@@ -278,11 +278,14 @@ Teams is **experimental**: it is off until you turn it on in **Settings → Expe
 
 A team is a group whose sessions each have a job, a shared goal and shared notes. There are two ways to make one:
 
-- **New → Team.** Give the team a name, the project folder and what it should do, and tick the roles you want (at least two; Product manager, Developer and QA are ticked to start with), or let the **Team Architect** suggest them (below). Each role has a mode picker: the Developer starts in **Auto-accept edits**, the others in **Manual**; **Plan** is there too. Skip-permissions is never offered. The first role starts straight away; if Claude asks whether to trust the folder, answer it there, and the other roles then start in the same folder without asking again, so the group shows every role's card. Roles can write the team notes without asking, even in Manual mode.
+- **New → Team.** Give the team a name, the project folder and what it should do, then choose the roles (at least two). The list starts empty: press **Design the team** and the **Team Architect** suggests roles for your goal (below), or add your own with **+ Role**. For a software project, **Use the standard software roles** gives the usual list (Product manager, Developer and QA ticked). Each role has a mode picker: the Developer starts in **Auto-accept edits**, the others in **Manual**; **Plan** is there too. Skip-permissions is never offered. The first role starts straight away; if Claude asks whether to trust the folder, answer it there, and the other roles then start in the same folder without asking again, so the group shows every role's card. Roles can write the team notes without asking, even in Manual mode.
   - With **Hand off automatically** ticked (the default), the team runs on its own once every role is ready: see *Hand-offs* below. Untick it and only the first role is sent the goal; you pass the work on yourself.
   - **Start each role only when the work first reaches it** (off by default): lighter for a big team, since idle roles don't run, but a role's card shows in the group only once it has started. The team's card lists the others as *starts on its turn*.
   - **Close roles while they wait** (offered with the option above): only the role at work stays open. The others close, and each reopens with its conversation when work comes back to it. Lighter still, but each reopening takes a few seconds.
 - **⋯ → Make it a team…** on a group you already have. Give a goal and pick a role for each session (or "No role"). Running sessions are told their role straight away. Their full brief and permission settings apply from their next start (fold, **Close all its sessions**, then **Resume group**).
+- **⋯ → Edit team…** on a team changes it later: the goal, and the roles in work order, with the same rows as New → Team plus **Played by** (a session in the group, or a new one started when you save). Rename a role, move it with ↑ ↓, remove it with ✕, or add one with **+ Role**, including in between. Saving wires the hand-offs again in the new order; each role keeps its history, and a renamed role's card takes the new name. If the team is running, your changes are saved and the hand-offs change when the run ends (the team's drawer says so).
+  - **Renaming a role's card** (double-click its name) renames the role too: the flow, its brief and its notes section use the new name.
+  - **Dropping a session into a team** (or **Move to group**) opens Edit team with it, so you can give it a role and a place in the order. A session without a role takes no turns.
 
 | Role | Its job | Changes code? |
 |---|---|---|
@@ -308,7 +311,7 @@ Not every goal is software. In **New → Team**, write the goal (for example *"a
 - what each role **needs** that it does not have by itself, such as a text-to-speech service, ffmpeg or an image generator, so you can set it up first;
 - a short note on what the team will deliver and what it cannot do. Anything outward-facing, like uploading or publishing, is only prepared: you do it.
 
-Everything is editable before you start: rename a role, change what it does, whether it changes files, its mode, what it is (Leads, Makes, Checks) and who fixes what; move roles with ↑ ↓, remove one with ✕, or add one with **+ Role**. **Use the standard software roles instead** goes back to the usual list. The Team Architect runs once on your Claude account, using a little of your usage.
+Everything is editable before you start: rename a role, change what it does, whether it changes files, its mode, what it is (Leads, Makes, Checks) and who fixes what; move roles with ↑ ↓, remove one with ✕, or add one with **+ Role**. **Use the standard software roles** gives the usual list instead. The Team Architect runs once on your Claude account, using a little of your usage.
 
 In **Make it a team**, **Brief** next to a session's role shows what that role is told, to read or change; sessions with the same role share one brief.
 

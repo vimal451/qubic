@@ -123,6 +123,7 @@
     bgT = 0;
     for (const id of [...watch.keys()]) {
       if (isOpen && cur?.id === id) continue; // the open tab already follows this one
+      if (id.startsWith('ft-') && !(state.groups || []).some((g) => `ft-${g.id}` === id && g.team)) { watch.delete(id); continue; } // its team is gone
       try { handleRun(await api('GET', `/api/flows/${id}`)); } catch { watch.delete(id); }
     }
     ensureBg();
