@@ -187,7 +187,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
 
   await step('a new team (hand-offs by you) is a group of one session per role, product manager first, each with its own brief, settings and mode', async () => {
     const r = await call('POST', '/api/teams', { name: 'Todo app', cwd: project, goal: GOAL, auto: false, roles: ['x-design', 'sec', 'dev', 'pm'], briefs: { dev: 'Build it with plain HTML and no framework.' },
-      modes: { sec: 'plan', pm: 'bypassPermissions' },
+      modes: { sec: 'plan', pm: 'bypassPermissions', 'x-design': 'auto' }, models: { dev: 'opus', sec: 'gpt-9' },
       custom: [{ id: 'x-design', name: 'Designer', edits: 'none', job: 'Design the screens and check them against the requirements.' }, { id: 'x-unused', name: 'Unused', job: 'Not picked.' }] });
     assert(r.status === 200 && r.body.sessions?.length === 1 && r.body.starting?.join() === 'dev,sec,x-design', `create answered ${r.status} ${r.body.error || ''} ${JSON.stringify(r.body)}`);
     // the first role starts alone; the others once it is ready (so a trust question is asked only once)
@@ -201,7 +201,9 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert(Object.keys(g.team.custom).join() === 'x-design', 'an unpicked custom role was kept');
     for (const id of team.sessions) await until(`${id} to start`, () => args(id).length > 2);
     const modes = team.sessions.map((id) => after(id, '--permission-mode')).join();
-    assert(modes === 'default,acceptEdits,plan,default', `modes (PM, Dev, Sec, Designer): ${modes}; the Developer should default to Auto-accept edits, a skip-permissions mode never be taken`);
+    const models = team.sessions.map((id) => after(id, '--model')).join();
+    assert(models === ',opus,,', `models (PM, Dev, Sec, Designer): ${models}; only the Developer was given one, and an unknown model is not passed on`);
+    assert(modes === 'default,acceptEdits,plan,auto', `modes (PM, Dev, Sec, Designer): ${modes}; the Developer should default to Auto-accept edits, a skip-permissions mode never be taken`);
     for (const id of team.sessions) assert(!args(id).some((a) => /dangerously|bypass/i.test(a)), `${id} started with a skip-permissions flag`);
     assert(/SIGNAL: <word>/.test(brief(dev)) && /BUG b3 \| file:line \| repro:/.test(brief(dev)), 'the brief does not explain the short hand-offs');
     assert(/You are the security reviewer/.test(brief(sec)), 'Security has no brief');
@@ -351,7 +353,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     // in between: Scriptwriter (the joined session) after the lead, a new Editor checking at the end
     const rows = [
       { role: 'pm', name: 'Producer', kind: 'lead', job: lu.rows[0].job, session: pm },
-      { role: 'x-scriptw', name: 'Scriptwriter', kind: 'make', edits: 'all', job: 'Write the script in script.md.', session: sw },
+      { role: 'x-scriptw', name: 'Scriptwriter', kind: 'make', edits: 'all', job: 'Write the script in script.md.', model: 'haiku', session: sw },
       { role: 'dev', name: 'Director', kind: 'make', job: lu.rows[1].job, session: dev },
       { role: 'qa', name: 'QA', kind: 'check', back: ['dev', 'x-scriptw'], job: lu.rows[2].job, session: qa },
       { role: 'x-editor', name: 'Editor', kind: 'check', edits: 'none', back: ['dev'], job: 'Check the cut against the script.', session: 'new' },
@@ -363,6 +365,8 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert(!before.includes('Scriptwriter'), 'a running flow was rewired');
     const all = await until('the new role to start', async () => { const g = (await state()).groups.find((x) => x.id === gid); return g?.members.length === 5 && [...g.members]; }, 60000);
     await until('the joined session to be told its part', () => /Your part in the team changed[\s\S]*Scriptwriter/i.test(inbox(sw)));
+    await until('the joined session to switch to its model', () => /^\/model haiku$/m.test(inbox(sw)));
+    assert(!/\/model/.test(inbox(pm)), 'a role whose model did not change was switched');
     const s = await state(), card = (id) => s.sessions.find((x) => x.id === id);
     assert(card(pm).name === 'Producer' && card(sw).group.short === 'Scriptwriter', `cards: ${card(pm).name}, ${card(sw).group.short}`);
     // the run ends: the hand-offs follow the new order
@@ -470,6 +474,10 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       const picked = await page.js("[...document.querySelectorAll('#fRoles .nt-role')].filter((r) => r.querySelector('input').checked).map((r) => r.dataset.role + ':' + r.querySelector('.nt-mode').value).join()");
       if (picked !== 'pm:default,dev:acceptEdits,qa:default') problems.push(`New team picks ${picked}, not PM, Developer (Auto-accept edits) and QA`);
       if (await page.js("[...document.querySelectorAll('#fRoles .nt-mode option')].some((o) => /bypass|skip/i.test(o.value + o.textContent))")) problems.push('a role can be set to skip permissions');
+      if (await page.js("[...document.querySelector('#fRoles .nt-role .nt-mode').options].map((o) => o.textContent).join()") !== 'Manual,Auto-accept edits,Auto,Plan') problems.push('the role modes are not Manual, Auto-accept edits, Auto and Plan');
+      if (await page.js("[...document.querySelector('#fRoles .nt-role .nt-model').options].map((o) => o.textContent).join()") !== 'Default model,Fable,Opus,Sonnet,Haiku') problems.push('the role models are not Default model, Fable, Opus, Sonnet and Haiku');
+      await page.js("document.querySelector('#fRoles .nt-role:first-child .nt-model').scrollIntoView({ block: 'center' })");
+      problems.push(...await page.js(`(${inspect})(['#fRoles .nt-role:first-child .nt-model'], { vertical: true })`));
       await page.js("document.getElementById('fAddRole').click(); document.querySelector('.nt-custom').scrollIntoView({ block: 'center' })");
       problems.push(...await page.js(`(${inspect})(['.nt-custom .cr-name', '.nt-custom .cr-edits', '.nt-custom .cr-job', '.nt-custom .st-link'], { vertical: true })`));
       await page.js("document.querySelector('.nt-custom .st-link').click()");
@@ -559,6 +567,26 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     await page.waitFor("document.querySelectorAll('#fWorld .fnode.check').length === 0", 'the session\'s own flow');
     await page.js("document.querySelector('#fScope [data-scope=team]').click()");
     await page.waitFor("document.querySelectorAll('#fWorld .fnode').length === 11", 'the team flow again');
+    // every role's block, and its Signal block, opens that role's chat (the open session's too)
+    const opens = await page.js("[...document.querySelectorAll('#fWorld .fnode.prompt, #fWorld .fnode.check')].filter((d) => ![...d.querySelectorAll('.fbtn')].some((b) => b.textContent === 'Open')).map((d) => d.querySelector('.ft').textContent)");
+    assert(!opens.length, `blocks without Open: ${opens.join(', ')}`);
+    await page.js("[...document.querySelectorAll('#fWorld .fnode')].find((d) => d.querySelector('.ft').textContent === 'Developer').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+    await page.waitFor(`openId === ${JSON.stringify(team.sessions[1])} && tab === 'chat'`, 'the Developer\'s chat');
+    // back to the dashboard and into other sessions: no stray "Flow not found", each shows its own flow
+    page.takeProblems();
+    await page.js(`openTeamFlow(${JSON.stringify(team.id)})`);
+    await page.waitFor(`flowShown() === 'ft-${team.id}'`, 'the team flow');
+    await page.js("document.getElementById('back').click()");
+    await sleep(2500); // a state refresh or two
+    await page.js("openSession('sdemo001'); setTab('flow')");
+    await page.waitFor("flowShown() === 'fs-sdemo001'", 'the first session\'s flow');
+    await page.js("openSession('sdemo002'); setTab('flow')");
+    await page.waitFor("flowShown() === 'fs-sdemo002'", 'the second session\'s flow');
+    await page.js("openSession('sdemo001')"); // its Flow tab is remembered
+    await page.waitFor("tab === 'flow' && flowShown() === 'fs-sdemo001'", 'the first session\'s flow again, not the last one');
+    const stray = page.takeProblems();
+    assert(!stray.length, `going back from a team flow: ${stray.join('; ')}`);
+    await page.js("setTab('chat')");
     await page.js('showHome()');
   });
 

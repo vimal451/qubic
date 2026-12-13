@@ -28,7 +28,19 @@
   const isSignal = (n) => n.type === 'check' && n.cfg.mode === 'signal';
   const picks = (n) => n.type === 'decision' || isSignal(n); // its outputs are c0…c3
   const optsOf = (n) => (n.type === 'decision' ? n.cfg.options : n.cfg.options || []);
-  const sessionIdOf = (n) => (n.type === 'chat' ? n.cfg.session : n.st?.session || (n.cfg.session && n.cfg.session !== 'new' ? n.cfg.session : ''));
+  const ownSession = (n) => (n.type === 'chat' ? n.cfg.session : n.st?.session || (n.cfg.session && n.cfg.session !== 'new' ? n.cfg.session : ''));
+  // a block's session; a check (a team's Signal block) belongs to the prompt whose reply it reads
+  const sessionIdOf = (n) => {
+    const own = ownSession(n);
+    if (own || n.type !== 'check' || !cur) return own;
+    const e = cur.edges.find((x) => x.to === n.id), p = e && cur.nodes.find((m) => m.id === e.from && m.type === 'prompt');
+    return p ? ownSession(p) : '';
+  };
+  // go to a session's chat (from its flow block, or from "The team needs you")
+  const openChat = (sid) => {
+    if (sid === openId) { setTab('chat'); return; }
+    showHome(); openSession(sid); setTab('chat');
+  };
 
   // ---------- state shown on a block ----------
   function shown(n) {
@@ -68,18 +80,26 @@
     if (!sid) { toast('Start the team’s sessions first (Resume group).'); return; }
     scope = 'team'; openSession(sid); setTab('flow');
   };
-  function enter() { if (isOpen || !openId) return; isOpen = true; clearTimeout(bgT); showScope(); load(); }
+  let openFor = null; // the session whose Flow tab is open
+  function enter() { if (isOpen || !openId) return; isOpen = true; openFor = openId; clearTimeout(bgT); showScope(); load(); }
   function leave() {
     if (!isOpen) return;
-    isOpen = false; clearTimeout(pollT);
+    isOpen = false; openFor = null; clearTimeout(pollT);
     flushSave();
     if (cur?.run.active) { watch.set(cur.id, cur.name); ensureBg(); } // keep an eye on it from the other tabs
   }
   // setTab handles the tab buttons; leaving the tab or switching session ends our polling
   const origSetTab = window.setTab;
-  window.setTab = function (t, ...a) { const r = origSetTab.call(this, t, ...a); if (t === 'flow') enter(); else leave(); return r; };
+  window.setTab = function (t, ...a) {
+    if (t === 'flow' && isOpen && openFor !== openId) leave(); // another session's Flow tab: load its flow, not the last one
+    const r = origSetTab.call(this, t, ...a); if (t === 'flow') enter(); else leave(); return r;
+  };
+  const origHome = window.showHome;
+  window.showHome = function (...a) { leave(); return origHome.apply(this, a); }; // back to the dashboard: the flow is no longer on screen
+  window.flowShown = () => (isOpen ? cur?.id || null : null); // for the checks
 
   async function load() {
+    if (!openId) return;
     flushSave();
     cur = null; sel = null; selEdge = null; rev = 0; inspKey = '';
     try { apply(await api('GET', `/api/flows/${flowId()}`)); fit(); schedulePoll(); }
@@ -135,7 +155,7 @@
     for (const s of next.sessions) if (s.flowRunning && !watch.has(`fs-${s.id}`)) watch.set(`fs-${s.id}`, s.name);
     for (const g of next.groups || []) if (g.team?.run?.state === 'running' && !watch.has(`ft-${g.id}`)) watch.set(`ft-${g.id}`, `Team · ${g.name}`);
     for (const id of [...watch.keys()]) if (id.startsWith('ft-') && !(next.groups || []).some((g) => `ft-${g.id}` === id && g.team)) watch.delete(id); // its team is gone
-    if (isOpen) { const want = flowId(); showScope(); if (cur && cur.id !== want && version === saved) load(); }
+    if (isOpen && openId) { const want = flowId(); showScope(); if (cur && cur.id !== want && version === saved) load(); }
     const here = next.sessions.find((s) => s.id === openId);
     q('tabFlow').classList.toggle('run', !!here?.flowRunning);
     ensureBg();
@@ -182,6 +202,11 @@
     d.append(el('span', 'fport in'));
     for (const p of PORTS) { const o = el('span', `fport out ${p}`); o.dataset.port = p; d.append(o); }
     d.addEventListener('pointerdown', (e) => nodeDown(e, n.id));
+    d.addEventListener('dblclick', (e) => { // double-click a block: its session's chat
+      if (e.target.closest('button, input, textarea, select, .fport')) return;
+      const m = cur?.nodes.find((x) => x.id === n.id), sid = m && sessionIdOf(m);
+      if (sid && state.sessions.some((x) => x.id === sid)) openChat(sid);
+    });
     return d;
   }
   function summary(n) {
@@ -221,7 +246,7 @@
       const sid = sessionIdOf(n);
       if (n.type === 'wait' && n.st?.state === 'needs') mk('Continue', 'Let the flow continue', () => continueNode(n.id));
       if (n.type === 'decision' && n.st?.state === 'needs') n.cfg.options.forEach((o, i) => mk(o.length > 7 ? `${o.slice(0, 6)}…` : o, `Go this way: ${o}`, () => continueNode(n.id, i)));
-      if (sid && sid !== openId && state.sessions.some((x) => x.id === sid)) mk('Open', 'Open this session', () => { showHome(); openSession(sid); });
+      if (sid && state.sessions.some((x) => x.id === sid)) mk('Open', sid === openId ? 'Go to this session’s chat' : 'Open this session’s chat', () => openChat(sid));
       if (!cur.run.active) mk('▶', 'Run from this block', () => runFlow(n.id));
       if (!isLocked(n)) mk('✕', 'Delete this block', () => removeNode(n.id));
       ff.append(btns);
@@ -424,6 +449,14 @@
         const w = el('div', 'fneeds');
         w.append(el('b', null, 'The team needs you'), el('p', null, cur.team.status.replace(/^Needs you: /, '')),
           el('p', 'fhint', 'Sort it out in that role’s chat (for example, ask it to finish and end with its SUMMARY and SIGNAL lines), then press ▶ on its Signal block to carry on from there. Resume continues a paused team.'));
+        // the block that stopped last, and its role's session
+        const stopped = cur.nodes.filter((m) => ['failed', 'needs', 'stopped'].includes(m.st?.state)).sort((a, b) => (b.st.endedAt || b.st.startedAt || 0) - (a.st.endedAt || a.st.startedAt || 0))[0];
+        const nsid = stopped && sessionIdOf(stopped);
+        if (nsid && state.sessions.some((x) => x.id === nsid)) {
+          const go = el('button', 'solid', `Open ${sessionName(nsid) || 'its'} chat`); go.type = 'button'; go.id = 'fNeedsOpen';
+          go.onclick = () => openChat(nsid);
+          w.append(go);
+        }
         host.append(w);
       }
       host.append(el('h3', null, 'Brakes'), el('p', 'fhint', 'The team keeps handing off until every role passes. These stop it before the next role starts, so you can look.'));

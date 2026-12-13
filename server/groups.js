@@ -47,9 +47,17 @@ const EDITS = {
 const CUSTOM_RE = /^x-[a-z0-9]{1,12}$/; // a custom role's id
 const MAX_ROLES = 12;
 const KINDS = new Set(['lead', 'make', 'check']); // a designed team's steps (see server/teams.js)
-// How a role session asks before acting. Never the mode that skips permissions.
-export const MODES = [['default', 'Manual'], ['acceptEdits', 'Auto-accept edits'], ['plan', 'Plan']];
+// How a role session asks before acting. Never the mode that skips permissions. Auto is Claude Code's
+// auto mode: it checks each action itself and asks only about risky ones (so a checking role is not
+// stopped by every read-only command).
+export const MODES = [['default', 'Manual'], ['acceptEdits', 'Auto-accept edits'], ['auto', 'Auto'], ['plan', 'Plan']];
 const MODE_OK = new Set(MODES.map(([m]) => m));
+// Which Claude model a role uses: '' is your Claude Code default; the others are Claude Code's aliases
+// for the latest model of each family.
+export const MODELS = [['', 'Default model'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
+const MODEL_OK = new Set(MODELS.map(([m]) => m).filter(Boolean));
+const modelsFrom = (want, roles) => Object.fromEntries(roles.filter((r) => MODEL_OK.has(want?.[r])).map((r) => [r, want[r]]));
+const modelArgs = (g, role) => (MODEL_OK.has(g.team?.models?.[role]) ? ['--model', g.team.models[role]] : []);
 const defaultMode = (role) => (role === 'dev' ? 'acceptEdits' : 'default');
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
 
@@ -278,7 +286,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     return {
       role: true,
       settings: settingsFor(g, mark.role, cwd),
-      args: ['--permission-mode', MODE_OK.has(g.team.modes?.[mark.role]) ? g.team.modes[mark.role] : defaultMode(mark.role)],
+      args: ['--permission-mode', MODE_OK.has(g.team.modes?.[mark.role]) ? g.team.modes[mark.role] : defaultMode(mark.role), ...modelArgs(g, mark.role)],
       prompt: brief(g, mark.role, cwd),
     };
   }
@@ -354,7 +362,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
       const card = meta[sid]?.name || '';
       const auto = !card || card === r.name || card === `${r.short} · ${g.name}` || card.endsWith(` · ${g.name}`);
       return { role: p.role, builtIn: !!ROLE[p.role], name: auto ? r.name : clean(card, 30), kind: p.kind, back: p.back || [], edits: r.edits,
-        job: (ROLE[p.role] && g.team.briefs?.[p.role]) || r.job, mode: g.team.modes?.[p.role] || defaultMode(p.role), session: sid, card };
+        job: (ROLE[p.role] && g.team.briefs?.[p.role]) || r.job, mode: g.team.modes?.[p.role] || defaultMode(p.role), model: g.team.models?.[p.role] || '', session: sid, card };
     });
     const hasDev = rows.some((x) => x.role === 'dev');
     return {
@@ -427,7 +435,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     prune();
     return ordered().map((g) => ({
       id: g.id, name: g.name, color: g.color, open: !!g.open, members: [...g.members],
-      team: g.team ? { goal: g.team.goal, goalState: g.team.goalState || null, roles: { ...g.team.roles }, modes: { ...(g.team.modes || {}) }, run: (teamsOn() && teams?.view(g.id)) || null,
+      team: g.team ? { goal: g.team.goal, goalState: g.team.goalState || null, roles: { ...g.team.roles }, modes: { ...(g.team.modes || {}) }, models: { ...(g.team.models || {}) }, run: (teamsOn() && teams?.view(g.id)) || null,
         later: g.creating ? [] : teamOrder(g).filter((r) => !g.members.some((sid) => g.team.roles[sid] === r)).map((r) => ({ id: r, name: roleName(g, r) })),
         designed: !!g.team.pipeline, rest: !!g.team.rest, rewire: !!g.team.rewire,
         custom: Object.fromEntries(Object.entries(g.team.custom || {}).map(([k, r]) => [k, { id: k, name: r.name, short: r.short, edits: r.edits, job: r.job }])) } : null,
@@ -444,7 +452,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
 
   app.get('/api/groups', (_req, res) => res.json({
     roles: ROLES.map(({ id, name, short, edits, on, job }) => ({ id, name, short, edits, on, job, mode: defaultMode(id) })),
-    modes: MODES,
+    modes: MODES, models: MODELS,
     colors: GROUP_COLORS,
     groups: summary(),
   }));
@@ -556,7 +564,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
       // the order of work: a designed team's own, else the product manager first
       const order = pipeline ? pipeline.map((p) => p.role) : [...ROLES.map((r) => r.id), ...Object.keys(custom)].filter((r) => roles.includes(r));
       for (const k of Object.keys(custom)) if (!order.includes(k)) delete custom[k];
-      const team = { goal, briefs, custom, modes, roles: {}, goalState: 'waiting', plan: order, order, cwd };
+      const team = { goal, briefs, custom, modes, models: modelsFrom(req.body?.models, roles), roles: {}, goalState: 'waiting', plan: order, order, cwd };
       if (pipeline) {
         const lead = pipeline.find((p) => p.kind === 'lead');
         team.pipeline = pipeline;
@@ -613,22 +621,23 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
       if (!name || !job) return bad(res, 400, 'Give each role a name and say what it does.');
       let session = String(x.session || '');
       if (!g.members.includes(session) || rows.some((y) => y.session === session)) session = 'new';
-      rows.push({ role, name, job, kind: x.kind, back: x.back, edits: x.edits, mode: x.mode, session });
+      rows.push({ role, name, job, kind: x.kind, back: x.back, edits: x.edits, mode: x.mode, model: MODEL_OK.has(x.model) ? x.model : '', session });
     }
     if (rows.length < 2) return bad(res, 400, 'A team needs at least two roles.');
     const pipeline = pipelineOf(rows.map((x) => ({ role: x.role, kind: x.kind, back: x.back })), rows.map((x) => x.role));
     const before = { roles: { ...g.team.roles }, names: Object.fromEntries(rows.map((x) => [x.role, roleOf(g, x.role) ? roleName(g, x.role) : null])), jobs: Object.fromEntries(rows.map((x) => [x.role, roleOf(g, x.role) ? ((ROLE[x.role] && g.team.briefs?.[x.role]) || roleOf(g, x.role).job) : null])) };
-    const custom = {}, names = {}, briefs = {}, modes = {};
+    const custom = {}, names = {}, briefs = {}, modes = {}, models = {}, oldModels = { ...(g.team.models || {}) };
     for (const x of rows) {
       if (ROLE[x.role]) { if (x.name !== ROLE[x.role].name) names[x.role] = x.name; if (x.job !== ROLE[x.role].job) briefs[x.role] = x.job; }
       else custom[x.role] = { id: x.role, name: x.name, short: x.name.slice(0, 12), as: x.name.toLowerCase(), edits: x.edits === 'none' ? 'none' : 'all', job: x.job, custom: true };
       modes[x.role] = MODE_OK.has(x.mode) ? x.mode : defaultMode(x.role);
+      if (x.model) models[x.role] = x.model;
     }
     const roles = Object.fromEntries(rows.filter((x) => x.session !== 'new').map((x) => [x.session, x.role]));
     const lead = pipeline.find((p) => p.kind === 'lead');
     const goal = String(req.body?.goal ?? g.team.goal).trim().slice(0, 4000) || g.team.goal;
     const cwd = g.team.cwd || roleCwd(g);
-    Object.assign(g.team, { goal, custom, names, briefs, modes, roles, order: pipeline.map((p) => p.role), pipeline, cwd,
+    Object.assign(g.team, { goal, custom, names, briefs, modes, models, roles, order: pipeline.map((p) => p.role), pipeline, cwd,
       review: !!(req.body?.review && lead), reviewBack: [...new Set((Array.isArray(req.body?.reviewBack) ? req.body.reviewBack : []).map(String))].filter((b) => pipeline.some((p) => p.role === b && p.kind === 'make')).slice(0, 2) });
     for (const sid of g.members) setRoleMark(sid, roles[sid] ? { team: g.id, role: roles[sid] } : null);
     // a role renamed, or a session given another role: its card takes the role's name
@@ -641,6 +650,11 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     (async () => {
       for (const role of fresh) { if (!groups[g.id]?.team?.order?.includes(role)) break; try { await startRole(g, role); } catch (e) { console.error('team edit:', e); } }
       const meta = d.loadMeta();
+      // a running role whose model changed switches now (back to the default model: from its next start)
+      for (const [sid, role] of Object.entries(roles)) {
+        if (!models[role] || (models[role] === oldModels[role] && before.roles[sid] === role) || !(await live(sid))) continue;
+        sendWhenReady(d, sid, `/model ${models[role]}`, { wait: GOAL_WAIT, stillWanted: () => groups[g.id]?.team?.models?.[role] === models[role] && groups[g.id]?.team?.roles[sid] === role });
+      }
       for (const [sid, role] of Object.entries(roles)) {
         const changed = before.roles[sid] !== role || before.names[role] !== roleName(g, role) || before.jobs[role] !== ((ROLE[role] && g.team.briefs?.[role]) || roleOf(g, role).job);
         if (!changed || !(await live(sid))) continue;
@@ -682,7 +696,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     const modes = {};
     for (const r of new Set(Object.values(roles))) modes[r] = MODE_OK.has(req.body?.modes?.[r]) ? req.body.modes[r] : g.team?.modes?.[r] || defaultMode(r);
     const goalChanged = g.team?.goal !== goal;
-    g.team = { goal, briefs, custom, modes, roles, goalState: null };
+    g.team = { goal, briefs, custom, modes, models: g.team?.models || {}, roles, goalState: null };
     for (const sid of g.members) setRoleMark(sid, roles[sid] ? { team: g.id, role: roles[sid] } : null);
     ensureNotes(g);
     save();

@@ -1117,7 +1117,7 @@ dialog.lab > menu .madeby { margin-right: auto; }
 .nt textarea:focus { outline: none; border-color: var(--pac); }
 .nt-h { margin: 2px 0 6px; color: var(--dim); font-size: 12px; }
 .nt-roles { display: grid; padding: 2px 12px; border: 1px solid var(--line); border-radius: 10px; }
-.nt-role { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px 10px; padding: 7px 0; min-width: 0; }
+.nt-role { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 6px 10px; padding: 7px 0; min-width: 0; }
 .nt-role + .nt-role { border-top: 1px solid var(--line); }
 #dlg .nt-role input[type=checkbox] { display: inline-block; width: auto; margin: 0; accent-color: var(--pac); }
 #dlg .nt-name { margin: 0; color: var(--text); font-size: 13px; cursor: pointer; }
@@ -1284,3 +1284,6 @@ dialog.editteam textarea.nt-djob { box-sizing: border-box; width: 100%; padding:
 .nt-empty { margin: 0; padding: 14px 12px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--dim); font-size: 12.5px; text-align: center; }
 .nt-empty.hidden { display: none; }
 .nt-roles.designed:empty { display: none; }
+
+/* narrow windows: the role rows wrap onto a second line (name, then mode, model and Brief) */
+@media (max-width: 560px) { .nt-role:not(.nt-d) { grid-template-columns: auto minmax(0, 1fr) auto; } }
