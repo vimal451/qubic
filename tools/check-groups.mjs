@@ -264,8 +264,8 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     for (const sid of [pm, dev]) await call('DELETE', `/api/sessions/${sid}`);
   });
 
-  await step('with automatic hand-offs only the first role starts; each other role starts when the work first reaches it; with "close roles while they wait" only the role at work stays open', async () => {
-    const r = await call('POST', '/api/teams', { name: 'Lazy', cwd: project, goal: GOAL, roles: ['pm', 'dev', 'qa'], rest: true });
+  await step('with "start each role on its turn" only the first role starts; each other starts when the work first reaches it; with "close roles while they wait" only the role at work stays open', async () => {
+    const r = await call('POST', '/api/teams', { name: 'Lazy', cwd: project, goal: GOAL, roles: ['pm', 'dev', 'qa'], onTurn: true, rest: true });
     assert(r.status === 200 && r.body.sessions.length === 1 && r.body.later?.join() === 'dev,qa' && !r.body.starting.length, `create answered ${r.status} ${JSON.stringify(r.body)}`);
     const [pm] = r.body.sessions, fid = `ft-${r.body.id}`;
     await until('the product manager\'s turn', () => /SIGNAL: READY or BLOCKED/.test(inbox(pm)));
@@ -311,8 +311,9 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     const r = await call('POST', '/api/teams', { name: 'Video', cwd: project, goal: 'A video factory', roles: R.map((x) => x.id),
       custom: R.map(({ id, name, edits, job }) => ({ id, name, edits, job })), modes: Object.fromEntries(R.map((x) => [x.id, x.mode])),
       pipeline: R.map((x) => ({ role: x.id, kind: x.kind, back: x.back })), review: true, reviewBack: d.body.reviewBack });
-    assert(r.status === 200 && r.body.later?.length === 3, `create answered ${r.status} ${JSON.stringify(r.body)}`);
+    assert(r.status === 200 && r.body.starting?.length === 3 && !r.body.later.length, `create answered ${r.status} ${JSON.stringify(r.body)}`);
     const [lead] = r.body.sessions, fid = `ft-${r.body.id}`;
+    const all = await until('every role to start', async () => { const g = (await state()).groups.find((x) => x.id === r.body.id); return g?.members.length === 4 && [...g.members]; }, 60000);
     await until('the lead\'s turn', () => /You lead this team[\s\S]*SIGNAL: READY or BLOCKED/.test(inbox(lead)));
     const fl = (await call('GET', `/api/flows/${fid}`)).body;
     const labels = fl.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join(' → ');
@@ -323,7 +324,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert(/The lead writes the plan/.test(notes) && /## Video Checker/.test(notes), 'the designed team\'s notes');
     await call('POST', `/api/flows/${fid}/stop`);
     assert((await call('DELETE', `/api/groups/${r.body.id}`)).status === 200, 'ungroup failed');
-    await call('DELETE', `/api/sessions/${lead}`);
+    for (const sid of all) await call('DELETE', `/api/sessions/${sid}`);
   });
 
   await step('a closed group is one row under Recent, and Resume group brings the roles back with their briefs', async () => {
@@ -405,7 +406,7 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       await page.waitFor("document.querySelectorAll('#fRoles .nt-role').length === 7", 'the roles');
       problems.push(...await page.js(`(${inspect})(['#fKind', '#fGoal', '#fDesign', '#fMax', '#fRoles .nt-role:first-child input', '#fRoles .nt-role:first-child .nt-mode'], { vertical: true })`));
       await page.js("document.getElementById('fAuto').scrollIntoView({ block: 'center' })");
-      problems.push(...await page.js(`(${inspect})(['#fRoles .nt-role:last-child .st-link', '#fAuto', '#fRest'], { vertical: true })`));
+      problems.push(...await page.js(`(${inspect})(['#fRoles .nt-role:last-child .st-link', '#fAuto', '#fOnTurn'], { vertical: true })`));
       const picked = await page.js("[...document.querySelectorAll('#fRoles .nt-role')].filter((r) => r.querySelector('input').checked).map((r) => r.dataset.role + ':' + r.querySelector('.nt-mode').value).join()");
       if (picked !== 'pm:default,dev:acceptEdits,qa:default') problems.push(`New team picks ${picked}, not PM, Developer (Auto-accept edits) and QA`);
       if (await page.js("[...document.querySelectorAll('#fRoles .nt-mode option')].some((o) => /bypass|skip/i.test(o.value + o.textContent))")) problems.push('a role can be set to skip permissions');
@@ -425,7 +426,10 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       await page.js("document.querySelector('#fRoles .nt-d:last-child .nt-mv').click()");
       const opts = await page.js("[...document.querySelector('#fRoles .nt-d:nth-child(3) .nt-back select').options].map((o) => o.textContent).join()");
       if (opts !== '(nobody),Producer,Scriptwriter') problems.push(`moved up, the check offers ${opts}`);
-      if (!await page.js("/only the first starts now/i.test(document.querySelector('.nt-cost').textContent)")) problems.push('New team does not say the roles start on their turn');
+      if (await page.js("document.getElementById('fOnTurn').checked || !document.getElementById('fRest').closest('label').classList.contains('hidden')")) problems.push('starting roles on their turn, or closing them, is on by default');
+      await page.js("document.getElementById('fOnTurn').click()");
+      if (!await page.js("/only the first starts now/i.test(document.querySelector('.nt-cost').textContent) && !document.getElementById('fRest').closest('label').classList.contains('hidden')")) problems.push('ticked, New team does not say the roles start on their turn, or offer closing them');
+      await page.js("document.getElementById('fOnTurn').click()");
       await page.js("document.getElementById('fStd').click()");
       await page.waitFor("document.querySelectorAll('#fRoles .nt-role').length === 7 && !document.querySelector('#fRoles .nt-d')", 'the standard roles again');
       await page.js("document.getElementById('fOk').scrollIntoView({ block: 'nearest' })");

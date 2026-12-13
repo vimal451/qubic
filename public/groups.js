@@ -555,7 +555,6 @@ function closedGroupRows() {
     note.textContent = dz.note || ''; note.classList.toggle('hidden', !dz.note);
     std.classList.remove('hidden');
     addCustom.textContent = '+ Role';
-    rest.checked = dz.roles.length > 5;
     refreshDesign();
   }
   design.onclick = async () => {
@@ -584,10 +583,13 @@ function closedGroupRows() {
   const cost = el('p', 'nt-cost');
   const autoL = el('label', 'nt-auto'); const auto = el('input'); auto.type = 'checkbox'; auto.checked = true; auto.id = 'fAuto';
   autoL.append(auto, el('span', 'nt-autot'));
+  const turnL = el('label', 'nt-auto'); const onTurn = el('input'); onTurn.type = 'checkbox'; onTurn.id = 'fOnTurn';
+  turnL.append(onTurn, ' Start each role only when the work first reaches it. Lighter for big teams, but a role’s card shows in the group only once it has started.');
+  onTurn.onchange = () => showCost();
   const restL = el('label', 'nt-auto'); const rest = el('input'); rest.type = 'checkbox'; rest.id = 'fRest';
   restL.append(rest, ' Close roles while they wait: only the role at work stays open, and each reopens with its conversation when work comes back. Lighter for big teams.');
   auto.onchange = () => showCost();
-  box.append(goalL, arch, note, el('div', 'nt-h', 'Roles'), list, rev, addCustom, std, autoL, restL, cost);
+  box.append(goalL, arch, note, el('div', 'nt-h', 'Roles'), list, rev, addCustom, std, autoL, turnL, restL, cost);
   $('fErr').before(box);
 
   const count = () => (designed ? rowsD().length : list.querySelectorAll('input[type=checkbox]:checked').length);
@@ -596,16 +598,17 @@ function closedGroupRows() {
     autoL.querySelector('.nt-autot').textContent = designed
       ? ' Hand off automatically, in this order: the checks send problems back to whoever fixes them, until done or a brake stops it'
       : ' Hand off automatically: product manager → developer → the checking roles → review, until done or a brake stops it';
-    restL.classList.toggle('hidden', !auto.checked);
+    turnL.classList.toggle('hidden', !auto.checked);
+    restL.classList.toggle('hidden', !auto.checked || !onTurn.checked);
     cost.textContent = n < 2 ? 'A team needs at least two roles.'
-      : auto.checked ? `${n} Claude sessions in this folder, grouped. Only the first starts now; each of the others starts when the work first reaches it. Each one uses your Claude limits while it works; the team stops at 80% of your 5-hour usage (change it in the team’s Flow).`
-        : `Starts ${n} Claude sessions in this folder, grouped. Each one uses your Claude limits while it works.`;
+      : auto.checked && onTurn.checked ? `${n} Claude sessions in this folder, grouped. Only the first starts now; each of the others starts when the work first reaches it. Each one uses your Claude limits while it works; the team stops at 80% of your 5-hour usage (change it in the team’s Flow).`
+        : `Starts ${n} Claude sessions in this folder, grouped, one after the other. Each one uses your Claude limits while it works${auto.checked ? '; the team stops at 80% of your 5-hour usage (change it in the team’s Flow)' : ''}.`;
   };
   function drawRoles() {
     designed = false;
     list.classList.remove('designed');
     rev.classList.add('hidden'); note.classList.add('hidden'); std.classList.add('hidden');
-    addCustom.textContent = '+ Custom role'; archMsg.textContent = ''; rest.checked = false;
+    addCustom.textContent = '+ Custom role'; archMsg.textContent = '';
     list.replaceChildren(...grp.roles.map((r) => {
       const row = el('div', 'nt-role'); row.dataset.role = r.id;
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = r.on; cb.id = `fRole-${r.id}`; cb.onchange = showCost;
@@ -650,17 +653,18 @@ function closedGroupRows() {
     if (custom.some((c) => !c.name || !c.job)) { $('fErr').textContent = 'Give each custom role a name and say what it does.'; return; }
     $('fOk').disabled = true;
     try {
-      await startTeam({ name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, roles, briefs, custom, modes, auto: auto.checked, rest: auto.checked && rest.checked });
+      await startTeam({ name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, roles, briefs, custom, modes, ...startOpts() });
     } catch (err) { $('fErr').textContent = err.message; }
     finally { $('fOk').disabled = false; }
   };
+  const startOpts = () => ({ auto: auto.checked, onTurn: auto.checked && onTurn.checked, rest: auto.checked && onTurn.checked && rest.checked });
   async function startTeam(body) {
     await api('POST', '/api/teams', body);
     $('dlg').close();
     $('fName').value = ''; $('fCwd').value = ''; goal.value = ''; closePicker();
     list.replaceChildren(); designed = false; // fresh roles and briefs next time
     await refresh();
-    toast(body.auto ? 'Team started with its first role. If Claude asks whether to trust the folder, answer it there; each other role starts when the work reaches it.'
+    toast(body.onTurn ? 'Team started with its first role. If Claude asks whether to trust the folder, answer it there; each other role starts when the work reaches it.'
       : 'Team started. If Claude asks whether to trust the folder, answer it in the first role; the other roles start after that.');
   }
   async function submitDesigned() {
@@ -670,7 +674,7 @@ function closedGroupRows() {
     $('fOk').disabled = true;
     try {
       await startTeam({
-        name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, auto: auto.checked, rest: auto.checked && rest.checked,
+        name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, ...startOpts(),
         roles: rows.map((x) => x.id), custom: rows.map(({ id, name, edits, job }) => ({ id, name, edits, job })),
         modes: Object.fromEntries(rows.map((x) => [x.id, x.mode])),
         pipeline: rows.map((x) => ({ role: x.id, kind: x.kind, back: x.back })),

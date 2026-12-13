@@ -469,9 +469,9 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     return out.length >= 2 ? out : null;
   }
 
-  // A new team: a session per role, grouped, the lead (product manager) first. With automatic
-  // hand-offs only the first role starts now: each other role starts when the work first reaches it.
-  // Without, every role starts (you pass the work yourself), one after the other.
+  // A new team: a session per role, grouped, the lead (product manager) first; every role starts, one
+  // after the other. With onTurn (and automatic hand-offs) only the first starts now and each other
+  // role when the work first reaches it: lighter for a big team, but its card shows up only then.
   app.post('/api/teams', async (req, res) => {
     if (!teamsOn()) return bad(res, 403, OFF);
     try {
@@ -505,7 +505,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
         team.review = !!(req.body?.review && lead);
         if (team.review) team.reviewBack = [...new Set((Array.isArray(req.body?.reviewBack) ? req.body.reviewBack : []).map(String))].filter((b) => pipeline.some((p) => p.role === b && p.kind === 'make')).slice(0, 2);
       }
-      const lazy = auto && !!teams;
+      const lazy = auto && !!teams && !!req.body?.onTurn; // an option: by default every role starts, so the group shows them all
       if (lazy && req.body?.rest) team.rest = true;
       const g = newGroup({ name, members: [], team });
       g.creating = true;
