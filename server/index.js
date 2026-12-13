@@ -769,6 +769,7 @@ app.patch('/api/sessions/:id', (req, res) => {
   if (!name) return res.status(400).json({ error: 'Name cannot be empty.' });
   meta[id].name = name;
   saveMeta(meta);
+  try { groups?.renamed?.(id, name); } catch (e) { console.error('rename:', e); } // a team role's card: the role takes the name
   res.json({ ok: true, name });
 });
 

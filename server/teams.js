@@ -154,7 +154,8 @@ const sectionBody = (text, name) => (new RegExp(`^## ${esc(name)}\\n([\\s\\S]*?)
 const hhmm = (t = Date.now()) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const oneLine = (s, n = 200) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
-export function makeTeams({ flows, limits, group, roleName, notesFile, ensureRole }) {
+export function makeTeams({ flows, limits, group, roleName, notesFile, ensureRole, afterRun = () => {} }) {
+  const gidOf = (f) => String(f.id).replace(/^ft-/, ''); // a team flow's group
   const nameOf = (f, role) => { const g = group(f.team.group); return g ? roleName(g, role) : role; };
   function writeNotes(f, { history } = {}) {
     const file = notesFile(f.team.group);
@@ -189,8 +190,9 @@ export function makeTeams({ flows, limits, group, roleName, notesFile, ensureRol
       setState(f, 'running', resumed ? 'Resumed.' : 'Started.', resumed ? 'Resumed.' : 'Run started.');
     },
     onPause(f, why) { if (why === 'Paused.') setState(f, 'paused', 'Paused by you.', 'Paused by you.'); else needs(f, why); },
-    onStop(f) { if (['running', 'paused', 'needs'].includes(f.team.state)) setState(f, 'stopped', 'Stopped by you.', 'Stopped by you.'); },
+    onStop(f) { if (['running', 'paused', 'needs'].includes(f.team.state)) setState(f, 'stopped', 'Stopped by you.', 'Stopped by you.'); setTimeout(() => afterRun(gidOf(f))); },
     onEnd(f) {
+      setTimeout(() => afterRun(gidOf(f))); // an edit made while it ran is applied now
       if (f.team.state !== 'running') return;
       const finished = f.nodes.some((n) => n.id === f.team.done && n.st?.state === 'done');
       if (finished) setState(f, 'done', 'Finished: every role passed and the work was accepted.', 'Team finished.');

@@ -1230,7 +1230,7 @@ dialog.maketeam .mt-brief { flex-basis: 100%; box-sizing: border-box; width: 100
 dialog.maketeam .mt-brief.hidden, dialog.maketeam .mt-blink.hidden { display: none; }
 
 /* Teams: hand-offs */
-#dlg select.nt-mode { width: auto; margin: 0; padding: 3px 6px; font-size: 12px; border-radius: 7px; background: var(--bg); color: var(--text); border: 1px solid var(--line-2); }
+#dlg select.nt-mode, dialog.editteam select.nt-mode { width: auto; margin: 0; padding: 3px 6px; font-size: 12px; border-radius: 7px; background: var(--bg); color: var(--text); border: 1px solid var(--line-2); }
 .nt-auto { display: flex !important; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 12.5px; color: var(--dim); }
 #dlg .nt-auto input { width: auto; margin: 2px 0 0; accent-color: var(--pac); }
 .g-run { flex: none; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--dim); white-space: nowrap; }
@@ -1260,7 +1260,7 @@ body:not(.teams-on) #fKind { display: none; } /* Teams is experimental: off, New
 .nt-roles.designed { padding: 2px 10px; }
 .nt-role.nt-d { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 9px 0; }
 .nt-num { min-width: 1.4em; color: var(--faint); font-size: 12px; text-align: right; }
-#dlg input.nt-dname { flex: 1 1 140px; min-width: 0; width: auto; margin: 0; padding: 5px 9px; border-radius: 7px; background: var(--bg); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 13px; }
+#dlg input.nt-dname, dialog.editteam input.nt-dname { flex: 1 1 140px; min-width: 0; width: auto; margin: 0; padding: 5px 9px; border-radius: 7px; background: var(--bg); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 13px; }
 .nt-mvs { display: inline-flex; gap: 2px; margin-left: auto; }
 .nt-mv { width: 24px; height: 24px; padding: 0; font-size: 12px; }
 .nt-d .nt-djob { flex: 1 1 100%; margin: 0 !important; }
@@ -1268,9 +1268,19 @@ body:not(.teams-on) #fKind { display: none; } /* Teams is experimental: off, New
 .nt-back.hidden, .nt-needs.hidden, .nt-rev.hidden, .nt-std.hidden, .nt-note.hidden { display: none; }
 .nt-needs { flex: 1 1 100%; font-size: 11.5px; color: var(--warn); }
 .nt-rev { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0 0; font-size: 12.5px; color: var(--dim); }
-#dlg .nt-rev input { width: auto; margin: 0; accent-color: var(--pac); }
-#dlg .nt-rev label { margin: 0; }
+#dlg .nt-rev input, dialog.editteam .nt-rev input { width: auto; margin: 0; accent-color: var(--pac); }
+#dlg .nt-rev label, dialog.editteam .nt-rev label { margin: 0; }
 .nt-std { display: block; margin: 6px 0 0; }
 .g-row.later { opacity: .6; cursor: default; }
 .g-wait { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 1.5px dashed var(--faint); box-sizing: border-box; }
 .gp-later { flex-basis: 100%; margin: 4px 2px 0; color: var(--faint); font-size: 12px; }
+
+/* Edit team: the role list of New → Team, wider, with who plays each role */
+dialog.maketeam.editteam { width: min(640px, calc(100vw - 32px)); }
+dialog.editteam .nt-roles { margin-bottom: 4px; }
+dialog.editteam .nt-who { flex: 1 1 100%; max-width: 100%; }
+dialog.editteam .nt-add { margin: 8px 0 4px; }
+dialog.editteam textarea.nt-djob { box-sizing: border-box; width: 100%; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 12.5px; resize: vertical; }
+.nt-empty { margin: 0; padding: 14px 12px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--dim); font-size: 12.5px; text-align: center; }
+.nt-empty.hidden { display: none; }
+.nt-roles.designed:empty { display: none; }
