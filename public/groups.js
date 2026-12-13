@@ -29,7 +29,7 @@ function customFields(cls) {
 }
 const STATUS_WORD = { waiting: 'needs you', working: 'working', idle: 'idle' };
 async function loadGroupInfo() {
-  try { const j = await api('GET', '/api/groups'); grp.roles = j.roles; grp.colors = j.colors; grp.modes = j.modes || []; } catch { /* later */ }
+  try { const j = await api('GET', '/api/groups'); grp.roles = j.roles; grp.colors = j.colors; grp.modes = j.modes || []; grp.models = j.models || []; } catch { /* later */ }
 }
 const setGroup = (id, body) => api('PATCH', `/api/groups/${id}`, body).then(refresh).catch((e) => toast(e.message));
 const GOAL_NOTE = { waiting: 'sending the goal…', trust: 'the first role is asking to trust the folder', unsent: 'goal not sent yet' };
@@ -447,6 +447,13 @@ function closedGroupRows() {
   return { rows, hide };
 }
 
+// Which Claude model a role uses (Default model: your Claude Code default).
+function modelSelect(value, label = 'Which Claude model this role uses') {
+  const m = el('select', 'nt-mode nt-model'); m.setAttribute('aria-label', label); m.title = label;
+  for (const [v, t] of grp.models || []) m.append(new Option(t, v));
+  m.value = value || '';
+  return m;
+}
 // ---------- a team's roles in work order: New → Team (designed) and Edit team ----------
 // Each row: name, Leads / Makes / Checks, may it change files, how it asks, ↑ ↓ ✕, what it does, who
 // fixes what a check finds. With `players`, also which session plays the role (or a new one).
@@ -504,6 +511,7 @@ function roleList({ list, rev, revCb, revBack, showRev = () => true, onChange = 
     const mode = el('select', 'nt-mode'); mode.setAttribute('aria-label', 'How it asks before acting'); mode.title = 'How this role asks before acting';
     for (const [v, t] of grp.modes) mode.append(new Option(t, v));
     mode.value = d.mode || 'default';
+    const model = modelSelect(d.model);
     const btn = (t, title, fn) => { const b = el('button', 'ib nt-mv', t); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
     const mvs = el('span', 'nt-mvs');
     mvs.append(
@@ -517,7 +525,7 @@ function roleList({ list, rev, revCb, revBack, showRev = () => true, onChange = 
     const needs = el('div', `nt-needs${d.needs ? '' : ' hidden'}`, d.needs ? `Needs: ${d.needs}` : '');
     r.wantBack = d.back || [];
     kind.onchange = refresh; name.oninput = refresh;
-    r.append(el('span', 'nt-num'), name, kind, edits, mode, mvs);
+    r.append(el('span', 'nt-num'), name, kind, edits, mode, model, mvs);
     let who = null;
     if (players) {
       who = el('select', 'nt-mode nt-who'); who.setAttribute('aria-label', 'Played by');
@@ -528,7 +536,7 @@ function roleList({ list, rev, revCb, revBack, showRev = () => true, onChange = 
       r.append(who);
     }
     r.append(job, back, needs);
-    r.read = () => ({ id: r.dataset.role, role: r.dataset.role, name: name.value.trim(), edits: edits.value, job: job.value.trim(), kind: kind.value, mode: mode.value, back: picked(back).filter(Boolean), session: who?.value });
+    r.read = () => ({ id: r.dataset.role, role: r.dataset.role, name: name.value.trim(), edits: edits.value, job: job.value.trim(), kind: kind.value, mode: mode.value, model: model.value, back: picked(back).filter(Boolean), session: who?.value });
     return r;
   }
   return { rows: rowsD, refresh, row, picked };
@@ -603,7 +611,7 @@ function roleList({ list, rev, revCb, revBack, showRev = () => true, onChange = 
     const rm = el('button', 'st-link', 'Remove'); rm.type = 'button'; rm.onclick = () => { row.remove(); showCost(); };
     const mode = el('select', 'nt-mode'); mode.setAttribute('aria-label', 'Custom role: how it asks before acting');
     for (const [v, t] of grp.modes) mode.append(new Option(t, v));
-    row.append(cb, el('span', 'nt-name', 'Custom role'), el('span'), mode, rm, f);
+    row.append(cb, el('span', 'nt-name', 'Custom role'), el('span'), mode, modelSelect('', 'Custom role: which Claude model it uses'), rm, f);
     row.read = f.read;
     list.append(row); showCost(); f.focusName();
   };
@@ -646,7 +654,7 @@ function roleList({ list, rev, revCb, revBack, showRev = () => true, onChange = 
       const mode = el('select', 'nt-mode'); mode.setAttribute('aria-label', `${r.name}: how it asks before acting`); mode.title = 'How this role asks before acting';
       for (const [v, t] of grp.modes) mode.append(new Option(t, v));
       mode.value = r.mode || 'default';
-      row.append(cb, name, el('span', 'nt-edits', EDIT_WORD[r.edits] || ''), mode, edit, job);
+      row.append(cb, name, el('span', 'nt-edits', EDIT_WORD[r.edits] || ''), mode, modelSelect('', `${r.name}: which Claude model it uses`), edit, job);
       return row;
     }));
     showCost();
@@ -676,11 +684,12 @@ function roleList({ list, rev, revCb, revBack, showRev = () => true, onChange = 
     const briefs = Object.fromEntries(rows.filter((r) => !r.dataset.custom).map((r) => [r.dataset.role, r.querySelector('textarea').value]));
     const custom = rows.filter((r) => r.dataset.custom && roles.includes(r.dataset.role)).map((r) => ({ id: r.dataset.role, ...r.read() }));
     const modes = Object.fromEntries(rows.filter((r) => r.querySelector('.nt-mode')).map((r) => [r.dataset.role, r.querySelector('.nt-mode').value]));
+    const models = Object.fromEntries(rows.filter((r) => r.querySelector('.nt-model')?.value).map((r) => [r.dataset.role, r.querySelector('.nt-model').value]));
     if (roles.length < 2) { $('fErr').textContent = 'A team needs at least two roles.'; return; }
     if (custom.some((c) => !c.name || !c.job)) { $('fErr').textContent = 'Give each custom role a name and say what it does.'; return; }
     $('fOk').disabled = true;
     try {
-      await startTeam({ name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, roles, briefs, custom, modes, ...startOpts() });
+      await startTeam({ name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, roles, briefs, custom, modes, models, ...startOpts() });
     } catch (err) { $('fErr').textContent = err.message; }
     finally { $('fOk').disabled = false; }
   };
@@ -703,7 +712,7 @@ function roleList({ list, rev, revCb, revBack, showRev = () => true, onChange = 
       await startTeam({
         name: $('fName').value, cwd: $('fCwd').value, goal: goal.value, ...startOpts(),
         roles: rows.map((x) => x.id), custom: rows.map(({ id, name, edits, job }) => ({ id, name, edits, job })),
-        modes: Object.fromEntries(rows.map((x) => [x.id, x.mode])),
+        modes: Object.fromEntries(rows.map((x) => [x.id, x.mode])), models: Object.fromEntries(rows.filter((x) => x.model).map((x) => [x.id, x.model])),
         pipeline: rows.map((x) => ({ role: x.id, kind: x.kind, back: x.back })),
         review: revCb.checked && !rev.classList.contains('hidden'), reviewBack: picked(revBack).filter(Boolean),
       });
