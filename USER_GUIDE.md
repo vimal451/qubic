@@ -95,6 +95,7 @@ Click a card to zoom into it. **Back** (or **Alt+←**; on a Mac, **Option+←**
   - Type **`/`** to complete slash commands (built-in ones, your own commands and skills) and **`@`** to complete file names from the project. Use ↑ ↓, then Tab or Enter.
 
     <img src="docs/animations/03-autocomplete.gif" alt="Slash command autocomplete" width="760">
+  - **Suggested next message:** after a turn, Claude Code sometimes offers a faded suggestion for what to say next in its own input box. Qubic shows it as a small dashed chip above the message box (*Suggested … Tab*). Click it, or press **Tab** while the box is empty, to put the text in the box; you can edit it before you send. The **×** hides it. Nothing is sent for you. It only appears while Claude is idle and the box is empty, and only if Claude Code is offering one.
 
   - Hover a message for actions: **Copy**; **Edit** (puts your message back in the chat box so you can change it, then **Enter** sends it as a *new* message — Claude Code can't change a message it has already received, so the original stays in the conversation; if the box already has text you are asked before it is replaced); **Retry** (sends your message again unchanged); **Fork** (continues a copy of the whole conversation in a new session — the terminal's `--fork-session`).
   - Code blocks have a language label, light syntax colouring and a **Copy** button; tables render as tables.

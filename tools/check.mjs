@@ -14,6 +14,7 @@ import { checkKeep } from './check-keep.mjs';
 import { checkGroups } from './check-groups.mjs';
 import { checkTeamFlow } from './check-teamflow.mjs';
 import { sameFileClashes } from '../server/samefile.js';
+import { parseSuggestion } from '../server/suggest.js';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
 const keep = process.argv.includes('--keep');
@@ -486,6 +487,91 @@ async function checkScreens(page, mock, daily, out) {
     await page.js("prefs.set('anim', false)");
     const p = page.takeProblems();
     assert(!p.length, p.join('; '));
+  });
+  await step('Claude\'s faded suggested next message shows above the message box and a click, or Tab, puts it in; typed text, hints and busy sessions never do', async () => {
+    // 1. Reading the screen: only text drawn all faded counts (the cursor may sit on the first character).
+    const E = '\x1b[', rule = '─'.repeat(80);
+    const box = (line) => `\n⏺ Done.\n\n${rule.slice(0, 60)} main ─\n❯ ${line}\n${rule}\n  ⏸ plan mode on\n`;
+    const cases = [
+      ['faded, cursor on the first letter', box(`${E}7mr${E}0;2mun the tests${E}0m`), 'run the tests'],
+      ['faint', box(`${E}2mrun the tests${E}0m`), 'run the tests'],
+      ['grey from the 256 colours', box(`${E}38;5;246mrun the tests${E}39m`), 'run the tests'],
+      ['grey from true colour', box(`${E}38;2;153;153;153mrun the tests${E}39m`), 'run the tests'],
+      ['typed text', box('run the tests'), null],
+      ['typed text in white', box(`${E}38;2;255;255;255mrun the tests${E}39m`), null],
+      ['an empty box', box(`${E}7m ${E}0m`), null],
+      ['typed text, then faded text', box(`hello ${E}7m ${E}0m${E}2mworld${E}0m`), null],
+      ['the hint in an empty box', box(`${E}7mT${E}0;2mry "fix lint errors"${E}0m`), null],
+      ['no input box on the screen', '\n Do you want to make this edit?\n ❯ 1. Yes\n', null],
+    ];
+    for (const [what, screen, want] of cases) assert(parseSuggestion(screen) === want, `${what}: read ${JSON.stringify(parseSuggestion(screen))}, expected ${JSON.stringify(want)}`);
+    // 2. A throwaway copy with the real server and page, whose docs-site screen shows a suggestion.
+    const m = await startMock();
+    try {
+      const show = (id, line) => {
+        fs.writeFileSync(path.join(m.dir, 'screens', id), box(line));
+        m.tmux('respawn-pane', '-k', '-t', id, path.join(m.dir, 'bin', 'claude')); // the fake one, by its full path
+      };
+      show('sdemo004', `${E}7mr${E}0;2mun the build and check the docs${E}0m`);
+      show('sdemo001', 'a message I typed myself'); // real text in the box: not a suggestion
+      const ask = (id) => fetch(`${m.url}/api/sessions/${id}/suggestion`).then((r) => r.json());
+      let got = null;
+      for (let i = 0; i < 50 && !got?.suggestion; i++) { await sleep(200); got = await ask('sdemo004'); }
+      assert(got.suggestion === 'run the build and check the docs', `the server read ${JSON.stringify(got)}`);
+      const typed = await ask('sdemo001');
+      assert(typed.suggestion === null, `typed text was offered as a suggestion: ${JSON.stringify(typed)}`);
+      assert((await fetch(`${m.url}/api/sessions/nope/suggestion`)).status === 404, 'an unknown session did not answer 404');
+      await page.resize(1366, 768);
+      await openHome(page, m.url);
+      await page.js("prefs.set('anim', false)");
+      const open = (name) => page.js(`[...document.querySelectorAll('#active .card')].find((c) => c.querySelector('.name')?.textContent === ${JSON.stringify(name)}).click()`);
+      const chip = () => page.js(`JSON.stringify({ shown: !document.querySelector('#suggest').classList.contains('hidden') && document.querySelector('#suggest').getClientRects().length > 0, text: document.querySelector('#suggest .sg-t').textContent, box: document.querySelector('#input').value })`).then(JSON.parse);
+      await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+      await open('docs-site');
+      await page.waitFor(`${shown('#composer')} && !document.querySelector('#suggest').classList.contains('hidden')`, 'the suggestion to show (the session has to be idle first)', 15000);
+      let c = await chip();
+      assert(c.shown && c.text === 'run the build and check the docs' && !c.box, `the chip: ${JSON.stringify(c)}`);
+      const inside = await page.js("(() => { const a = document.querySelector('#suggest').getBoundingClientRect(), b = document.querySelector('#composer').getBoundingClientRect(); return a.left >= b.left && a.right <= b.right && a.bottom <= document.querySelector('#input').getBoundingClientRect().top; })()");
+      assert(inside, 'the chip is not inside the message area, above the box');
+      await page.js(click('#suggest .sg-use'));
+      c = await chip();
+      assert(!c.shown && c.box === 'run the build and check the docs', `after a click: ${JSON.stringify(c)}`);
+      // Sent: the chip goes away at once, and Tab with an empty box takes the next one.
+      await page.js("input.value = ''; autosize(); sug.hidden = ''");
+      await page.waitFor("!document.querySelector('#suggest').classList.contains('hidden')", 'the suggestion to come back', 8000);
+      await page.js("document.querySelector('#input').focus()");
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await sleep(200);
+      c = await chip();
+      assert(!c.shown && c.box === 'run the build and check the docs', `after Tab: ${JSON.stringify(c)}`);
+      // Typing hides it; the cross hides it until the suggestion changes.
+      await page.js("input.value = ''; autosize()");
+      await page.waitFor("!document.querySelector('#suggest').classList.contains('hidden')", 'the suggestion to come back', 8000);
+      await page.js("input.value = 'x'; input.dispatchEvent(new Event('input'))");
+      assert(!(await chip()).shown, 'the chip stayed while typing');
+      await page.js("input.value = ''; input.dispatchEvent(new Event('input')); autosize()");
+      await page.waitFor("!document.querySelector('#suggest').classList.contains('hidden')", 'the suggestion to come back', 8000);
+      await page.js(click('#suggest .sg-x'));
+      await sleep(3500);
+      assert(!(await chip()).shown, 'the chip came back after the cross');
+      // Other sessions: text typed by hand, a session that is working, and one asking a question show none.
+      for (const name of ['login-form', 'search-bug', 'unit-tests']) {
+        await page.js(click('#back'));
+        await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+        await open(name);
+        await page.waitFor(shown('#composer'), 'the chat');
+        await sleep(5000);
+        c = await chip();
+        assert(!c.shown, `${name} shows a suggestion: ${JSON.stringify(c)}`);
+      }
+      const p = page.takeProblems();
+      assert(!p.length, p.join('; '));
+    } finally {
+      await openHome(page, mock.url).catch(() => {}); // the steps after this one expect the page on the main sandbox
+      page.takeProblems();
+      m.stop();
+    }
   });
   await step('the Ice buddy is everywhere, and nothing says Pac-Man, ghost, pellet or chomp', async () => {
     const n = await page.js(`JSON.stringify({ cards: [...document.querySelectorAll('#active .card .buddy')].filter((b) => !b.closest('.track')).length, logo: document.querySelectorAll('#logo .buddy').length,

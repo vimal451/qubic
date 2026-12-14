@@ -493,6 +493,17 @@ body:has(dialog[open]) .parade { display: none; }
 .composer { position: relative; }
 .composer.drop { border-color: var(--pac); box-shadow: 0 0 0 3px rgba(255, 210, 63, .15); }
 .attached { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 8px; }
+/* Claude's suggested next message, above the message box */
+.suggest { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; max-width: 100%; }
+.suggest.hidden { display: none; }
+.suggest .sg-use { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: transparent; border: 1px dashed var(--line-2); border-radius: 999px; color: var(--dim); font: inherit; font-size: 12.5px; cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
+.suggest .sg-use:hover { color: var(--text); border-color: var(--dim); background: rgba(255, 255, 255, .03); }
+.suggest .sg-l { flex: none; font-size: 11px; color: var(--faint); }
+.suggest .sg-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest kbd { flex: none; font: 500 10px var(--mono); color: var(--faint); border: 1px solid var(--line-2); border-radius: 5px; padding: 0 4px; }
+.suggest .sg-x { flex: none; width: 22px; height: 22px; padding: 0; background: transparent; border: 0; border-radius: 50%; color: var(--faint); font-size: 15px; line-height: 1; cursor: pointer; }
+.suggest .sg-x:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+@media (max-width: 640px) { .suggest .sg-l, .suggest kbd { display: none; } }
 .cbar .ghost.icon { padding: 4px 6px; }
 .ac { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-height: 260px; overflow-y: auto; background: var(--surface); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 12px 30px var(--shadow); padding: 4px; z-index: 6; }
 .ac-row { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
