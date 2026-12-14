@@ -1083,8 +1083,43 @@ $('composer').addEventListener('submit', (e) => {
     if (!confirm('Claude is waiting for your answer.\n\nOK = decline it and send your message instead.\nCancel = keep typing, then use Confirm or Decline on the question.')) return;
     decline = true;
   }
-  input.value = ''; autosize(); hist.i = -1;
+  input.value = ''; autosize(); hist.i = -1; sugHide(); sug.hidden = '';
   sendMessage(text, { decline });
+});
+
+// ---------- Claude's suggested next message ----------
+// After a turn Claude Code offers a faded next message in its own box. The server reads it (suggest.js); here
+// it shows as a chip above the message box. Click it, or press Tab in an empty box, to put it in the box.
+const sug = { id: null, text: '', hidden: '', busy: false };
+const sugEl = $('suggest');
+function sugHide() { sug.id = null; sug.text = ''; sugEl.classList.add('hidden'); }
+function sugUse() {
+  if (!sug.text || input.value) return;
+  const t = sug.text;
+  sugHide();
+  input.value = t; autosize(); saveDraft(openId); input.focus();
+  input.setSelectionRange(t.length, t.length);
+}
+async function pollSuggestion() {
+  const s = currentSession();
+  if (!openId || tab !== 'chat' || !s || s.status !== 'idle' || input.value || document.hidden) { if (!sugEl.classList.contains('hidden')) sugHide(); return; }
+  if (sug.busy || (sug.id === openId && !sugEl.classList.contains('hidden'))) return; // already showing it
+  sug.busy = true;
+  const id = openId;
+  try {
+    const j = await api('GET', `/api/sessions/${id}/suggestion`);
+    if (id !== openId || input.value || currentSession()?.status !== 'idle') return;
+    if (!j.suggestion || j.suggestion === sug.hidden) { sugHide(); return; }
+    if (sug.id !== id || sug.text !== j.suggestion) { sug.id = id; sug.text = j.suggestion; sugEl.querySelector('.sg-t').textContent = j.suggestion; }
+    sugEl.classList.remove('hidden');
+  } catch { /* transient */ } finally { sug.busy = false; }
+}
+setInterval(pollSuggestion, 1500);
+sugEl.querySelector('.sg-use').onclick = sugUse;
+sugEl.querySelector('.sg-x').onclick = () => { sug.hidden = sug.text; sugHide(); input.focus(); };
+input.addEventListener('input', () => { if (input.value && !sugEl.classList.contains('hidden')) sugHide(); });
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && !input.value && sug.text && !sugEl.classList.contains('hidden')) { e.preventDefault(); sugUse(); }
 });
 $('stop').onclick = () => interruptClaude();
 

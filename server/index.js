@@ -18,6 +18,7 @@ import { mountVersion, MY_BRANCH } from './version.js';
 import { mountMods } from './mods.js';
 import { mountShare } from './share.js';
 import { sameFileClashes } from './samefile.js';
+import { parseSuggestion } from './suggest.js';
 import { mountGroups } from './groups.js';
 import { outdated } from '../bin/qubic-deps.mjs';
 import { ensureSpawnHelpers } from '../bin/qubic-pty.mjs';
@@ -1654,6 +1655,18 @@ function parsePaneDialog(text) {
   }
   return null;
 }
+
+// The faded suggested next message in Claude's own input box (see suggest.js), or null. Only looked for while
+// Claude is idle: while it works or asks something, the box is not offering one.
+app.get('/api/sessions/:id/suggestion', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!ID_RE.test(id) || !loadMeta()[id]) return res.status(404).json({ error: 'Unknown session.' });
+    if (!(await liveSessions()).has(id) || deriveStatus(id) !== 'idle') return res.json({ suggestion: null });
+    const { stdout } = await tmux('capture-pane', '-p', '-e', '-t', id);
+    res.json({ suggestion: parseSuggestion(stdout) });
+  } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
+});
 
 app.get('/api/sessions/:id/pending', async (req, res) => {
   try {
