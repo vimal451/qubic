@@ -162,6 +162,12 @@ function settingSection(title, hint, ...rows) {
 }
 function openSettings() {
   const d = $('settings');
+  // A small preview of the chosen "while Claude works" style, so it can be seen without a session working.
+  const workDemo = el('div', 'ws-demo'), workDemoRow = el('div', 'srow2 ws-demo-row');
+  workDemoRow.append(workDemo);
+  let workDemoStop = () => {};
+  const showWorkDemo = (v) => { workDemoStop(); workDemoStop = workStyleDemo(workDemo, WS_STYLES.includes(v) ? v : 'ring'); };
+  d.addEventListener('close', () => workDemoStop(), { once: true });
   const notifSupported = 'Notification' in window;
   const notifNote = !notifSupported ? 'Not supported by this browser'
     : Notification.permission === 'denied' ? 'Blocked: allow notifications for this site in the browser settings'
@@ -174,7 +180,8 @@ function openSettings() {
     settingSection('Appearance', null,
       settingRow('Theme', 'Dark, light, or follow your system', segControl([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], prefs.get('theme'), (v) => prefs.set('theme', v))),
       settingRow('Animations', 'Characters, zoom and motion effects (reloads the page)', segControl([['on', 'On'], ['off', 'Off']], prefs.animOn() ? 'on' : 'off', (v) => { prefs.set('anim', v === 'on'); setTimeout(() => location.reload(), 120); })),
-      settingRow('While Claude works', 'A ring around the message box, or a line above it', segControl([['ring', 'Ring'], ['text', 'Text line']], prefs.get('workStyle'), (v) => { prefs.set('workStyle', v); render(); })),
+      settingRow('While Claude works', 'A ring, a line, or a small animation at the message box', segControl([['ring', 'Ring'], ['text', 'Text line'], ['skater', 'Skater'], ['frost', 'Frost'], ['words', 'Fun words']], prefs.get('workStyle'), (v) => { prefs.set('workStyle', v); showWorkDemo(v); render(); })),
+      workDemoRow,
     ),
     settingSection('Sessions', null,
       settingRow('Default view', 'Where a session opens the first time. After that it reopens where you left it', segControl([['chat', 'Chat'], ['term', 'Terminal']], prefs.get('defaultView'), (v) => { prefs.set('defaultView', v); })),
@@ -211,6 +218,7 @@ function openSettings() {
   d.replaceChildren(head, body, menu);
   d.classList.add('settings');
   d.showModal();
+  showWorkDemo(prefs.get('workStyle'));
   body.scrollTop = 0;
 }
 $('settingsBtn').onclick = openSettings;

@@ -7,7 +7,7 @@ Plain JavaScript, no build step. Edit a file, then refresh the browser (front en
 | Path | What it is |
 |---|---|
 | `server/` | Node + Express. `index.js` starts everything; `flows.js`, `relay.js`, `indexer.js`, `groups.js` (groups and teams) are features. `firstmessage.js` sends a session its first message once Claude is ready (Lab and Teams). `suggest.js` reads Claude Code's faded suggested next message from a styled screen capture; if Claude Code changes how it draws that, adjust it and its cases in `tools/check.mjs`. |
-| `public/` | Classic browser scripts sharing one global scope, loaded in this order: `prefs.js`, `app.js`, `features.js`, `flows.js`, `indexview.js`, `groups.js`. Styles in `style.css`. |
+| `public/` | Classic browser scripts sharing one global scope, loaded in this order: `prefs.js`, `app.js`, `features.js`, `workstyle.js` (the Skater, Frost and Fun words styles for "While Claude works", and Settings' preview of them), `flows.js`, `indexview.js`, `groups.js`. Styles in `style.css`. |
 | `bin/` | Launchers, the status line wrapper and the code index command line. |
 | `tools/` | `mock.mjs`, `chrome.mjs`, `check.mjs`, `check-lab.mjs`. |
 

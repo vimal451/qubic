@@ -955,13 +955,56 @@ dialog#dlg { width: 480px; }
 .rl-note { margin-top: 4px; color: var(--pac); }
 
 /* ===== "Claude is working" ring around the message box (same ring as the Code index button) ===== */
-.composer.busy::before { content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 2.5px; pointer-events: none; z-index: 2;
+.composer.busy::before, .ws-box.busy::before { content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 2.5px; pointer-events: none; z-index: 2;
   background: conic-gradient(from var(--gna), transparent 0, transparent 30%, var(--pac) 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: gnspin 1.4s linear infinite; }
 .composer.busy, .composer.busy:focus-within { border-color: var(--line-2); box-shadow: none; } /* so the moving ring stands out */
-.no-anim .composer.busy::before { animation: none; background: var(--pac); opacity: .5; }
-@media (prefers-reduced-motion: reduce) { .composer.busy::before { animation: none; background: var(--pac); opacity: .5; } }
+.no-anim .composer.busy::before, .no-anim .ws-box.busy::before { animation: none; background: var(--pac); opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .composer.busy::before, .ws-box.busy::before { animation: none; background: var(--pac); opacity: .5; } }
+
+/* ===== more "Claude is working" styles (workstyle.js): Skater, Frost, Fun words ===== */
+.ws-layer { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 3; transition: opacity .6s; }
+.ws-layer.ws-out { opacity: 0; }
+/* Skater: the buddy and its frost trail ride the edge; the moving is done by the browser (workstyle.js) */
+.ws-sk, .ws-dot { position: absolute; left: 0; top: 0; will-change: transform; }
+.ws-sk { width: 20px; height: 20px; z-index: 1; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
+.ws-sk .buddy { display: block; }
+.ws-bob { display: block; animation: wsBob .5s ease-in-out infinite; }
+@keyframes wsBob { 50% { transform: translateY(-1.5px) rotate(-4deg); } }
+.ws-dot { border-radius: 50%; background: #dff0ff; box-shadow: 0 0 5px #8cc0ec; }
+.ws-sk.rest { left: auto; right: 22px; top: -10px; will-change: auto; }
+/* Frost: a cold glow along the edge that grows in, and crystals that appear one after another */
+.ws-frost { position: absolute; inset: -1px; border-radius: inherit; border: 1.5px solid rgba(200, 230, 255, .55);
+  box-shadow: inset 0 0 16px 1px rgba(170, 215, 255, .35), 0 0 14px rgba(150, 205, 255, .25); opacity: 0;
+  animation: wsGrow 4s ease-out forwards, wsBreathe 3.2s ease-in-out 4s infinite alternate; }
+@keyframes wsGrow { to { opacity: .85; } }
+@keyframes wsBreathe { from { opacity: .65; } to { opacity: 1; } }
+.ws-cr { position: absolute; width: var(--sz); height: var(--sz); margin: calc(var(--sz) / -2) 0 0 calc(var(--sz) / -2); transform: rotate(var(--rot));
+  background: radial-gradient(circle, #fff 20%, #a9d6ff 80%); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  animation: wsCrystal .7s cubic-bezier(.3, 1.6, .5, 1) var(--d) both, wsTwinkle var(--t) ease-in-out calc(var(--d) + 1s) infinite; }
+@keyframes wsCrystal { from { scale: 0; opacity: 0; } }
+@keyframes wsTwinkle { 50% { scale: 1.3; opacity: .65; } }
+/* The light theme needs darker ice to be seen */
+[data-theme="light"] .ws-dot { background: #7fb6e6; box-shadow: 0 0 5px #5a9fd8; }
+[data-theme="light"] .ws-sk { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .25)); }
+[data-theme="light"] .ws-frost { border-color: rgba(70, 140, 205, .6); box-shadow: inset 0 0 16px 1px rgba(90, 160, 225, .22), 0 0 12px rgba(90, 160, 225, .3); }
+[data-theme="light"] .ws-cr { background: radial-gradient(circle, #e8f4ff 15%, #5a9fd8 85%); }
+/* No motion asked for: frost and the skater just sit there */
+.no-anim .ws-layer *, .ws-layer.ws-still * { animation: none !important; }
+.no-anim .ws-frost, .ws-still .ws-frost { opacity: .8; }
+/* Fun words: the label slides in when it changes */
+.thinking .wd { display: inline-block; }
+.thinking .wd-in { animation: wsWord .4s ease-out; }
+@keyframes wsWord { from { opacity: 0; transform: translateY(4px); } }
+/* Settings: the preview under the choice */
+.ws-demo-row { padding-top: 0; border-top: 0 !important; }
+.ws-demo { width: 100%; }
+.ws-box { position: relative; height: 38px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); display: flex; align-items: center; padding: 0 14px; color: var(--faint); font-size: 13px; }
+.ws-demo .thinking { margin: 6px 0 0 2px; animation: none; }
+.ws-demo:has(.thinking) .ws-box { order: 2; }
+.ws-demo:has(.thinking) { display: flex; flex-direction: column; }
+.ws-demo:has(.thinking) .thinking { order: 1; margin: 0 0 6px 2px; }
 
 /* ===== settings dialog: sections as cards ===== */
 dialog.settings .shead2 { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px 14px; border-bottom: 1px solid var(--line); flex: none; }
