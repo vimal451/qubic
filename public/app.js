@@ -554,16 +554,14 @@ function renderStage() {
   if (s.status !== 'working') interruptAt.delete(s.id); // it really stopped; a later turn starts clean
   const working = s.status === 'working' && !(stoppedAt && Date.now() - stoppedAt < STOP_HIDE_MS);
   const th = $('thinking');
-  // The style for "while Claude works" (Settings): the ring circles the message box; Skater and Frost are drawn
-  // by workstyle.js; the text line (and Fun words, which is the same line with changing words) sits above the
-  // box. Background tasks always keep the text line because it says what is running.
-  const style = wsStyleOf(s);
-  $('composer').classList.toggle('busy', working && style === 'ring' && tab === 'chat');
-  workStyleApply(style, working && tab === 'chat', s);
-  if (working && tab === 'chat' && (style === 'text' || style === 'words')) {
-    const what = s.background ? `Running in the background${s.bg?.text ? `: ${s.bg.text}` : ''}${s.bg?.agents?.length ? ` · ${s.bg.agents.length} agent${s.bg.agents.length > 1 ? 's' : ''} active` : ''}` : style === 'words' ? workWord(s.id) : 'Claude is working…';
+  // "Ring" style: a ring circles the message box while Claude works (foreground work only; background
+  // tasks keep their text line because it says what is running). "Text" style: the line above the box.
+  const ring = prefs.get('workStyle') !== 'text' && !s.background;
+  $('composer').classList.toggle('busy', working && ring && tab === 'chat');
+  if (working && tab === 'chat' && !ring) {
+    const what = s.background ? `Running in the background${s.bg?.text ? `: ${s.bg.text}` : ''}${s.bg?.agents?.length ? ` · ${s.bg.agents.length} agent${s.bg.agents.length > 1 ? 's' : ''} active` : ''}` : 'Claude is working…';
     th.innerHTML = buddySVG(sessionColor(s.id, s.color), 'work', 16) + '<span class="trail"><i></i><i></i><i></i><i></i></span>';
-    th.append(el('span', style === 'words' ? 'wd' : null, what));
+    th.append(el('span', null, what));
     th.classList.remove('hidden');
   } else th.classList.add('hidden');
   $('stop').classList.toggle('hidden', !working || !!s.background);
@@ -1223,7 +1221,6 @@ function loadDraft(id) {
 
 function showHome(keepStage = false) {
   closeTerm();
-  if (typeof workStyleApply === 'function') workStyleApply('ring', false); // nothing circles a message box that is not open
   if (typeof voiceStop === 'function') voiceStop();
   saveDraft(openId);
   openId = null;
