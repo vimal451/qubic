@@ -192,7 +192,7 @@ Click the gear (top right).
 
 - **Theme** — Dark, Light or System.
 - **Animations** — turn them off for a still, calm interface: no moving buddies, no zoom, no strip along the bottom. The page reloads when you change this.
-- **While Claude works** — a ring around the message box, or a text line above it.
+- **While Claude works** — how the message box shows that Claude is busy: **Ring** (a ring around the box), **Text line** (a line above it), **Skater** (the Ice buddy skates around the edge of the box, leaving a frost trail), **Frost** (frost grows along the edge and sparkles, then melts when Claude is done) or **Fun words** (the text line, with playful ice words that change every few seconds). A small preview below the choice shows how it looks. With animations off, or reduced motion on your computer, Skater and Frost stay still. Background work always uses the text line, because it says what is running.
 
 <img src="docs/animations/11-light-theme.gif" alt="The light theme" width="760">
 

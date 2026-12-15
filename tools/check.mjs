@@ -573,6 +573,83 @@ async function checkScreens(page, mock, daily, out) {
       m.stop();
     }
   });
+  await step('While Claude works: Skater, Frost and Fun words follow the Settings choice, show only while it works, sit still without animations, and Settings previews them', async () => {
+    const m = await startMock();
+    try {
+      // search-bug keeps printing, as a working Claude does (a static screen only reads as working for 2 seconds).
+      m.tmux('respawn-pane', '-k', '-t', 'sdemo003', `bash -c 'while :; do clear; printf "\\n ✻ Working… %s\\n\\n${'─'.repeat(50)}\\n❯ \\n${'─'.repeat(50)}\\n  esc to interrupt\\n" $(date +%s%N); sleep 0.5; done'`);
+      await page.resize(1366, 768);
+      await openHome(page, m.url); // animations are off here: the still versions first
+      const open = (name) => page.js(`[...document.querySelectorAll('#active .card')].find((c) => c.querySelector('.name')?.textContent === ${JSON.stringify(name)}).click()`);
+      await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+      await open('search-bug');
+      await page.waitFor(`${shown('#composer')} && currentSession().status === 'working'`, 'search-bug to be working', 15000);
+      const look = () => page.js(`JSON.stringify((() => {
+        const layer = document.querySelector('.ws-layer:not(.ws-out)'), line = document.querySelector('#thinking:not(.hidden)');
+        return { busy: $('composer').classList.contains('busy'), layer: layer?.className.replace('ws-layer ', '') || null, line: line?.textContent || null, wd: !!line?.querySelector('.wd'),
+          crystals: document.querySelectorAll('.ws-layer:not(.ws-out) .ws-cr').length, skater: !!document.querySelector('.ws-layer:not(.ws-out) .ws-sk'), rest: !!document.querySelector('.ws-layer:not(.ws-out) .ws-sk.rest'), dots: document.querySelectorAll('.ws-layer:not(.ws-out) .ws-dot').length,
+          moving: document.getAnimations().filter((a) => a.effect?.target?.closest?.('.ws-layer:not(.ws-out)') && !a.effect.target.closest('.ws-bob') && !a.effect.target.classList.contains('ws-bob')).length };
+      })())`).then(JSON.parse);
+      const pick = async (style) => { await page.js(`prefs.set('workStyle', ${JSON.stringify(style)}); renderStage()`); await sleep(250); return look(); };
+      let l = await pick('ring');
+      assert(l.busy && !l.layer && !l.line, `ring: ${JSON.stringify(l)}`);
+      l = await pick('text');
+      assert(!l.busy && !l.layer && l.line === 'Claude is working…', `text line: ${JSON.stringify(l)}`);
+      // Still (animations off): the skater rests, frost just sits there, the words stay the same.
+      l = await pick('skater');
+      assert(!l.busy && !l.line && /ws-skater ws-still/.test(l.layer) && l.rest && !l.dots && !l.moving, `still skater: ${JSON.stringify(l)}`);
+      l = await pick('frost');
+      assert(/ws-frost ws-still/.test(l.layer) && l.crystals === 20 && !l.moving, `still frost: ${JSON.stringify(l)}`);
+      l = await pick('words');
+      assert(!l.layer && l.wd && l.line.endsWith('Chilling…') && !l.busy, `still words: ${JSON.stringify(l)}`);
+      // Moving.
+      await page.js("prefs.set('anim', true)");
+      l = await pick('skater');
+      assert(/ws-skater/.test(l.layer) && !/ws-still/.test(l.layer) && !l.rest && l.dots === 5 && l.moving >= 6 && !l.busy && !l.line, `skater: ${JSON.stringify(l)}`);
+      const edge = () => page.js(`JSON.stringify((() => { const b = document.querySelector('.ws-sk').getBoundingClientRect(), c = $('composer').getBoundingClientRect();
+        const x = b.left + b.width / 2, y = b.top + b.height / 2, near = Math.min(Math.abs(x - c.left), Math.abs(x - c.right), Math.abs(y - c.top), Math.abs(y - c.bottom));
+        return { x: Math.round(x), y: Math.round(y), near: Math.round(near), inside: x >= c.left - 14 && x <= c.right + 14 && y >= c.top - 14 && y <= c.bottom + 14 }; })())`).then(JSON.parse);
+      const a = await edge(); await sleep(500); const a2 = await edge();
+      assert(a.inside && a.near <= 12 && a2.inside && a2.near <= 12, `the skater is not on the edge of the box: ${JSON.stringify([a, a2])}`);
+      assert(a.x !== a2.x || a.y !== a2.y, `the skater is not moving: ${JSON.stringify([a, a2])}`);
+      l = await pick('frost');
+      assert(/ws-frost/.test(l.layer) && !/ws-still/.test(l.layer) && l.crystals === 20 && l.moving >= 20 && !l.busy && !l.line, `frost: ${JSON.stringify(l)}`);
+      l = await pick('words');
+      assert(l.wd && !l.layer && !l.busy, `words: ${JSON.stringify(l)}`);
+      const first = l.line;
+      await page.waitFor(`document.querySelector('#thinking .wd') && document.querySelector('#thinking .wd').textContent !== ${JSON.stringify(first)}`, 'the words to change', 9000);
+      // Nothing covers the box, nothing makes the page scroll, and background work keeps the text line.
+      await pick('skater');
+      const safe = await page.js(`(() => { const i = $('input').getBoundingClientRect(); const hit = document.elementFromPoint(i.left + i.width / 2, i.top + i.height / 2);
+        return { input: hit === $('input'), wide: document.documentElement.scrollWidth - document.documentElement.clientWidth, bg: wsStyleOf({ background: true }) }; })()`);
+      assert(safe.input && safe.wide <= 1 && safe.bg === 'text', `the animation gets in the way: ${JSON.stringify(safe)}`);
+      // Stopped working: the frost melts away.
+      await pick('frost');
+      m.tmux('respawn-pane', '-k', '-t', 'sdemo003', path.join(m.dir, 'bin', 'claude')); // the quiet fake: an idle screen
+      await page.waitFor("!document.querySelector('.ws-layer')", 'the frost to go once Claude stopped', 15000);
+      await page.js(click('#back'));
+      // Settings: five choices, the choice is saved, and a preview shows it.
+      await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+      await page.js(click('#settingsBtn'));
+      await page.waitFor("document.querySelector('#settings').open && document.querySelector('.ws-demo-row')", 'settings');
+      const labels = await page.js("[...document.querySelectorAll('#settings .seg button')].map((b) => b.textContent).filter((t) => /Ring|Text line|Skater|Frost|Fun words/.test(t)).join('|')");
+      assert(labels === 'Ring|Text line|Skater|Frost|Fun words', `the choices: ${labels}`);
+      const demo = async (label) => { await page.js(`[...document.querySelectorAll('#settings .seg button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`); await sleep(200); return page.js(`JSON.stringify({ pref: prefs.get('workStyle'), layer: document.querySelector('.ws-demo .ws-layer')?.className.replace('ws-layer ', '') || null, ring: !!document.querySelector('.ws-demo .ws-box.busy'), line: document.querySelector('.ws-demo .thinking')?.textContent || null })`).then(JSON.parse); };
+      let d = await demo('Skater'); assert(d.pref === 'skater' && /ws-skater/.test(d.layer), `preview of Skater: ${JSON.stringify(d)}`);
+      d = await demo('Ring'); assert(d.pref === 'ring' && d.ring && !d.layer, `preview of Ring: ${JSON.stringify(d)}`);
+      d = await demo('Fun words'); assert(d.pref === 'words' && d.line && !d.layer, `preview of Fun words: ${JSON.stringify(d)}`);
+      d = await demo('Frost'); assert(d.pref === 'frost' && /ws-frost/.test(d.layer), `preview of Frost: ${JSON.stringify(d)}`);
+      await page.js("document.querySelector('#settings').close()");
+      await sleep(300);
+      assert(await page.js("!document.querySelector('.ws-layer')"), 'a preview is still running after Settings closed');
+      const p = page.takeProblems();
+      assert(!p.length, p.join('; '));
+    } finally {
+      await openHome(page, mock.url).catch(() => {});
+      page.takeProblems();
+      m.stop();
+    }
+  });
   await step('the Ice buddy is everywhere, and nothing says Pac-Man, ghost, pellet or chomp', async () => {
     const n = await page.js(`JSON.stringify({ cards: [...document.querySelectorAll('#active .card .buddy')].filter((b) => !b.closest('.track')).length, logo: document.querySelectorAll('#logo .buddy').length,
       needs: document.querySelectorAll('#active .card .buddy.b-needs').length, meters: document.querySelectorAll('#active .card .track .runner .buddy').length,
