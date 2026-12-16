@@ -10,7 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { sendWhenReady, whenReady } from './firstmessage.js';
-import { makeTeams, teamOrder } from './teams.js';
+import { makeTeams, teamOrder, setSection } from './teams.js';
 
 const GROUP_RE = /^g[0-9a-f]{8}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/; // as server/index.js
@@ -225,6 +225,13 @@ export function mountGroups(app, d) {
   }
   const TICKET = (g) => `## Requirements\n\n${REQS(g)}\n\n## Status\n\nNot started.\n\n## Bugs and changes\n\nNone open.\n\n## History\n\n`;
   const roleSections = (g, have = '') => [...new Set(teamRoles(g))].map((r) => roleName(g, r)).filter((n) => !have.includes(`## ${n}\n`)).map((n) => `## ${n}\n\n`).join('');
+  // A team's goal, kept in its notes: the Goal section follows the goal when the goal is changed.
+  // Headings in the goal are demoted so they cannot split the notes into more sections.
+  function syncGoal(g) {
+    const f = notesFile(g.id);
+    if (!g.team?.goal || !fs.existsSync(f)) return;
+    fs.writeFileSync(f, setSection(fs.readFileSync(f, 'utf8'), 'Goal', g.team.goal.replace(/^## /gm, '### ')));
+  }
   function ensureNotes(g) {
     fs.mkdirSync(teamDir(g.id), { recursive: true });
     const f = notesFile(g.id);
@@ -636,6 +643,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     const roles = Object.fromEntries(rows.filter((x) => x.session !== 'new').map((x) => [x.session, x.role]));
     const lead = pipeline.find((p) => p.kind === 'lead');
     const goal = String(req.body?.goal ?? g.team.goal).trim().slice(0, 4000) || g.team.goal;
+    const goalChanged = goal !== g.team.goal;
     const cwd = g.team.cwd || roleCwd(g);
     Object.assign(g.team, { goal, custom, names, briefs, modes, models, roles, order: pipeline.map((p) => p.role), pipeline, cwd,
       review: !!(req.body?.review && lead), reviewBack: [...new Set((Array.isArray(req.body?.reviewBack) ? req.body.reviewBack : []).map(String))].filter((b) => pipeline.some((p) => p.role === b && p.kind === 'make')).slice(0, 2) });
@@ -644,6 +652,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     d.updateMeta((meta) => { for (const [sid, role] of Object.entries(roles)) if (meta[sid] && (before.names[role] !== roleName(g, role) || before.roles[sid] !== role)) meta[sid].name = roleName(g, role); });
     save();
     ensureNotes(g);
+    if (goalChanged) syncGoal(g);
     const applied = teamFlow(g, true) !== false;
     const fresh = rows.filter((x) => x.session === 'new').map((x) => x.role);
     res.json({ ok: true, applied, starting: fresh.map((r) => roleName(g, r)) });
@@ -696,9 +705,11 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     const modes = {};
     for (const r of new Set(Object.values(roles))) modes[r] = MODE_OK.has(req.body?.modes?.[r]) ? req.body.modes[r] : g.team?.modes?.[r] || defaultMode(r);
     const goalChanged = g.team?.goal !== goal;
+    const hadTeam = !!g.team;
     g.team = { goal, briefs, custom, modes, models: g.team?.models || {}, roles, goalState: null };
     for (const sid of g.members) setRoleMark(sid, roles[sid] ? { team: g.id, role: roles[sid] } : null);
     ensureNotes(g);
+    if (hadTeam && goalChanged) syncGoal(g);
     save();
     teamFlow(g, goalChanged);
     const meta = d.loadMeta();

@@ -668,7 +668,7 @@ async function buildState() {
 const app = express();
 app.disable('x-powered-by');
 // Small bodies everywhere, except chat messages, which can be long pastes.
-const SEND_PATH = /^\/api\/(sessions\/[^/]+\/send|flows\/[^/]+|lab\/notebook)$/; // long messages and whole flow graphs
+const SEND_PATH = /^\/api\/(sessions\/[^/]+\/send|flows\/[^/]+|lab\/notebook|groups\/[^/]+\/notes)$/; // long messages, whole flow graphs and team notes (a long-running team's notes grow past 10 KB)
 const jsonSmall = express.json({ limit: '10kb' }), jsonBig = express.json({ limit: '1mb' });
 app.use((req, res, next) => (SEND_PATH.test(req.path) ? jsonBig : jsonSmall)(req, res, next));
 

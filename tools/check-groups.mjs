@@ -359,7 +359,13 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       { role: 'x-editor', name: 'Editor', kind: 'check', edits: 'none', back: ['dev'], job: 'Check the cut against the script.', session: 'new' },
     ];
     assert((await call('POST', `/api/groups/${gid}/team/edit`, { goal: GOAL, rows: rows.slice(0, 1) })).status === 400, 'a one-role team was saved');
-    const e = await call('POST', `/api/groups/${gid}/team/edit`, { goal: GOAL, rows, review: true, reviewBack: ['dev'] });
+    // the notes grow: a long team's notes are over 10 KB and still save; a goal changed in Edit team reaches the notes
+    const big = (await call('GET', `/api/groups/${gid}/notes`)).body.text + `\n## Decisions\n\n${'- a long entry. '.repeat(3000)}\n`;
+    assert(big.length > 40000 && (await call('PUT', `/api/groups/${gid}/notes`, { text: big })).status === 200, 'notes over 10 KB were not saved');
+    assert((await call('PUT', `/api/groups/${gid}/notes`, { text: 'x'.repeat(1.2e6) })).status !== 200, 'a 1.2 MB notes body was taken');
+    assert((await call('PUT', `/api/groups/${gid}/notes`, { text: big.replace(/## Decisions[\s\S]*$/, '## Decisions\n\n') })).status === 200, 'notes were not put back');
+    const NEW_GOAL = 'Make one short video.\n\n## Each run\nOne finished video per run.';
+    const e = await call('POST', `/api/groups/${gid}/team/edit`, { goal: NEW_GOAL, rows, review: true, reviewBack: ['dev'] });
     assert(e.status === 200 && e.body.applied === false && e.body.starting.join() === 'Editor', `edit answered ${e.status} ${JSON.stringify(e.body)}`);
     const before = (await call('GET', `/api/flows/${fid}`)).body.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join(' → ');
     assert(!before.includes('Scriptwriter'), 'a running flow was rewired');
@@ -374,6 +380,8 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     const labels = await until('the flow to be wired again', async () => { const l = (await call('GET', `/api/flows/${fid}`)).body.nodes.filter((n) => n.type === 'prompt').map((n) => n.label).join(' → '); return l.includes('Scriptwriter') && l; });
     assert(labels === 'Producer → Scriptwriter → Director → QA → Director · fix → Scriptwriter · fix → Editor → Director · fix → Producer · review → Director · fix', `the edited flow: ${labels}`);
     assert(!(await state()).groups.find((x) => x.id === gid).team.rewire, 'the edit is still waiting');
+    const nt = (await call('GET', `/api/groups/${gid}/notes`)).body.text;
+    assert(/## Goal\n\nMake one short video\.\n\n### Each run\nOne finished video per run\./.test(nt) && !nt.includes(GOAL) && /## Status/.test(nt) && /## History/.test(nt), 'the changed goal did not reach the notes, or split them');
     await sleep(3000); // the open page sees the run has ended and stops following it
     assert((await call('DELETE', `/api/groups/${gid}`)).status === 200, 'ungroup failed');
     for (const sid of all) await call('DELETE', `/api/sessions/${sid}`);
@@ -565,6 +573,26 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     await page.screenshot(path.join(out, 'team-flow.png'));
     await page.js("document.querySelector('#fScope [data-scope=session]').click()");
     await page.waitFor("document.querySelectorAll('#fWorld .fnode.check').length === 0", 'the session\'s own flow');
+    await page.js("document.querySelector('#fScope [data-scope=team]').click()");
+    await page.waitFor("document.querySelectorAll('#fWorld .fnode').length === 11", 'the team flow again');
+    // a long reply in a block's output: the box is big enough to read, scrolls to its end, and stays where you put it while the flow refreshes
+    await page.js(`(() => { window.__fetch = window.fetch; let tick = 0; const LONG = Array.from({ length: 160 }, (_, i) => 'line ' + (i + 1) + ': ' + 'the output of this role, a long sentence that wraps. '.repeat(2)).join('\\n');
+      window.fetch = async (u, o) => { const r = await window.__fetch(u, o); if (!/\\/api\\/flows\\/ft-[^/?]+(\\?|$)/.test(String(u)) || (o && o.method && o.method !== 'GET')) return r; const j = await r.json(); if (j.same) return new Response(JSON.stringify(j), { headers: { 'content-type': 'application/json' } }); j.nodes.find((x) => x.type === 'prompt').st = { state: 'done', out: LONG }; j.rev = (j.rev || 0) + 1 + (++tick); return new Response(JSON.stringify(j), { headers: { 'content-type': 'application/json' } }); }; })()`);
+    await page.js("document.querySelector('#fScope [data-scope=session]').click()");
+    await page.waitFor("document.querySelectorAll('#fWorld .fnode.check').length === 0", 'the session\'s own flow');
+    await page.js("document.querySelector('#fScope [data-scope=team]').click()");
+    await page.waitFor("document.querySelectorAll('#fWorld .fnode').length === 11", 'the team flow with a long reply');
+    await page.js("document.querySelector('#fWorld .fnode.prompt .fh').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 })); document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 10, clientY: 10 }))");
+    await page.waitFor("document.querySelector('#fInsp .fout')?.textContent.includes('line 160')", 'the long output');
+    const readable = await page.js("(() => { const o = document.querySelector('#fInsp .fout'); return { h: o.clientHeight, can: o.scrollHeight > o.clientHeight }; })()");
+    assert(readable.h >= 120 && readable.can, `the output box is ${readable.h}px tall; it should be readable and scroll`);
+    await page.js("{ const o = document.querySelector('#fInsp .fout'); o.scrollTop = o.scrollHeight; }");
+    const at = await page.js("document.querySelector('#fInsp .fout').scrollTop");
+    await sleep(4000); // a few refreshes of the flow
+    const kept = await page.js("document.querySelector('#fInsp .fout').scrollTop");
+    assert(at > 1000 && Math.abs(kept - at) < 30, `the output went from ${at} to ${kept} while the flow refreshed`);
+    await page.js("window.fetch = window.__fetch; document.querySelector('#fScope [data-scope=session]').click()");
+    await page.waitFor("document.querySelectorAll('#fWorld .fnode.check').length === 0", 'the session\'s own flow again');
     await page.js("document.querySelector('#fScope [data-scope=team]').click()");
     await page.waitFor("document.querySelectorAll('#fWorld .fnode').length === 11", 'the team flow again');
     // every role's block, and its Signal block, opens that role's chat (the open session's too)

@@ -431,11 +431,20 @@
   function renderInsp(force) {
     const host = q('fInsp'), n = cur?.nodes.find((x) => x.id === sel);
     const key = `${cur?.id}|${sel}|${selEdge}|${n ? isLocked(n) : ''}`;
-    if (!force && key === inspKey) { // same block: only refresh the output
-      const o = host.querySelector('.fout'); if (o && n) o.textContent = outText(n);
+    if (!force && key === inspKey) { // same block: only refresh the output, where you were reading
+      const o = host.querySelector('.fout'), text = n && outText(n);
+      if (o && n && o.textContent !== text) {
+        const atEnd = o.scrollHeight - o.scrollTop - o.clientHeight < 24, top = o.scrollTop;
+        o.textContent = text;
+        o.scrollTop = atEnd ? o.scrollHeight : top; // at the end: keep following it
+      }
       return;
     }
+    // rebuilt for the same block (its state changed): keep the scroll position of the panel and of its output
+    const same = inspKey.split('|').slice(0, 3).join('|') === key.split('|').slice(0, 3).join('|');
+    const was = same ? { panel: host.scrollTop, out: host.querySelector('.fout')?.scrollTop || 0 } : null;
     inspKey = key; host.replaceChildren();
+    if (was) requestAnimationFrame(() => { host.scrollTop = was.panel; const o = host.querySelector('.fout'); if (o) o.scrollTop = was.out; });
     const se = !n && selEdge && cur?.edges.find((x) => x.id === selEdge);
     if (se && se.loop) {
       host.append(el('h3', null, 'Repeat link'), el('p', 'fhint', 'When the block at the start of this link ends that way, the flow jumps back to the block it points at and runs from there again. After the limit, the other links from the same dot run instead.'));
