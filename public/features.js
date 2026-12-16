@@ -174,7 +174,7 @@ function openSettings() {
     settingSection('Appearance', null,
       settingRow('Theme', 'Dark, light, or follow your system', segControl([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], prefs.get('theme'), (v) => prefs.set('theme', v))),
       settingRow('Animations', 'Characters, zoom and motion effects (reloads the page)', segControl([['on', 'On'], ['off', 'Off']], prefs.animOn() ? 'on' : 'off', (v) => { prefs.set('anim', v === 'on'); setTimeout(() => location.reload(), 120); })),
-      settingRow('While Claude works', 'A ring around the message box, or a line above it', segControl([['ring', 'Ring'], ['text', 'Text line']], prefs.get('workStyle'), (v) => { prefs.set('workStyle', v); render(); })),
+      settingRow('While Claude works', 'A ring around the message box, or a line above it with fixed or random words', segControl([['ring', 'Ring'], ['text', 'Text line'], ['words', 'Random wording']], prefs.get('workStyle'), (v) => { prefs.set('workStyle', v); render(); })),
     ),
     settingSection('Sessions', null,
       settingRow('Default view', 'Where a session opens the first time. After that it reopens where you left it', segControl([['chat', 'Chat'], ['term', 'Terminal']], prefs.get('defaultView'), (v) => { prefs.set('defaultView', v); })),
