@@ -573,6 +573,60 @@ async function checkScreens(page, mock, daily, out) {
       m.stop();
     }
   });
+  await step('While Claude works: Random wording follows the Settings choice, changes its word at random, and a style that is gone falls back to the ring', async () => {
+    const m = await startMock();
+    try {
+      // search-bug keeps printing, as a working Claude does (a static screen only reads as working for 2 seconds).
+      m.tmux('respawn-pane', '-k', '-t', 'sdemo003', `bash -c 'while :; do clear; printf "\\n ✻ Working… %s\\n\\n${'─'.repeat(50)}\\n❯ \\n${'─'.repeat(50)}\\n  esc to interrupt\\n" $(date +%s%N); sleep 0.5; done'`);
+      await page.resize(1366, 768);
+      await openHome(page, m.url); // animations are off here: the still wording first
+      const open = (name) => page.js(`[...document.querySelectorAll('#active .card')].find((c) => c.querySelector('.name')?.textContent === ${JSON.stringify(name)}).click()`);
+      await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+      await open('search-bug');
+      await page.waitFor(`${shown('#composer')} && currentSession().status === 'working'`, 'search-bug to be working', 15000);
+      const look = () => page.js(`JSON.stringify((() => { const line = document.querySelector('#thinking:not(.hidden)');
+        return { busy: $('composer').classList.contains('busy'), line: line?.textContent || null, wd: line?.querySelector('.wd')?.textContent || null }; })())`).then(JSON.parse);
+      const pick = async (style) => { await page.js(`prefs.set('workStyle', ${JSON.stringify(style)}); renderStage()`); await sleep(250); return look(); };
+      let l = await pick('ring');
+      assert(l.busy && !l.line, `ring: ${JSON.stringify(l)}`);
+      l = await pick('text');
+      assert(!l.busy && l.line === 'Claude is working…' && !l.wd, `text line: ${JSON.stringify(l)}`);
+      l = await pick('words'); // still: one fixed word
+      assert(!l.busy && l.wd === 'Chilling…', `still wording: ${JSON.stringify(l)}`);
+      await page.js("prefs.set('anim', true)");
+      l = await pick('words');
+      const WORDS = await page.js('WS_WORDS');
+      assert(!l.busy && WORDS.includes(l.wd), `wording: ${JSON.stringify(l)}`);
+      // It changes by itself, and never to the same word twice in a row.
+      const seen = [l.wd];
+      for (let i = 0; i < 2; i++) {
+        await page.waitFor(`document.querySelector('#thinking .wd') && document.querySelector('#thinking .wd').textContent !== ${JSON.stringify(seen[seen.length - 1])}`, 'the word to change', 9000);
+        seen.push((await look()).wd);
+        assert(WORDS.includes(seen[seen.length - 1]), `a word that is not on the list: ${seen.join(' | ')}`);
+      }
+      // Background work keeps the plain text line; a value saved by an older version (Skater, Frost) shows the ring.
+      assert(await page.js("wsStyleOf({ background: true }) === 'text'"), 'background work does not keep the text line');
+      l = await pick('skater');
+      assert(l.busy && !l.line, `a style that is gone: ${JSON.stringify(l)}`);
+      // Settings: three choices, nothing else added, and the choice is saved.
+      await page.js(click('#back'));
+      await page.waitFor("document.querySelectorAll('#active .card').length === 4", 'the home screen');
+      await page.js(click('#settingsBtn'));
+      await page.waitFor("document.querySelector('#settings').open", 'settings');
+      const labels = await page.js("[...document.querySelectorAll('#settings .seg button')].map((b) => b.textContent).filter((t) => /^(Ring|Text line|Random wording)$/.test(t)).join('|')");
+      assert(labels === 'Ring|Text line|Random wording', `the choices: ${labels}`);
+      assert(await page.js("!document.querySelector('.ws-demo, .ws-layer')"), 'Settings shows a preview');
+      await page.js("[...document.querySelectorAll('#settings .seg button')].find((b) => b.textContent === 'Random wording').click()");
+      assert(await page.js("prefs.get('workStyle') === 'words'"), 'the choice was not saved');
+      await page.js("document.querySelector('#settings').close()");
+      const p = page.takeProblems();
+      assert(!p.length, p.join('; '));
+    } finally {
+      await openHome(page, mock.url).catch(() => {});
+      page.takeProblems();
+      m.stop();
+    }
+  });
   await step('the Ice buddy is everywhere, and nothing says Pac-Man, ghost, pellet or chomp', async () => {
     const n = await page.js(`JSON.stringify({ cards: [...document.querySelectorAll('#active .card .buddy')].filter((b) => !b.closest('.track')).length, logo: document.querySelectorAll('#logo .buddy').length,
       needs: document.querySelectorAll('#active .card .buddy.b-needs').length, meters: document.querySelectorAll('#active .card .track .runner .buddy').length,
