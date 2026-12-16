@@ -192,7 +192,7 @@ Click the gear (top right).
 
 - **Theme** — Dark, Light or System.
 - **Animations** — turn them off for a still, calm interface: no moving buddies, no zoom, no strip along the bottom. The page reloads when you change this.
-- **While Claude works** — a ring around the message box, or a text line above it.
+- **While Claude works** — a ring around the message box, a text line above it, or **Random wording**: the same line, with a playful ice word ("Chilling…", "Defrosting ideas…") that changes every few seconds at random. With animations off, or reduced motion on your computer, it stays on one word. Background work always uses the plain text line, because it says what is running.
 
 <img src="docs/animations/11-light-theme.gif" alt="The light theme" width="760">
 

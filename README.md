@@ -51,6 +51,7 @@ The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for 
 - **Token saver** (chat box): ask Claude for shorter replies — Lite, Full or Ultra — and switch it off again. It shortens replies only; context and tool output are unchanged.
 - **Flow tab** (one per session): wire a flow chart for that session and run it. Every message you send in Chat becomes a block. Add steps such as running your test suite, sending Claude a follow-up, branching on the result, raising an alert or waiting for you, and edit the flow while it runs.
 - **Slash command and `@file` autocomplete**, including your own commands and skills.
+- **"While Claude works" styles** (Settings): a ring, a text line, or random wording (the line with playful ice words that change every few seconds).
 - **Suggested next message**: when Claude Code offers a faded suggestion in its own input box, the chat shows it above the message box. Click it, or press Tab in an empty box, to put it there and edit or send it.
 - **Attachments**: paste a screenshot, drop a file or use the paperclip.
 - **Changes tab**: review every file Claude has modified, with a coloured diff.
@@ -197,7 +198,7 @@ server/lab.js             Lab: copies of Qubic, their chats, previews and checks
 server/version.js         Your version, switching, updates and the guard
 server/mods.js            Mods: loading, approval, safe mode
 server/share.js           Recipes, secret scan, push and pull requests
-public/                   Front end: index.html, style.css, prefs.js, app.js, features.js, flows.js, indexview.js, lab.js, mods.js
+public/                   Front end: index.html, style.css, prefs.js, app.js, features.js, workstyle.js, flows.js, indexview.js, lab.js, mods.js
 tools/                    npm run check: sandbox (mock backend), headless browser helper, checks
 ```
 

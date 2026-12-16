@@ -963,6 +963,12 @@ dialog#dlg { width: 480px; }
 .no-anim .composer.busy::before { animation: none; background: var(--pac); opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .composer.busy::before { animation: none; background: var(--pac); opacity: .5; } }
 
+/* ===== Random wording (workstyle.js) ===== */
+/* Random wording: the label slides in when it changes */
+.thinking .wd { display: inline-block; }
+.thinking .wd-in { animation: wsWord .4s ease-out; }
+@keyframes wsWord { from { opacity: 0; transform: translateY(4px); } }
+
 /* ===== settings dialog: sections as cards ===== */
 dialog.settings .shead2 { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px 14px; border-bottom: 1px solid var(--line); flex: none; }
 dialog.settings .shead2 h2 { margin: 0; font-size: 17px; }
