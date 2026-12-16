@@ -199,6 +199,7 @@ server/version.js         Your version, switching, updates and the guard
 server/mods.js            Mods: loading, approval, safe mode
 server/share.js           Recipes, secret scan, push and pull requests
 public/                   Front end: index.html, style.css, prefs.js, app.js, features.js, workstyle.js, flows.js, indexview.js, lab.js, mods.js
+site/                     The website (one page), published to GitHub Pages when it changes on main
 tools/                    npm run check: sandbox (mock backend), headless browser helper, checks
 ```
 
