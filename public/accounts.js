@@ -322,6 +322,15 @@
     if (e && Date.now() - e.at > 15 * 60000) w.append(q.el('small', null, `seen ${age(e.at)}`));
     return w;
   };
+  // A small refresh button at the end of the box: reads the newest numbers now.
+  const refreshBtn = () => {
+    const b = q.el('button', 'ghost icon limrefresh'); b.type = 'button';
+    b.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1"/><path d="M13.5 2.5v3h-3"/></svg>';
+    b.title = 'Refresh usage. An account\'s numbers update while a chat on it is open.';
+    b.setAttribute('aria-label', 'Refresh usage');
+    b.onclick = async (ev) => { ev.stopPropagation(); b.classList.add('spin'); try { await load(); await refresh(); } finally { setTimeout(() => b.classList.remove('spin'), 500); } };
+    return b;
+  };
   function accountLimits() {
     if (!on() || list.length < 2) return false;
     const host = $('limits'), by = q.state().limitsBy || {};
@@ -330,9 +339,10 @@
     host.classList.remove('lim-open');
     if (!showAll) { // one account: its own session and weekly
       const a = list.find((x) => (x.name || null) === current) || list[0];
-      if (a.kind === 'gemini') { host.replaceChildren(who(a), q.el('span', 'limnote', 'Gemini shows no usage limits')); return true; }
+      if (a.kind === 'gemini') { host.replaceChildren(q.el('span', 'limnote', 'Gemini shows no usage limits'), refreshBtn()); return true; }
       const e = entry(a);
-      host.replaceChildren(who(a, e), limitBox('Session', '5-hour window', e?.five), limitBox('Weekly', '7-day window', e?.seven));
+      const stale = e && Date.now() - e.at > 15 * 60000 ? q.el('span', 'limnote', `seen ${age(e.at)}`) : null;
+      host.replaceChildren(limitBox('Session', '5-hour window', e?.five), limitBox('Weekly', '7-day window', e?.seven), ...(stale ? [stale] : []), refreshBtn());
       return true;
     }
     const rows = list.filter((a) => a.kind !== 'gemini').map((a) => ({ a, e: entry(a) }));
@@ -350,7 +360,7 @@
       box.onclick = (ev) => { ev.stopPropagation(); limOpen = !limOpen; accountLimits(); };
       box.querySelector('.rst')?.addEventListener('click', (ev) => { ev.stopPropagation(); prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); }); // the reset time still swaps between time left and clock time
     }
-    host.replaceChildren(sess, wk);
+    host.replaceChildren(sess, wk, refreshBtn());
     if (limOpen) {
       host.classList.add('lim-open');
       const panel = q.el('div', 'limpanel'); panel.onclick = (ev) => ev.stopPropagation();

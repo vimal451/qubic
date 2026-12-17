@@ -1432,3 +1432,7 @@ body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #model
 .limrow .limwho { flex: 0 0 150px; overflow: hidden; text-overflow: ellipsis; }
 .limrow .lim + .lim { padding-left: 14px; border-left: 1px solid var(--line); }
 @media (max-width: 700px) { .limpanel { min-width: 0; width: calc(100vw - 32px); right: -2px; } .limrow { flex-wrap: wrap; gap: 8px 12px; } }
+
+.limrefresh { padding: 4px 6px; border-radius: 8px; line-height: 0; }
+.limrefresh.spin svg { animation: limspin .6s linear; }
+@keyframes limspin { to { transform: rotate(360deg); } }
