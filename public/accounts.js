@@ -117,15 +117,17 @@
       si.onclick = () => signIn(a, w, d);
       act.append(si);
     }
-    if (a.name) {
+    {
       const rn = q.el('button', 'ghost', 'Rename'); rn.type = 'button';
       rn.onclick = async () => {
         const v = prompt('Nickname for this account', a.label);
         if (!v || !v.trim()) return;
-        try { await call('PUT', `/accounts/${encodeURIComponent(a.name)}`, { label: v.trim() }); await load(); draw(s, d); }
+        try { await call('PUT', a.name ? `/accounts/${encodeURIComponent(a.name)}` : '/default', { label: v.trim() }); await load(); draw(s, d); }
         catch (e) { d.querySelector('.err').textContent = e.message; }
       };
       act.append(rn);
+    }
+    if (a.name) {
       const rm = q.el('button', 'ghost', 'Remove'); rm.type = 'button'; rm.disabled = a.sessions > 0;
       rm.title = a.sessions ? 'Chats are running on it' : 'Forget this login (its sign-in is deleted from this computer)';
       rm.onclick = async () => {

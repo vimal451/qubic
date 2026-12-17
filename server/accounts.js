@@ -30,6 +30,8 @@ export function mountAccounts(app, d) {
   const BASE = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'); // the default account
   const S = q.sessions;
   const CUR = path.join(HOME, 'accounts-current.json');
+  const DEF = path.join(HOME, 'accounts-default.json'); // the nickname of the built-in login
+  const defaultLabel = () => { try { return String(JSON.parse(fs.readFileSync(DEF, 'utf8')).label || '').slice(0, 40) || 'Default'; } catch { return 'Default'; } };
   const getCurrent = () => { try { const n = JSON.parse(fs.readFileSync(CUR, 'utf8')).account; return n && find(n) ? n : null; } catch { return null; } };
   const setCurrent = (n) => fs.writeFileSync(CUR, JSON.stringify({ account: n || null }), { mode: 0o600 });
 
@@ -116,7 +118,7 @@ export function mountAccounts(app, d) {
     const using = (name) => Object.entries(meta).filter(([id, m]) => live.has(id) && accountOf(m) === name).length;
     res.json({
       accounts: [
-        { name: null, label: 'Default', kind: 'claude', ...pub(whoIs(BASE)), sessions: using(null) },
+        { name: null, label: defaultLabel(), kind: 'claude', ...pub(whoIs(BASE)), sessions: using(null) },
         ...load().map((a) => ({ name: a.name, label: a.label || a.name, kind: kindOf(a), ...pub(who(a)), sessions: using(a.name) })),
       ],
       current: getCurrent(),
@@ -164,6 +166,13 @@ export function mountAccounts(app, d) {
     const account = req.body?.account || null;
     if (account && !find(account)) return res.status(400).json({ error: 'Unknown account.' });
     setCurrent(account);
+    res.json({ ok: true });
+  });
+
+  // Nickname of the built-in login (the one Claude Code uses everywhere on this computer).
+  q.route('put', '/default', (req, res) => {
+    const label = String(req.body?.label || '').trim().slice(0, 40);
+    fs.writeFileSync(DEF, JSON.stringify({ label: label || 'Default' }), { mode: 0o600 });
     res.json({ ok: true });
   });
 
