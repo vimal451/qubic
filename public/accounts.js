@@ -332,7 +332,7 @@
     return b;
   };
   function accountLimits() {
-    if (!on() || list.length < 2) return false;
+    if (!on() || list.length < 2 || !q.state().limitsBy) return false; // no per-account numbers from the server (an older one still running): the plain box
     const host = $('limits'), by = q.state().limitsBy || {};
     const entry = (a) => by[a.name || ''] || null;
     host.onclick = () => { prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); }; // as without accounts
