@@ -26,7 +26,14 @@
     },
   };
 
-  const ICON = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></svg>';
+  // Marks for the two tools (simplified drawings), used instead of their names.
+  let logoN = 0;
+  const LOGO = {
+    claude: () => '<svg class="lg lg-claude" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#D97757" stroke-width="2.6" stroke-linecap="round" aria-label="Claude"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.6 5.6l4.2 4.2M14.2 14.2l4.2 4.2M18.4 5.6l-4.2 4.2M9.8 14.2l-4.2 4.2"/></svg>',
+    gemini: () => { const g = `gm${++logoN}`; return `<svg class="lg lg-gemini" width="14" height="14" viewBox="0 0 24 24" aria-label="Gemini"><defs><linearGradient id="${g}" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4285F4"/><stop offset=".55" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs><path fill="url(#${g})" d="M12 1.5c.5 5.6 4.9 10 10.5 10.5-5.6.5-10 4.9-10.5 10.5C11.5 16.9 7.1 12.5 1.5 12 7.100 11.500 11.500 7.100 12 1.500z"/></svg>`; },
+  };
+  const logo = (kind) => (LOGO[kind === 'gemini' ? 'gemini' : 'claude'])();
+  const kindOfName = (name) => list.find((a) => (a.name || null) === (name || null))?.kind || 'claude';
   let list = [], bySession = {}, current = null;
   let showAll = !!q.store.get('showAll');
   const call = async (method, p, body) => {
@@ -49,7 +56,7 @@
 
   // The pill beside the model pill.
   const btn = q.el('button', 'modepill acctpill'); btn.type = 'button';
-  const ic = q.el('i', 'acct-ic'); ic.innerHTML = ICON;
+  const ic = q.el('i', 'acct-ic'); ic.innerHTML = logo('claude');
   const txt = q.el('span');
   btn.append(ic, txt);
   function pill() {
@@ -59,6 +66,7 @@
     if (!btn.isConnected) $('modelBtn')?.after(btn);
     const a = bySession[s.id] || null;
     txt.textContent = label(a);
+    const lg = logo(kindOfName(a)); if (ic.dataset.k !== lg.slice(0, 40) + kindOfName(a)) { ic.innerHTML = lg; ic.dataset.k = lg.slice(0, 40) + kindOfName(a); }
     btn.title = `Runs on the "${label(a)}" account${s.agent === 'gemini' ? ' (Gemini)' : ''}. Click to switch.`;
   }
   btn.onclick = () => manage(q.state().sessions.find((x) => x.id === q.openId()));
@@ -71,7 +79,7 @@
     const r = q.el('div', 'acctrow');
     const av = q.el('div', `acctav${a.signedIn ? ' ok' : ''}`, (a.label || '?').trim().charAt(0).toUpperCase());
     const info = q.el('div', 'acctinfo');
-    const nm = q.el('b', null, a.label); if (a.kind === 'gemini') nm.append(q.el('em', 'acctkindtag', 'Gemini'));
+    const nm = q.el('b', null, a.label); const tag = q.el('em', 'acctkindtag'); tag.innerHTML = logo(a.kind); tag.title = a.kind === 'gemini' ? 'Gemini' : 'Claude'; nm.append(tag);
     info.append(nm, q.el('span', 'acctsub',
       [a.signedIn ? (a.email || 'signed in') : 'not signed in yet', a.sessions ? `${a.sessions} running` : null].filter(Boolean).join(' · ')));
     const act = q.el('div', 'acctact');
@@ -188,21 +196,28 @@
     add.append(q.el('b', null, 'Add an account'), hint);
     const line = q.el('div', 'acctaddrow');
     const name = q.el('input'); name.placeholder = 'Nickname, e.g. Anna'; name.maxLength = 40; name.autocomplete = 'off';
-    const kind = q.el('select', 'acctkind'); kind.title = 'Which AI tool this account is for';
-    for (const [v, t] of [['claude', 'Claude'], ['gemini', 'Gemini']]) { const o = q.el('option', null, t); o.value = v; kind.append(o); }
+    const kind = { value: 'claude' };
+    const kinds = q.el('div', 'acctkinds'); kinds.setAttribute('role', 'radiogroup');
+    const kbtn = {};
+    for (const [v, t] of [['claude', 'Claude'], ['gemini', 'Gemini']]) {
+      const b = q.el('button', 'acctkindbtn'); b.type = 'button'; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('role', 'radio');
+      b.innerHTML = logo(v); kbtn[v] = b; kinds.append(b);
+      b.onclick = () => { kind.value = v; sync(); };
+    }
     const mail = q.el('input'); mail.placeholder = 'Email (optional, pre-fills the sign-in page)'; mail.type = 'email'; mail.autocomplete = 'off';
     const key = q.el('input'); key.placeholder = 'Gemini API key (leave empty to sign in with Google in a chat)'; key.type = 'password'; key.autocomplete = 'off';
     const go = q.el('button', 'solid', 'Add and sign in'); go.type = 'submit';
     const sync = () => {
       const g = kind.value === 'gemini';
+      for (const v of Object.keys(kbtn)) { kbtn[v].classList.toggle('on', v === kind.value); kbtn[v].setAttribute('aria-checked', String(v === kind.value)); }
       mail.classList.toggle('hidden', g); key.classList.toggle('hidden', !g);
       go.textContent = g ? 'Add' : 'Add and sign in';
       hint.textContent = g
         ? 'Paste an API key from Google AI Studio, or leave it empty and Qubic opens a chat where Gemini asks you to sign in with Google. The key stays on this computer in a private file.'
         : 'Give it a nickname. Qubic then shows a page to sign in with that Claude account.';
     };
-    kind.onchange = sync; sync();
-    line.append(kind, name, go); add.append(line, mail, key);
+    sync();
+    line.append(kinds, name, go); add.append(line, mail, key);
     add.onsubmit = async (e) => {
       e.preventDefault();
       const err = d.querySelector('.err'); err.textContent = ''; go.disabled = true;
@@ -250,7 +265,7 @@
   top.classList.add('acctbar');
   function bar() {
     const a = list.find((x) => (x.name || null) === current);
-    top.replaceChildren(); const i = q.el('i', 'acct-ic'); i.innerHTML = ICON;
+    top.replaceChildren(); const i = q.el('i', 'acct-ic'); i.innerHTML = logo(a?.kind);
     top.append(i, q.el('span', null, a ? a.label : 'Default'), q.el('span', 'acctcaret', '▾'));
     top.title = `Claude account: ${a ? a.label : 'Default'}${a?.email ? ` (${a.email})` : ''}. New chats use it${showAll ? '' : ', and the home screen shows its chats'}.`;
     strip();
@@ -264,7 +279,8 @@
       const it = q.el('button', `acctitem${(a.name || null) === (withExtras ? current : acctOf(anchor.dataset.id)) ? ' on' : ''}`); it.type = 'button';
       const dot = q.el('i', `acctdot${a.signedIn ? ' ok' : ''}`); dot.title = a.signedIn ? 'Signed in' : 'Not signed in yet';
       const t = q.el('span', 'acctitxt'); t.append(q.el('b', null, a.label), q.el('small', null, [a.email, `${count(a.name)} open`].filter(Boolean).join(' · ')));
-      it.append(dot, t);
+      const lgi = q.el('i', 'acct-ic'); lgi.innerHTML = logo(a.kind);
+      it.append(dot, lgi, t);
       it.onclick = (e) => { e.stopPropagation(); m.remove(); onPick(a); };
       m.append(it);
     }
@@ -287,10 +303,10 @@
   function strip() {
     if (!stripEl.isConnected) { const h = $('home'); if (h) h.prepend(stripEl); else return; }
     stripEl.replaceChildren();
-    const tab = (text, on, fn, title) => { const b = q.el('button', `accttab${on ? ' on' : ''}`, text); b.type = 'button'; b.onclick = fn; if (title) b.title = title; stripEl.append(b); };
+    const tab = (text, on, fn, title, kind) => { const b = q.el('button', `accttab${on ? ' on' : ''}`); if (kind) { const i = q.el('i', 'acct-ic'); i.innerHTML = logo(kind); b.append(i); } b.append(q.el('span', null, text)); b.type = 'button'; b.onclick = fn; if (title) b.title = title; stripEl.append(b); };
     tab(`All · ${q.state().sessions.length}`, showAll, () => { showAll = true; q.store.set('showAll', true); decorate(); bar(); });
-    for (const a of list) tab(`${a.label} · ${count(a.name)}${a.signedIn ? '' : ' (not signed in)'}`, !showAll && (a.name || null) === current,
-      () => { showAll = false; q.store.set('showAll', false); choose(a.name); }, a.email || '');
+    for (const a of list) tab(`${a.label} · ${count(a.name)}${a.signedIn ? '' : ' (not signed in)'}`,  !showAll && (a.name || null) === current,
+      () => { showAll = false; q.store.set('showAll', false); choose(a.name); }, a.email || '', a.kind);
     tab('Manage', false, () => manage(null), 'Add, sign in, rename or remove accounts');
     stripEl.classList.toggle('hidden', list.length < 2);
   }
@@ -310,11 +326,12 @@
         let chip = c.querySelector('.acctchip');
         if (!chip) {
           chip = q.el('button', 'acctchip'); chip.type = 'button';
-          chip.innerHTML = `<i>${ICON}</i><span></span>`;
+          chip.innerHTML = '<i></i><span></span>';
           chip.onclick = (e) => { e.stopPropagation(); chip.dataset.id = c.dataset.id; menu(chip, (a) => switchTo(c.dataset.id, a, false)); };
           (c.querySelector('.foot') || c).append(chip);
         }
         chip.dataset.id = c.dataset.id;
+        const kk = kindOfName(acctOf(c.dataset.id)); const ci = chip.querySelector('i'); if (ci.dataset.k !== kk) { ci.innerHTML = logo(kk); ci.dataset.k = kk; }
         const t = label(acctOf(c.dataset.id)); const sp = chip.querySelector('span'); if (sp.textContent !== t) sp.textContent = t;
         chip.title = `On the "${t}" account. Click to switch this chat to another account.`;
       }

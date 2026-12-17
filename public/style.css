@@ -1388,3 +1388,17 @@ dialog.acctdlg { width: min(560px, 94vw); }
 /* Claude-only controls are hidden for a chat that runs on Gemini */
 body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #modelBtn, #modelMenu, #gnBtn, #gnMenu, #tabFlow, #tabIdx) { display: none !important; }
 .card[data-agent="gemini"] .ctx-r { display: none; }
+
+/* Tool logos instead of names */
+.acct-ic { display: inline-flex; align-items: center; }
+.acct-ic svg, .acctchip i svg, .acctkindtag svg { display: block; width: 14px; height: 14px; }
+.card .foot .acctchip i { display: inline-flex; color: inherit; }
+.card .foot .acctchip i svg { width: 12px; height: 12px; }
+.accttab { display: inline-flex; align-items: center; gap: 6px; }
+.acctkindtag { border: 0; padding: 0; margin-left: 8px; display: inline-flex; vertical-align: middle; }
+.acctkinds { display: flex; gap: 6px; flex: none; }
+.acctkindbtn { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 9px; border: 1px solid var(--line-2); background: transparent; box-sizing: border-box; }
+.acctkindbtn svg { width: 18px; height: 18px; }
+.acctkindbtn:hover { border-color: var(--pac); }
+.acctkindbtn.on { border-color: var(--pac); background: color-mix(in srgb, var(--pac) 14%, transparent); }
+.acctitem .acct-ic { flex: none; }
