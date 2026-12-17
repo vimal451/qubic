@@ -6,9 +6,13 @@
 const lastLines = (screen, n) => screen.split('\n').filter((l) => l.trim()).slice(-n).join('\n');
 
 // An approval question on Gemini's screen ("Allow execution of: …?", "Apply this change?", "Allow once").
-export const geminiPrompt = (tail) => /Allow once|Allow always|Allow execution|Apply this change\?|Waiting for user confirmation|Do you want to proceed/i.test(lastLines(tail, 14));
+// Gemini draws every question (trust this folder, how to sign in, allow this tool) as a list with "● 1." on the selected line.
+export const geminiPrompt = (tail) => {
+  const t = lastLines(tail, 16);
+  return /^[\s│|]*●\s*\d+\.\s/m.test(t) || /Allow once|Allow always|Allow execution|Apply this change\?|Waiting for user confirmation|Do you trust the files|\(Use Enter to select\)/i.test(t);
+};
 
-// Gemini's own input box is ready: a framed box with "> Type your message or @path/to/file".
+// Gemini's own input box is ready: "> Type your message or @path/to/file" between two bars.
 export const geminiReady = (screen) => /Type your message|^[\s│|]*>\s/m.test(lastLines(screen, 10));
 
 // `gemini` started through sh, which first loads the account's secrets (kept in a private file, so they never

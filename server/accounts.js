@@ -45,9 +45,19 @@ export function mountAccounts(app, d) {
     return kindOf(a) === 'gemini' ? { QUBIC_ACCOUNT: name } : { CLAUDE_CONFIG_DIR: dirOf(name), QUBIC_ACCOUNT: name };
   };
   const keyFile = (name) => path.join(dirOf(name), 'env');
+  // Without a chosen sign-in method Gemini asks "How would you like to authenticate?" at every start.
+  function chooseAuth(name) {
+    const dir = path.join(dirOf(name), '.gemini'), f = path.join(dir, 'settings.json');
+    let s = {}; try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* new */ }
+    const want = fs.existsSync(keyFile(name)) ? 'gemini-api-key' : 'oauth-personal';
+    if (s.security?.auth?.selectedType === want) return;
+    s.security = { ...s.security, auth: { ...s.security?.auth, selectedType: want } };
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(f, JSON.stringify(s, null, 2), { mode: 0o600 });
+  }
   S.accountLaunch((name) => {
     const a = find(name);
     if (!a || kindOf(a) !== 'gemini') return null;
+    try { chooseAuth(name); } catch { /* Gemini will ask */ }
     return { agent: 'gemini', env: { GEMINI_CLI_HOME: dirOf(name) }, envFile: fs.existsSync(keyFile(name)) ? keyFile(name) : '' };
   });
   const accountOf = (m) => m?.env?.QUBIC_ACCOUNT || null;
