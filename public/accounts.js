@@ -250,10 +250,10 @@
       document.body.append(d);
     }
     const x = q.el('button', 'sclose', '×'); x.type = 'button'; x.onclick = () => d.close();
-    const head = q.el('div', 'shead2'); head.append(q.el('h2', null, s ? 'Claude account for this chat' : 'Claude accounts'), x);
+    const head = q.el('div', 'shead2'); head.append(q.el('h2', null, s ? 'Account for this chat' : 'AI accounts'), x);
     const note = q.el('p', 'acctnote', s
       ? 'Switching closes Claude and resumes this same conversation on the other login. It needs Claude to be idle.'
-      : 'Each account is a separate Claude login kept on this computer.');
+      : 'Each account is a separate login (Claude or Gemini) kept on this computer.');
     const done = q.el('button', 'solid', 'Done'); done.type = 'button'; done.onclick = () => d.close();
     const menu = q.el('menu'); menu.append(done);
     d.replaceChildren(head, note, q.el('div', 'acctlist'), q.el('p', 'err'), menu);
@@ -330,7 +330,7 @@
           chip = q.el('button', 'acctchip'); chip.type = 'button';
           chip.innerHTML = '<i></i><span></span>';
           chip.onclick = (e) => { e.stopPropagation(); chip.dataset.id = c.dataset.id; menu(chip, (a) => switchTo(c.dataset.id, a, false)); };
-          (c.querySelector('.foot') || c).append(chip);
+          (c.querySelector('.time') || c.querySelector('.foot') || c).append(chip);
         }
         chip.dataset.id = c.dataset.id;
         const kk = kindOfName(acctOf(c.dataset.id)); const ci = chip.querySelector('i'); if (ci.dataset.k !== kk) { ci.innerHTML = logo(kk); ci.dataset.k = kk; }

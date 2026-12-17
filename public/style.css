@@ -1402,3 +1402,16 @@ body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #model
 .acctkindbtn:hover { border-color: var(--pac); }
 .acctkindbtn.on { border-color: var(--pac); background: color-mix(in srgb, var(--pac) 14%, transparent); }
 .acctitem .acct-ic { flex: none; }
+
+/* Account chip sits at the right end of the card's time line (the footer line is too full) */
+.card .time .acctchip { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: 11px; border: 1px solid var(--line-2); background: transparent; color: var(--dim); font-size: 11px; max-width: 48%; }
+.card .time .acctchip i { display: inline-flex; }
+.card .time .acctchip i svg { width: 12px; height: 12px; }
+.card .time .acctchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .time .acctchip span::before { content: none; }
+.card .time .acctchip:hover { color: var(--text); border-color: var(--pac); }
+/* Manage accounts dialog: padding around the content */
+.acctdlg .acctnote, .acctdlg .acctlist, .acctdlg > .err { margin-left: 22px; margin-right: 22px; }
+.acctdlg .acctlist { margin-bottom: 8px; }
+.acctdlg > menu { margin-left: 22px; margin-right: 22px; margin-bottom: 18px; }
+.acctrow .acctsub { white-space: normal; }
