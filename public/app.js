@@ -478,6 +478,7 @@ function limitBox(label, about, d) {
   return box;
 }
 function renderLimits() {
+  if (typeof accountLimits === 'function' && accountLimits()) return; // AI accounts draws its own (public/accounts.js)
   const l = state.limits;
   const host = $('limits');
   host.onclick = () => { prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); };

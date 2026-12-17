@@ -604,6 +604,19 @@ async function instanceInfo() {
   };
 }
 
+// The last plan usage seen for each Claude account (a chat reports its own account's), kept in a file so it
+// is still there when no chat on that account is open. Key: the account's name, '' for the default one.
+const LIMITS_BY_FILE = path.join(HOME, 'limits-by-account.json');
+let limitsBy = {};
+try { limitsBy = JSON.parse(fs.readFileSync(LIMITS_BY_FILE, 'utf8')); } catch { /* none yet */ }
+let limitsByDirty = false;
+function noteLimits(m, at, r) {
+  const key = m.env?.QUBIC_ACCOUNT || '';
+  if ((limitsBy[key]?.at || 0) >= at) return;
+  limitsBy[key] = { at, five: r.five_hour || null, seven: r.seven_day || null };
+  limitsByDirty = true;
+}
+
 async function buildState() {
   const external = await discoverExternalCached();
   const meta = loadMeta();
@@ -621,6 +634,7 @@ async function buildState() {
     const alive = live.has(id);
     const snap = readSnapshot(id);
     const d = snap?.data || {};
+    if (d.rate_limits && snap) noteLimits(m, snap.updatedAt, d.rate_limits);
     if (d.session_id && UUID_RE.test(d.session_id) && meta[id].sessionId !== d.session_id) {
       m.sessionId = d.session_id; // remember the conversation so it can be resumed later
       metaDirty = true;
@@ -671,6 +685,7 @@ async function buildState() {
     });
   }
   if (metaDirty) saveMeta(meta);
+  if (limitsByDirty) { limitsByDirty = false; try { fs.writeFileSync(LIMITS_BY_FILE, JSON.stringify(limitsBy)); } catch { /* read-only */ } }
   const clashes = sameFileClashes(touchedBy);
   for (const s of sessions) s.sameFile = clashes[s.id] || [];
   // Sessions without a group first, as before; then each group's sessions together, in group order.
@@ -681,7 +696,7 @@ async function buildState() {
     sessions.sort((a, b) => (rank.get(a.id) || 0) - (rank.get(b.id) || 0) || at.get(a.id) - at.get(b.id));
   }
   recent.sort((a, b) => b.closedAt - a.closedAt);
-  return { sessions, recent: recent.slice(0, 20), external, limits, groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
+  return { sessions, recent: recent.slice(0, 20), external, limits, limitsBy, groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
 }
 
 // ---------- HTTP ----------

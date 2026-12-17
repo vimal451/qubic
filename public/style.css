@@ -1417,3 +1417,18 @@ body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #model
 .acctrow .acctsub { white-space: normal; }
 
 .acctdot.hidden-dot { visibility: hidden; }
+
+/* Plan limits per account (AI accounts) */
+.limwho { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); white-space: nowrap; }
+.limwho small { color: var(--faint); font-size: 11px; }
+.limnote { color: var(--faint); font-size: 12px; }
+.lim-click { cursor: pointer; }
+.lim-click:hover b, .lim-click:hover > span:first-child { color: var(--text); }
+.lim-click > span:first-child::after { content: " ▴"; color: var(--faint); font-size: 10px; }
+.limits { position: fixed; }
+.limpanel { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 520px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 10px; cursor: default; }
+.limhead { color: var(--faint); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.limrow { display: flex; align-items: center; gap: 16px; }
+.limrow .limwho { flex: 0 0 150px; overflow: hidden; text-overflow: ellipsis; }
+.limrow .lim + .lim { padding-left: 14px; border-left: 1px solid var(--line); }
+@media (max-width: 700px) { .limpanel { min-width: 0; width: calc(100vw - 32px); right: -2px; } .limrow { flex-wrap: wrap; gap: 8px 12px; } }

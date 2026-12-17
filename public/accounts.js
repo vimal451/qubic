@@ -272,6 +272,7 @@
   const top = q.addButton({ label: 'Account', title: 'Claude account', onClick: () => menu(top, (a) => { showAll = false; q.store.set('showAll', false); choose(a.name); }, true) });
   top.classList.add('acctbar');
   function bar() {
+    renderLimits();
     const a = list.find((x) => (x.name || null) === current);
     top.replaceChildren(); const i = q.el('i', 'acct-ic'); i.innerHTML = showAll ? STACK : logo(a?.kind);
     top.append(i, q.el('span', null, showAll ? 'All accounts' : a ? a.label : 'Default'), q.el('span', 'acctcaret', '▾'));
@@ -311,6 +312,58 @@
     m.style.top = `${r.bottom + 6}px`; m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
     setTimeout(() => document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
   }
+
+  // ----- Plan limits (bottom right): one account's own, or the average of all with a click to see each. -----
+  let limOpen = false;
+  const age = (at) => { const m = Math.round((Date.now() - at) / 60000); return m < 2 ? 'now' : m < 90 ? `${m}m ago` : m < 2880 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+  const who = (a, e) => {
+    const w = q.el('span', 'limwho'); const i = q.el('i', 'acct-ic'); i.innerHTML = logo(a.kind);
+    w.append(i, q.el('b', null, a.label));
+    if (e && Date.now() - e.at > 15 * 60000) w.append(q.el('small', null, `seen ${age(e.at)}`));
+    return w;
+  };
+  function accountLimits() {
+    if (!on() || list.length < 2) return false;
+    const host = $('limits'), by = q.state().limitsBy || {};
+    const entry = (a) => by[a.name || ''] || null;
+    host.onclick = () => { prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); }; // as without accounts
+    host.classList.remove('lim-open');
+    if (!showAll) { // one account: its own session and weekly
+      const a = list.find((x) => (x.name || null) === current) || list[0];
+      if (a.kind === 'gemini') { host.replaceChildren(who(a), q.el('span', 'limnote', 'Gemini shows no usage limits')); return true; }
+      const e = entry(a);
+      host.replaceChildren(who(a, e), limitBox('Session', '5-hour window', e?.five), limitBox('Weekly', '7-day window', e?.seven));
+      return true;
+    }
+    const rows = list.filter((a) => a.kind !== 'gemini').map((a) => ({ a, e: entry(a) }));
+    const seen = rows.filter((x) => x.e);
+    const avg = (k) => {
+      const v = seen.map((x) => x.e[k]?.used_percentage).filter((n) => n != null);
+      if (!v.length) return undefined;
+      return { used_percentage: v.reduce((s, n) => s + n, 0) / v.length, resets_at: seen.map((x) => x.e[k]?.resets_at).filter(Boolean).sort()[0] };
+    };
+    const note = `Average of ${seen.length} account${seen.length === 1 ? '' : 's'} with usage seen (of ${rows.length}). Resets: the soonest.`;
+    const sess = limitBox('Session avg', `${note} Click to see each account.`, avg('five'));
+    sess.classList.add('lim-click'); sess.onclick = (ev) => { ev.stopPropagation(); limOpen = !limOpen; accountLimits(); };
+    const wk = limitBox('Weekly avg', note, avg('seven'));
+    host.replaceChildren(sess, wk);
+    if (limOpen) {
+      host.classList.add('lim-open');
+      const panel = q.el('div', 'limpanel'); panel.onclick = (ev) => ev.stopPropagation();
+      panel.append(q.el('div', 'limhead', 'Each account'));
+      for (const { a, e } of rows) {
+        const r = q.el('div', 'limrow');
+        r.append(who(a, e));
+        if (e) r.append(limitBox('Session', '5-hour window', e.five), limitBox('Weekly', '7-day window', e.seven));
+        else r.append(q.el('span', 'limnote', 'no usage seen yet'));
+        panel.append(r);
+      }
+      host.append(panel);
+    }
+    return true;
+  }
+  window.accountLimits = accountLimits;
+  document.addEventListener('click', (ev) => { if (limOpen && !$('limits').contains(ev.target)) { limOpen = false; accountLimits(); } });
 
   // ----- Home screen: only the chosen account's chats (or all), a chip on each card. -----
   let raf = 0;
