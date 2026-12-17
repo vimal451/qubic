@@ -1,6 +1,7 @@
 // Claude accounts: which Claude login each chat runs on, switching a chat between logins, and managing the
 // logins. Server side: server/accounts.js (routes under /api/claude-accounts). Loaded after groups.js.
 (() => {
+  const on = () => !!state.experiments?.accounts; // experimental: Settings → Experimental
   const q = {
     el, toast: (m) => toast(String(m).slice(0, 200)),
     state: () => state, openId: () => openId,
@@ -12,7 +13,11 @@
     on(event, cb) {
       if (event !== 'state') return;
       const prev = window.onStateChange;
-      window.onStateChange = function (a, b) { if (prev) prev.call(this, a, b); cb(b); };
+      window.onStateChange = function (a, b) {
+        if (prev) prev.call(this, a, b);
+        document.body.classList.toggle('accounts-on', on());
+        if (on()) cb(b);
+      };
     },
     addButton({ label, title, onClick }) {
       const b = el('button', 'ghost', label); b.type = 'button'; b.title = title; b.onclick = onClick;
@@ -32,6 +37,7 @@
   };
   const label = (name) => list.find((a) => (a.name || null) === (name || null))?.label || name || 'Default';
   async function load() {
+    if (!on()) return;
     try { const j = await call('GET', '/accounts'); list = j.accounts; bySession = j.sessions; current = j.current || null; } catch { /* keep the last */ }
     pill(); decorate(); bar();
   }
@@ -297,9 +303,10 @@
 
   // New session: choose the account up front (only when there is more than one).
   const sel = q.el('select'); sel.id = 'fAccount';
-  const selLabel = q.el('label', 'hidden', 'Claude account '); selLabel.append(sel);
+  const selLabel = q.el('label', 'hidden acctselect', 'Claude account '); selLabel.append(sel);
   $('fCwd').closest('label').after(selLabel);
   async function fillNew() {
+    if (!on()) return;
     await load();
     const keep = sel.value;
     sel.replaceChildren(...list.map((a) => { const o = q.el('option', null, a.label); o.value = a.name || ''; return o; }));
@@ -310,7 +317,7 @@
   $('emptyNew').addEventListener('click', fillNew);
   // In the capture phase, before Qubic's own submit: a non-default account starts the chat through this mod.
   $('dlg').addEventListener('submit', async (e) => {
-    if (list.length < 2 || (typeof newTeamMode === 'function' && newTeamMode())) return;
+    if (!on() || list.length < 2 || (typeof newTeamMode === 'function' && newTeamMode())) return;
     e.preventDefault(); e.stopImmediatePropagation();
     $('fOk').disabled = true;
     try {

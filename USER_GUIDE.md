@@ -354,6 +354,8 @@ The team's card shows whether it is **running**, **paused**, **needs you** or **
 
 ## 5e. Claude accounts
 
+Experimental: turn it on in Settings → Experimental. Off, none of it shows and new chats use your default login (a chat already moved to another account keeps it when resumed).
+
 Run chats on more than one Claude login and move a chat between them.
 
 - **Top bar:** the account button shows the account new chats start on. Its menu lists your saved accounts (nickname, email, a green dot when signed in, chats open), a switch to show the chats of all accounts, and **Manage accounts…**.

@@ -17,6 +17,7 @@ export function mountAccounts(app, d) {
     sessions: d.sessions,
     route(method, p, handler) {
       app[method](`/api/claude-accounts${p}`, async (req, res) => {
+        if (!d.on()) return res.status(403).json({ error: 'Claude accounts is off. Turn it on in Settings → Experimental.' });
         try { await handler(req, res); } catch (e) { if (!res.headersSent) res.status(500).json({ error: String(e.message || e) }); }
       });
     },
@@ -74,7 +75,7 @@ export function mountAccounts(app, d) {
   }
 
   // New chats (and team members started later) run on the account chosen in the top bar.
-  S.defaultEnv(() => envFor(getCurrent()));
+  S.defaultEnv(() => (d.on() ? envFor(getCurrent()) : {}));
 
   q.route('get', '/accounts', async (_req, res) => {
     const meta = S.meta(), live = await S.live();

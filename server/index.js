@@ -1784,7 +1784,7 @@ function currentLimits() {
 // Experimental features: off until turned on in Settings → Experimental. Kept here, not in the
 // browser, so every browser and the API agree. Teams (with their hand-offs) is one until it is permanent.
 const EXPERIMENTS_FILE = path.join(HOME, 'experiments.json');
-const EXPERIMENT_DEFAULTS = { teams: false };
+const EXPERIMENT_DEFAULTS = { teams: false, accounts: false };
 let experimentsNow = { ...EXPERIMENT_DEFAULTS };
 try { experimentsNow = { ...EXPERIMENT_DEFAULTS, ...JSON.parse(fs.readFileSync(EXPERIMENTS_FILE, 'utf8')) }; } catch { /* none yet */ }
 const teamsOn = () => !!experimentsNow.teams;
@@ -1820,6 +1820,7 @@ const mods = mountMods(app, { HOME, ROOT, SAFE, buildState });
 
 // Claude accounts: more than one login to run chats on (server/accounts.js).
 mountAccounts(app, {
+  on: () => !!experimentsNow.accounts, // experimental: off, the routes answer 403 and new chats start on the default login
   sessions: {
     meta: loadMeta, live: liveSessions, status: statusOf, close: closeSession, start: startSession,
     update: (fn) => { const meta = loadMeta(); fn(meta); saveMeta(meta); },
