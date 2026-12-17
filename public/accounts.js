@@ -344,8 +344,12 @@
     };
     const note = `Average of ${seen.length} account${seen.length === 1 ? '' : 's'} with usage seen (of ${rows.length}). Resets: the soonest.`;
     const sess = limitBox('Session avg', `${note} Click to see each account.`, avg('five'));
-    sess.classList.add('lim-click'); sess.onclick = (ev) => { ev.stopPropagation(); limOpen = !limOpen; accountLimits(); };
-    const wk = limitBox('Weekly avg', note, avg('seven'));
+    const wk = limitBox('Weekly avg', `${note} Click to see each account.`, avg('seven'));
+    for (const box of [sess, wk]) { // either one opens the list of every account's Session and Weekly
+      box.classList.add('lim-click');
+      box.onclick = (ev) => { ev.stopPropagation(); limOpen = !limOpen; accountLimits(); };
+      box.querySelector('.rst')?.addEventListener('click', (ev) => { ev.stopPropagation(); prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); }); // the reset time still swaps between time left and clock time
+    }
     host.replaceChildren(sess, wk);
     if (limOpen) {
       host.classList.add('lim-open');
