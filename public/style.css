@@ -1304,3 +1304,12 @@ dialog.editteam textarea.nt-djob { box-sizing: border-box; width: 100%; padding:
 
 /* narrow windows: the role rows wrap onto a second line (name, then mode, model and Brief) */
 @media (max-width: 560px) { .nt-role:not(.nt-d) { grid-template-columns: auto minmax(0, 1fr) auto; } }
+
+/* the folder picker's New folder button and name field */
+.pk-new { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; line-height: 0; }
+.pk-new svg { display: block; }
+.pk-form { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.pk-form.hidden, .pk-err.hidden { display: none; }
+.pk-form input { flex: 1; min-width: 0; margin: 0; padding: 5px 9px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 13px; }
+.pk-form .solid, .pk-form .ghost { padding: 4px 12px; font-size: 12.5px; }
+.pk-err { padding: 6px 12px 0; color: var(--bad); font-size: 12px; }
