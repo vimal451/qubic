@@ -352,6 +352,19 @@ The team's card shows whether it is **running**, **paused**, **needs you** or **
 **When the team needs you**, the Flow's side panel says why. Sort it out in that role's chat: answer its question, or, if it forgot its lines, ask it to finish and end with its SUMMARY and SIGNAL lines. Then press **▶** on that role's Signal block. It reads the role's latest reply and carries on from there, without running that role again.
 - **Ungroup** on a team ends the team: its sessions become ordinary ones and the team notes are deleted.
 
+## 5e. Claude accounts
+
+Run chats on more than one Claude login and move a chat between them.
+
+- **Top bar:** the account button shows the account new chats start on. Its menu lists your saved accounts (nickname, email, a green dot when signed in, chats open), a switch to show the chats of all accounts, and **Manage accounts…**.
+- **Home:** a row of tabs (All, then each account) filters the cards. A group shows when at least one member is on the chosen account.
+- **Card:** the chip at the right of the footer shows the account; click it to move that chat to another account. In a chat, the account pill beside the model pill does the same. A switch closes Claude and resumes the same conversation on the other login, so Claude should be idle (otherwise you are asked to confirm).
+- **New session:** pick the account in the dialog; it starts on the current one.
+- **Teams and groups:** each member is a card with its own account. A member started later starts on the current account.
+- **Manage accounts:** add an account with a nickname (and optionally its email), sign in inside the card (open the page, or paste the code it shows), rename, or remove. The same Claude account cannot be added twice: a second login for the same person is signed out again.
+
+Each account is a separate login kept on your computer; conversations and settings are shared between them. Check the terms of the Claude plans you use before pooling accounts.
+
 ## 6. Usage limits (bottom right)
 
 - **Session** is your Claude plan's usage in the current 5-hour session window; **Weekly** is the 7-day window. Both count all your Claude use, not only Qubic's sessions.

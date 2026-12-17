@@ -1313,3 +1313,68 @@ dialog.editteam textarea.nt-djob { box-sizing: border-box; width: 100%; padding:
 .pk-form input { flex: 1; min-width: 0; margin: 0; padding: 5px 9px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 13px; }
 .pk-form .solid, .pk-form .ghost { padding: 4px 12px; font-size: 12.5px; }
 .pk-err { padding: 6px 12px 0; color: var(--bad); font-size: 12px; }
+
+.acctpill .acct-ic { display: inline-flex; color: var(--faint); }
+.acctnote { margin: 0 0 12px; color: var(--dim); font-size: 12px; }
+.acctlist, .acctbody { display: flex; flex-direction: column; gap: 8px; }
+.acctinfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acctinfo b { font-weight: 600; }
+.acctsub { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog select { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-2); background: transparent; color: var(--text); font: inherit; }
+.acct-off { display: none !important; }
+.acctbar { display: inline-flex; align-items: center; gap: 6px; }
+.acctbar .acct-ic { display: inline-flex; }
+.acctcaret { color: var(--faint); font-size: 10px; }
+.acctstrip { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.acctstrip.hidden { display: none; }
+.accttab { padding: 4px 12px; border-radius: 14px; border: 1px solid var(--line-2); background: transparent; color: var(--dim); font-size: 12px; }
+.accttab:hover { color: var(--text); border-color: var(--pac); }
+.accttab.on { color: var(--text); border-color: var(--pac); background: color-mix(in srgb, var(--pac) 14%, transparent); }
+.acctmenu { position: fixed; z-index: 1000; min-width: 230px; max-width: 320px; padding: 6px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 2px; }
+.acctitem { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font: inherit; }
+.acctitem:hover, .acctitem.on { background: color-mix(in srgb, var(--pac) 14%, transparent); }
+.acctitxt { display: flex; flex-direction: column; min-width: 0; }
+.acctitxt small { color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acctdot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.acctdot.ok { background: #6ee7a0; }
+.acctshow { display: flex; align-items: center; gap: 6px; padding: 7px 10px; color: var(--dim); font-size: 12px; margin: 0; }
+.acctshow input { width: auto; }
+.acctmanage { color: var(--dim); border-top: 1px solid var(--line-2); border-radius: 0 0 8px 8px; margin-top: 4px; }
+
+.acctrow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; }
+.acctav { width: 34px; height: 34px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 600; color: var(--dim); border: 1px solid var(--line-2); }
+.acctav.ok { color: var(--text); border-color: #6ee7a0; }
+.acctinfo { flex: 1; }
+.acctact { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+.acctact button { padding: 4px 10px; font-size: 12px; }
+dialog.acctdlg { width: min(560px, 94vw); }
+.acctadd { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 12px; border: 1px dashed var(--line-2); border-radius: 12px; }
+.acctaddrow { display: flex; gap: 8px; margin-top: 4px; }
+.acctaddrow input { flex: 1; min-width: 0; margin: 0; }
+.acctsub { white-space: normal; }
+.acctrow .acctsub { white-space: nowrap; }
+/* The chip in a card's footer line, at the right end */
+.card .foot .acctchip { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: 11px; border: 1px solid var(--line-2); background: transparent; color: var(--dim); font-size: 11px; max-width: 45%; }
+.card .foot .acctchip i { display: inline-flex; color: var(--faint); }
+.card .foot .acctchip i svg { width: 11px; height: 11px; }
+.card .foot .acctchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .foot .acctchip span::before { content: none; }
+.card .foot .acctchip:hover { color: var(--text); border-color: var(--pac); }
+.card .foot .acctchip:hover i { color: var(--pac); }
+.card .foot .br { min-width: 2ch; }
+/* Add-account box: field and button the same height, button never squeezed */
+.acctaddrow { align-items: stretch; }
+.acctaddrow input { margin: 0; padding: 0 12px; height: 38px; box-sizing: border-box; }
+.acctaddrow button { flex: none; height: 38px; padding: 0 16px; white-space: nowrap; justify-content: center; box-sizing: border-box; }
+/* Row buttons: one size */
+.acctact button { height: 30px; padding: 0 12px; white-space: nowrap; justify-content: center; box-sizing: border-box; }
+/* In-card sign-in */
+.acctwrap { display: flex; flex-direction: column; }
+.acctwrap .acctrow { }
+.acctsignin { display: flex; flex-direction: column; gap: 8px; margin: -4px 0 0; padding: 12px; border: 1px solid var(--line-2); border-top: 0; border-radius: 0 0 12px 12px; background: var(--bg); }
+.acctsignin.hidden { display: none; }
+.acctwrap:has(.acctsignin:not(.hidden)) .acctrow { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.acctlogrow { display: flex; gap: 8px; align-items: stretch; }
+.acctlogrow input { flex: 1; min-width: 0; margin: 0; padding: 0 12px; height: 32px; box-sizing: border-box; }
+.acctlogrow button { height: 32px; padding: 0 14px; white-space: nowrap; justify-content: center; box-sizing: border-box; flex: none; }
+.acctadd input[type=email] { margin: 0; padding: 0 12px; height: 38px; box-sizing: border-box; }

@@ -1,0 +1,323 @@
+// Claude accounts: which Claude login each chat runs on, switching a chat between logins, and managing the
+// logins. Server side: server/accounts.js (routes under /api/claude-accounts). Loaded after groups.js.
+(() => {
+  const q = {
+    el, toast: (m) => toast(String(m).slice(0, 200)),
+    state: () => state, openId: () => openId,
+    fetch: (p, init) => fetch(`/api/claude-accounts${p.startsWith('/') ? p : `/${p}`}`, init),
+    store: {
+      get: (k) => { try { return JSON.parse(localStorage.getItem('qubic.accounts') || '{}')[k]; } catch { return undefined; } },
+      set: (k, v) => { try { const o = JSON.parse(localStorage.getItem('qubic.accounts') || '{}'); o[k] = v; localStorage.setItem('qubic.accounts', JSON.stringify(o)); } catch { /* storage blocked */ } },
+    },
+    on(event, cb) {
+      if (event !== 'state') return;
+      const prev = window.onStateChange;
+      window.onStateChange = function (a, b) { if (prev) prev.call(this, a, b); cb(b); };
+    },
+    addButton({ label, title, onClick }) {
+      const b = el('button', 'ghost', label); b.type = 'button'; b.title = title; b.onclick = onClick;
+      $('labBtn').before(b);
+      return b;
+    },
+  };
+
+  const ICON = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></svg>';
+  let list = [], bySession = {}, current = null;
+  let showAll = !!q.store.get('showAll');
+  const call = async (method, p, body) => {
+    const r = await q.fetch(p, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { busy: !!j.busy });
+    return j;
+  };
+  const label = (name) => list.find((a) => (a.name || null) === (name || null))?.label || name || 'Default';
+  async function load() {
+    try { const j = await call('GET', '/accounts'); list = j.accounts; bySession = j.sessions; current = j.current || null; } catch { /* keep the last */ }
+    pill(); decorate(); bar();
+  }
+  const acctOf = (id) => bySession[id] || null;
+  async function choose(name) {
+    try { await call('POST', '/current', { account: name }); } catch (e) { q.toast(e.message); return; }
+    current = name; pill(); decorate(); bar(); fillNew();
+  }
+
+  // The pill beside the model pill.
+  const btn = q.el('button', 'modepill acctpill'); btn.type = 'button';
+  const ic = q.el('i', 'acct-ic'); ic.innerHTML = ICON;
+  const txt = q.el('span');
+  btn.append(ic, txt);
+  function pill() {
+    const s = q.state().sessions.find((x) => x.id === q.openId());
+    if (!s) return;
+    if (!btn.isConnected) $('modelBtn')?.after(btn);
+    const a = bySession[s.id] || null;
+    txt.textContent = label(a);
+    btn.title = `Runs on the "${label(a)}" Claude account. Click to switch.`;
+  }
+  btn.onclick = () => manage(q.state().sessions.find((x) => x.id === q.openId()));
+  let lastLoad = 0;
+  q.on('state', () => { pill(); decorate(); if (Date.now() - lastLoad > 4000) { lastLoad = Date.now(); load(); } });
+  q.on('open', () => load());
+
+  function row(a, s, d) {
+    const w = q.el('div', 'acctwrap'); w.dataset.acct = a.name || '';
+    const r = q.el('div', 'acctrow');
+    const av = q.el('div', `acctav${a.signedIn ? ' ok' : ''}`, (a.label || '?').trim().charAt(0).toUpperCase());
+    const info = q.el('div', 'acctinfo');
+    info.append(q.el('b', null, a.label), q.el('span', 'acctsub',
+      [a.signedIn ? (a.email || 'signed in') : 'not signed in yet', a.sessions ? `${a.sessions} running` : null].filter(Boolean).join(' · ')));
+    const act = q.el('div', 'acctact');
+    if (!s) {
+      const use = q.el('button', (a.name || null) === current ? 'ghost' : 'solid', (a.name || null) === current ? 'Current' : 'Use for new chats'); use.type = 'button'; use.disabled = (a.name || null) === current;
+      use.onclick = async () => { await choose(a.name); draw(s, d); };
+      act.append(use);
+    }
+    if (s) {
+      const here = (bySession[s.id] || null) === (a.name || null);
+      const b = q.el('button', here ? 'ghost' : 'solid', here ? 'In use' : 'Switch here'); b.type = 'button'; b.disabled = here;
+      b.onclick = () => doSwitch(s, a, d, false);
+      act.append(b);
+    }
+    if (a.name && !a.signedIn) {
+      const si = q.el('button', 'solid', 'Sign in'); si.type = 'button';
+      si.title = 'Opens a chat on this account; Claude asks you to sign in there';
+      si.onclick = () => signIn(a, w, d);
+      act.append(si);
+    }
+    if (a.name) {
+      const rn = q.el('button', 'ghost', 'Rename'); rn.type = 'button';
+      rn.onclick = async () => {
+        const v = prompt('Nickname for this account', a.label);
+        if (!v || !v.trim()) return;
+        try { await call('PUT', `/accounts/${encodeURIComponent(a.name)}`, { label: v.trim() }); await load(); draw(s, d); }
+        catch (e) { d.querySelector('.err').textContent = e.message; }
+      };
+      act.append(rn);
+      const rm = q.el('button', 'ghost', 'Remove'); rm.type = 'button'; rm.disabled = a.sessions > 0;
+      rm.title = a.sessions ? 'Chats are running on it' : 'Forget this login (its sign-in is deleted from this computer)';
+      rm.onclick = async () => {
+        if (!confirm(`Remove the "${a.label}" account from Qubic? Its sign-in is deleted from this computer; the account itself is not touched.`)) return;
+        try { await call('DELETE', `/accounts/${encodeURIComponent(a.name)}`); await load(); draw(s, d); }
+        catch (e) { d.querySelector('.err').textContent = e.message; }
+      };
+      act.append(rm);
+    }
+    r.append(av, info, act);
+    w.append(r, q.el('div', 'acctsignin hidden'));
+    return w;
+  }
+
+  // Sign in inside the card: open the page, sign in as that account; if a code is shown, paste it here.
+  const timers = new Map();
+  async function signIn(a, w, d, email) {
+    const panel = w.querySelector('.acctsignin'), err = d.querySelector('.err'); err.textContent = '';
+    try { await call('POST', `/accounts/${encodeURIComponent(a.name)}/login`, { email }); }
+    catch (e) { err.textContent = e.message; return; }
+    panel.classList.remove('hidden');
+    panel.replaceChildren(q.el('span', 'acctsub', 'Starting sign-in…'));
+    clearInterval(timers.get(a.name));
+    const stop = () => { clearInterval(timers.get(a.name)); timers.delete(a.name); call('DELETE', `/accounts/${encodeURIComponent(a.name)}/login`).catch(() => {}); };
+    let shown = false;
+    const tick = async () => {
+      if (!panel.isConnected) { stop(); return; }
+      let st; try { st = await call('GET', `/accounts/${encodeURIComponent(a.name)}/login`); } catch { return; }
+      if (st.status === 'done') { clearInterval(timers.get(a.name)); timers.delete(a.name); q.toast(`${a.label} is signed in.`); await load(); draw(d._s, d); return; }
+      if (st.status === 'duplicate') { clearInterval(timers.get(a.name)); timers.delete(a.name); panel.replaceChildren(q.el('span', 'err', st.note)); await load(); return; }
+      if (st.status === 'failed') { clearInterval(timers.get(a.name)); panel.replaceChildren(q.el('span', 'err', st.note || 'Sign-in did not finish.')); return; }
+      if (!st.url || shown) return;
+      shown = true;
+      const open = q.el('button', 'solid', 'Open sign-in page'); open.type = 'button'; open.onclick = () => window.open(st.url, '_blank', 'noopener');
+      const copy = q.el('button', 'ghost', 'Copy link'); copy.type = 'button';
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(st.url); copy.textContent = 'Copied'; } catch { prompt('Copy this link', st.url); } };
+      const code = q.el('input'); code.placeholder = 'Code from the page, if it shows one'; code.autocomplete = 'off';
+      const send = q.el('button', 'ghost', 'Submit code'); send.type = 'button';
+      send.onclick = async () => { try { await call('POST', `/accounts/${encodeURIComponent(a.name)}/login/code`, { code: code.value }); code.value = ''; } catch (e) { err.textContent = e.message; } };
+      const cancel = q.el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = () => { stop(); panel.classList.add('hidden'); };
+      const l1 = q.el('div', 'acctlogrow'); l1.append(open, copy, cancel);
+      const l2 = q.el('div', 'acctlogrow'); l2.append(code, send);
+      panel.replaceChildren(q.el('span', 'acctsub', `Open the page and sign in as ${a.label}. It finishes here by itself; if the page shows a code instead, paste it below.`), l1, l2);
+    };
+    timers.set(a.name, setInterval(tick, 1500)); tick();
+  }
+
+  async function doSwitch(s, a, d, force) {
+    const err = d.querySelector('.err'); err.textContent = '';
+    try {
+      await call('POST', '/switch', { id: s.id, account: a.name, force });
+      d.close(); await load(); await refresh();
+      q.toast(`Now on ${a.label}. The conversation continues.`);
+    } catch (e) {
+      err.textContent = e.message;
+      if (e.busy && confirm(`${e.message}\n\nSwitch anyway? Claude is stopped and the conversation resumes on ${a.label}; anything it was doing is cut off.`)) doSwitch(s, a, d, true);
+    }
+  }
+
+  function draw(s, d) {
+    d._s = s;
+    const body = q.el('div', 'acctbody');
+    body.append(...list.map((a) => row(a, s, d)));
+    const add = q.el('form', 'acctadd');
+    add.append(q.el('b', null, 'Add an account'),
+      q.el('span', 'acctsub', 'Give it a nickname. A chat opens where Claude asks you to sign in with that account; close the chat when you are done.'));
+    const line = q.el('div', 'acctaddrow');
+    const name = q.el('input'); name.placeholder = 'Nickname, e.g. Anna'; name.maxLength = 40; name.autocomplete = 'off';
+    const mail = q.el('input'); mail.placeholder = 'Email (optional, pre-fills the sign-in page)'; mail.type = 'email'; mail.autocomplete = 'off';
+    const go = q.el('button', 'solid', 'Add and sign in'); go.type = 'submit';
+    line.append(name, go); add.append(line, mail);
+    add.onsubmit = async (e) => {
+      e.preventDefault();
+      const err = d.querySelector('.err'); err.textContent = ''; go.disabled = true;
+      try {
+        const lab = name.value.trim();
+        if (!lab) throw new Error('Give it a nickname first.');
+        const slug = lab.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || `acct-${Date.now() % 10000}`;
+        const j = await call('POST', '/accounts', { name: slug, label: lab });
+        await load(); draw(d._s, d);
+        const a = list.find((x) => x.name === j.name);
+        const w = d.querySelector(`.acctwrap[data-acct="${j.name}"]`);
+        if (a && w) { w.scrollIntoView({ block: 'nearest' }); signIn(a, w, d, mail.value.trim()); }
+      } catch (e2) { err.textContent = e2.message; } finally { go.disabled = false; }
+    };
+    d.querySelector('.acctlist').replaceChildren(body, add);
+  }
+
+  async function manage(s) {
+    let d = $('acctDlg');
+    if (!d) {
+      d = q.el('dialog', 'settings acctdlg'); d.id = 'acctDlg';
+      d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+      document.body.append(d);
+    }
+    const x = q.el('button', 'sclose', '×'); x.type = 'button'; x.onclick = () => d.close();
+    const head = q.el('div', 'shead2'); head.append(q.el('h2', null, s ? 'Claude account for this chat' : 'Claude accounts'), x);
+    const note = q.el('p', 'acctnote', s
+      ? 'Switching closes Claude and resumes this same conversation on the other login. It needs Claude to be idle.'
+      : 'Each account is a separate Claude login kept on this computer.');
+    const done = q.el('button', 'solid', 'Done'); done.type = 'button'; done.onclick = () => d.close();
+    const menu = q.el('menu'); menu.append(done);
+    d.replaceChildren(head, note, q.el('div', 'acctlist'), q.el('p', 'err'), menu);
+    d.showModal();
+    await load();
+    draw(s, d);
+  }
+
+  // ----- Top bar: the account new chats use, and the home screen shows. -----
+  const top = q.addButton({ label: 'Account', title: 'Claude account', onClick: () => menu(top, (a) => choose(a.name), true) });
+  top.classList.add('acctbar');
+  function bar() {
+    const a = list.find((x) => (x.name || null) === current);
+    top.replaceChildren(); const i = q.el('i', 'acct-ic'); i.innerHTML = ICON;
+    top.append(i, q.el('span', null, a ? a.label : 'Default'), q.el('span', 'acctcaret', '▾'));
+    top.title = `Claude account: ${a ? a.label : 'Default'}${a?.email ? ` (${a.email})` : ''}. New chats use it${showAll ? '' : ', and the home screen shows its chats'}.`;
+    strip();
+  }
+  const count = (name) => q.state().sessions.filter((s) => acctOf(s.id) === (name || null)).length;
+  // A small menu of accounts under an element. onPick(account), or null to only list.
+  function menu(anchor, onPick, withExtras) {
+    document.querySelector('.acctmenu')?.remove();
+    const m = q.el('div', 'acctmenu'); m.setAttribute('role', 'menu');
+    for (const a of list) {
+      const it = q.el('button', `acctitem${(a.name || null) === (withExtras ? current : acctOf(anchor.dataset.id)) ? ' on' : ''}`); it.type = 'button';
+      const dot = q.el('i', `acctdot${a.signedIn ? ' ok' : ''}`); dot.title = a.signedIn ? 'Signed in' : 'Not signed in yet';
+      const t = q.el('span', 'acctitxt'); t.append(q.el('b', null, a.label), q.el('small', null, [a.email, `${count(a.name)} open`].filter(Boolean).join(' · ')));
+      it.append(dot, t);
+      it.onclick = (e) => { e.stopPropagation(); m.remove(); onPick(a); };
+      m.append(it);
+    }
+    if (withExtras) {
+      const all = q.el('label', 'acctshow'); const cb = q.el('input'); cb.type = 'checkbox'; cb.checked = showAll;
+      cb.onchange = () => { showAll = cb.checked; q.store.set('showAll', showAll); decorate(); bar(); };
+      all.append(cb, document.createTextNode(' Show chats of all accounts'));
+      const mg = q.el('button', 'acctitem acctmanage', 'Manage accounts…'); mg.type = 'button';
+      mg.onclick = (e) => { e.stopPropagation(); m.remove(); manage(null); };
+      m.append(all, mg);
+    }
+    document.body.append(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.top = `${r.bottom + 6}px`; m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
+    setTimeout(() => document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
+  }
+
+  // ----- Home screen: the account tabs, only the current account's chats, a chip on each card. -----
+  const stripEl = q.el('div', 'acctstrip');
+  function strip() {
+    if (!stripEl.isConnected) { const h = $('home'); if (h) h.prepend(stripEl); else return; }
+    stripEl.replaceChildren();
+    const tab = (text, on, fn, title) => { const b = q.el('button', `accttab${on ? ' on' : ''}`, text); b.type = 'button'; b.onclick = fn; if (title) b.title = title; stripEl.append(b); };
+    tab(`All · ${q.state().sessions.length}`, showAll, () => { showAll = true; q.store.set('showAll', true); decorate(); bar(); });
+    for (const a of list) tab(`${a.label} · ${count(a.name)}${a.signedIn ? '' : ' (not signed in)'}`, !showAll && (a.name || null) === current,
+      () => { showAll = false; q.store.set('showAll', false); choose(a.name); }, a.email || '');
+    tab('Manage', false, () => manage(null), 'Add, sign in, rename or remove accounts');
+    stripEl.classList.toggle('hidden', list.length < 2);
+  }
+  let raf = 0;
+  function decorate() {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const act = $('active'); if (!act) return;
+      const mine = (id) => showAll || acctOf(id) === current;
+      const groups = q.state().groups || [];
+      obs.disconnect();
+      for (const c of act.querySelectorAll('.card[data-id]')) {
+        const grouped = !!c.closest('.gdrawer');
+        c.classList.toggle('acct-off', !grouped && !mine(c.dataset.id));
+        if (list.length < 2) { c.querySelector('.acctchip')?.remove(); continue; }
+        let chip = c.querySelector('.acctchip');
+        if (!chip) {
+          chip = q.el('button', 'acctchip'); chip.type = 'button';
+          chip.innerHTML = `<i>${ICON}</i><span></span>`;
+          chip.onclick = (e) => { e.stopPropagation(); chip.dataset.id = c.dataset.id; menu(chip, (a) => switchTo(c.dataset.id, a, false)); };
+          (c.querySelector('.foot') || c).append(chip);
+        }
+        chip.dataset.id = c.dataset.id;
+        const t = label(acctOf(c.dataset.id)); const sp = chip.querySelector('span'); if (sp.textContent !== t) sp.textContent = t;
+        chip.title = `On the "${t}" account. Click to switch this chat to another account.`;
+      }
+      for (const g of act.querySelectorAll('.gcard[data-group]')) {
+        const mem = groups.find((x) => x.id === g.dataset.group)?.members || [];
+        const off = !showAll && mem.length && !mem.some((id) => acctOf(id) === current);
+        g.classList.toggle('acct-off', !!off);
+        act.querySelector(`.gdrawer[data-group="${g.dataset.group}"]`)?.classList.toggle('acct-off', !!off);
+      }
+      obs.observe(act, { childList: true, subtree: true });
+    });
+  }
+  const obs = new MutationObserver(() => decorate());
+  const hook = () => { const a = $('active'); if (a) { obs.observe(a, { childList: true, subtree: true }); decorate(); } };
+  hook();
+  async function switchTo(id, a, force) {
+    try {
+      await call('POST', '/switch', { id, account: a.name, force });
+      await load(); await refresh(); q.toast(`Now on ${a.label}. The conversation continues.`);
+    } catch (e) {
+      if (e.busy && confirm(`${e.message}\n\nSwitch anyway? Claude is stopped and the conversation resumes on ${a.label}; anything it was doing is cut off.`)) switchTo(id, a, true);
+      else q.toast(e.message);
+    }
+  }
+
+  // New session: choose the account up front (only when there is more than one).
+  const sel = q.el('select'); sel.id = 'fAccount';
+  const selLabel = q.el('label', 'hidden', 'Claude account '); selLabel.append(sel);
+  $('fCwd').closest('label').after(selLabel);
+  async function fillNew() {
+    await load();
+    const keep = sel.value;
+    sel.replaceChildren(...list.map((a) => { const o = q.el('option', null, a.label); o.value = a.name || ''; return o; }));
+    sel.value = list.some((a) => (a.name || '') === keep) && keep !== '' ? keep : current || '';
+    selLabel.classList.toggle('hidden', list.length < 2);
+  }
+  $('new').addEventListener('click', fillNew);
+  $('emptyNew').addEventListener('click', fillNew);
+  // In the capture phase, before Qubic's own submit: a non-default account starts the chat through this mod.
+  $('dlg').addEventListener('submit', async (e) => {
+    if (list.length < 2 || (typeof newTeamMode === 'function' && newTeamMode())) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    $('fOk').disabled = true;
+    try {
+      const j = await call('POST', '/new', { account: sel.value || null, name: $('fName').value, cwd: $('fCwd').value });
+      $('dlg').close(); $('fName').value = ''; $('fCwd').value = '';
+      await refresh(); openSession(j.id);
+    } catch (err) { $('fErr').textContent = err.message; } finally { $('fOk').disabled = false; }
+  }, true);
+  load();
+})();

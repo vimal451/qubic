@@ -16,6 +16,7 @@ import { mountRelay } from './relay.js';
 import { mountLab } from './lab.js';
 import { mountVersion, MY_BRANCH } from './version.js';
 import { mountMods } from './mods.js';
+import { mountAccounts } from './accounts.js';
 import { mountShare } from './share.js';
 import { sameFileClashes } from './samefile.js';
 import { parseSuggestion } from './suggest.js';
@@ -222,12 +223,17 @@ async function branchOf(cwd) {
   return value;
 }
 
+let defaultEnvFn = null; // a mod may set the environment new sessions start with
 let lab = null; // set once Lab is mounted
 let groups = null; // set once groups (and teams) are mounted
-async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug, team } = {}) {
+async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug, team, env: extraEnv } = {}) {
   const id = reuseId || `s${crypto.randomBytes(4).toString('hex')}`;
+  // Extra environment for Claude (a mod can set one, for example to run it under another login). It is kept
+  // with the session, so resuming applies it again; pass {} to clear it.
   // A Lab chat keeps being one when it is resumed: its own settings, briefing and environment.
   labSlug = labSlug || loadMeta()[id]?.lab || null;
+  // No env given: a resumed session keeps its own; a new one (not a Lab chat) gets what a mod's defaultEnv() says.
+  if (extraEnv === undefined) extraEnv = loadMeta()[id]?.env || (reuseId || labSlug ? {} : defaultEnvFn?.() || {});
   // So does a team role: its brief and permission settings come back with it.
   team = labSlug ? null : team || loadMeta()[id]?.team || null;
   // A session in a group gets the group's notes; a team role also its brief and settings.
@@ -241,7 +247,7 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab
   try { indexed = !!indexStatus(projectRoot(cwd)); } catch { /* no index */ }
   if (indexed) prompts.push(indexGuide());
   if (launch) prompts.push(launch.prompt);
-  const env = { QUBIC_HOME: HOME, QUBIC_SOCKET: SOCKET, ...(launch?.env || {}) };
+  const env = { QUBIC_HOME: HOME, QUBIC_SOCKET: SOCKET, ...(launch?.env || {}), ...extraEnv };
   await tmux(
     'new-session', '-d', '-s', id, '-c', cwd, '-x', '200', '-y', '50',
     '-e', `CLAUDE_DASH_ID=${id}`,
@@ -253,7 +259,7 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab
   );
   await tmux('set-option', '-t', id, 'status', 'off');
   const meta = loadMeta();
-  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}), ...(team ? { team } : {}) };
+  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}), ...(team ? { team } : {}), ...(Object.keys(extraEnv).length ? { env: extraEnv } : {}) };
   saveMeta(meta);
   return id;
 }
@@ -1811,6 +1817,15 @@ async function forgetSession(id) {
 }
 
 const mods = mountMods(app, { HOME, ROOT, SAFE, buildState });
+
+// Claude accounts: more than one login to run chats on (server/accounts.js).
+mountAccounts(app, {
+  sessions: {
+    meta: loadMeta, live: liveSessions, status: statusOf, close: closeSession, start: startSession,
+    update: (fn) => { const meta = loadMeta(); fn(meta); saveMeta(meta); },
+    defaultEnv: (fn) => { defaultEnvFn = typeof fn === 'function' ? fn : null; },
+  },
+});
 
 lab = mountLab(app, {
   HOME, ROOT, ISOLATED, SNAP_DIR, loadMeta, liveSessions, pollPane, deriveStatus, statusOf, sendToSession, startSession, forgetSession,

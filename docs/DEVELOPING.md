@@ -7,7 +7,8 @@ Plain JavaScript, no build step. Edit a file, then refresh the browser (front en
 | Path | What it is |
 |---|---|
 | `server/` | Node + Express. `index.js` starts everything; `flows.js`, `relay.js`, `indexer.js`, `groups.js` (groups and teams) are features. `firstmessage.js` sends a session its first message once Claude is ready (Lab and Teams). `suggest.js` reads Claude Code's faded suggested next message from a styled screen capture; if Claude Code changes how it draws that, adjust it and its cases in `tools/check.mjs`. |
-| `public/` | Classic browser scripts sharing one global scope, loaded in this order: `prefs.js`, `app.js`, `features.js`, `workstyle.js` (the Random wording style for "While Claude works"), `flows.js`, `indexview.js`, `groups.js`. Styles in `style.css`. |
+| `public/` | Classic browser scripts sharing one global scope, loaded in this order: `prefs.js`, `app.js`, `features.js`, `workstyle.js` (the Random wording style for "While Claude works"), `flows.js`, `indexview.js`, `groups.js`, `accounts.js`. Styles in `style.css`. |
+| `server/accounts.js` | Claude accounts: `$QUBIC_HOME/accounts/<name>/` is a `CLAUDE_CONFIG_DIR` per extra login (its `projects`, settings, skills… are links to `~/.claude`'s, the login itself is not); registry `accounts.json`, current account `accounts-current.json`; routes under `/api/claude-accounts`. A session's `env` is kept in its record and applied again on resume; `startSession` gives new (non-Lab) sessions `defaultEnvFn()`. Sign-in runs `claude auth login` in the account's folder; a second login for the same person is signed out (`twinOf`). Browser side: `public/accounts.js`. |
 | `bin/` | Launchers, the status line wrapper and the code index command line. |
 | `tools/` | `mock.mjs`, `chrome.mjs`, `check.mjs`, `check-lab.mjs`. |
 
