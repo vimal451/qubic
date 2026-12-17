@@ -419,6 +419,7 @@ function renderRecent() {
   list.append(...teamRows.rows);
   recent.forEach((r) => {
     const row = el('div', 'row');
+    row.dataset.id = r.id;
     const acts = el('div', 'acts');
     const resume = el('button', 'ghost', 'Resume');
     resume.onclick = () => resumeSession(r, resume);

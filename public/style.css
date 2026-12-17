@@ -1322,7 +1322,7 @@ dialog.editteam textarea.nt-djob { box-sizing: border-box; width: 100%; padding:
 .acctsub { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 dialog select { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-2); background: transparent; color: var(--text); font: inherit; }
 body.accounts-on .acct-off { display: none !important; }
-body:not(.accounts-on) :is(.acctpill, .acctbar, .acctstrip, .acctchip, .acctselect, .acctmenu) { display: none !important; }
+body:not(.accounts-on) :is(.acctpill, .acctbar, .acctstrip, .acctchip, .acctselect, .acctmenu, .acctrecent) { display: none !important; }
 .acctbar { display: inline-flex; align-items: center; gap: 6px; }
 .acctbar .acct-ic { display: inline-flex; }
 .acctcaret { color: var(--faint); font-size: 10px; }
@@ -1436,3 +1436,9 @@ body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #model
 .limrefresh { padding: 4px 6px; border-radius: 8px; line-height: 0; }
 .limrefresh.spin svg { animation: limspin .6s linear; }
 @keyframes limspin { to { transform: rotate(360deg); } }
+
+/* Account on a closed chat (Recent) */
+.acctrecent { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; padding: 0 8px 0 6px; border-radius: 10px; border: 1px solid var(--line-2); color: var(--dim); font-size: 11px; vertical-align: middle; max-width: 110px; }
+.acctrecent i { display: inline-flex; flex: none; }
+.acctrecent i svg { width: 11px; height: 11px; }
+.acctrecent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

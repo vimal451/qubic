@@ -417,11 +417,22 @@
         g.classList.toggle('acct-off', !!off);
         act.querySelector(`.gdrawer[data-group="${g.dataset.group}"]`)?.classList.toggle('acct-off', !!off);
       }
+      // Closed chats under Recent: which account each one ran on.
+      for (const row of $('recent')?.querySelectorAll('.row[data-id] .when') || []) {
+        const id = row.parentElement.dataset.id, a = acctOf(id), k = kindOfName(a), t = label(a);
+        let tag = row.querySelector('.acctrecent');
+        if (list.length < 2) { tag?.remove(); continue; }
+        if (!tag) { tag = q.el('span', 'acctrecent'); tag.innerHTML = '<i></i><span></span>'; row.prepend(tag); }
+        const ci = tag.querySelector('i'); if (ci.dataset.k !== k) { ci.innerHTML = logo(k); ci.dataset.k = k; }
+        const sp = tag.querySelector('span'); if (sp.textContent !== t) sp.textContent = t;
+        tag.title = `Ran on the "${t}" account`;
+      }
       obs.observe(act, { childList: true, subtree: true });
+      if ($('recent')) obs.observe($('recent'), { childList: true, subtree: true });
     });
   }
   const obs = new MutationObserver(() => decorate());
-  const hook = () => { const a = $('active'); if (a) { obs.observe(a, { childList: true, subtree: true }); decorate(); } };
+  const hook = () => { const a = $('active'); if (a) { obs.observe(a, { childList: true, subtree: true }); if ($('recent')) obs.observe($('recent'), { childList: true, subtree: true }); decorate(); } };
   hook();
   async function switchTo(id, a, force) {
     try {
