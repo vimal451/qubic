@@ -199,9 +199,9 @@ function openSettings() {
       settingRow('Teams', 'Groups whose sessions each have a role (product manager, developer, QA…) and hand work to each other. Adds Team to New, and Make it a team to a group', toggle(!!state.experiments?.teams, async (on) => {
         try { await api('PUT', '/api/experiments', { teams: on }); await refresh(); toast(on ? 'Teams is on: New → Team, or ⋯ → Make it a team on a group.' : 'Teams is off. Existing teams stay as groups; their hand-offs stop.'); return true; } catch (e) { toast(e.message); return false; }
       })),
-      settingRow('AI accounts', 'Run chats on more than one Claude login, or on Gemini, and switch a chat between them. Adds an account button to the top bar, account tabs on the home screen, and an account choice on each card and in New session', toggle(!!state.experiments?.accounts, async (on) => {
-        try { await api('PUT', '/api/experiments', { accounts: on }); await refresh(); toast(on ? 'AI accounts is on: use the account button in the top bar.' : 'AI accounts is off. Chats already on another account keep it when resumed.'); return true; } catch (e) { toast(e.message); return false; }
-      })),
+    ),
+    settingSection('AI accounts', 'Run chats on more than one Claude login, or on Gemini (early access)',
+      settingRow('Accounts', 'Add a login, see who is signed in, rename or remove one. Once you have a second account, an account menu appears in the top bar and on each card', (() => { const b = el('button', 'ghost', 'Manage…'); b.type = 'button'; b.onclick = () => { d.close(); if (typeof openAccountsManager === 'function') openAccountsManager(); }; return b; })()),
     ),
     settingSection('Voice', null,
       settingRow('Hold Space to talk', 'In the chat, hold Space to dictate and release to stop; a quick tap types a space', toggle(prefs.get('pttSpace'), (on) => { prefs.set('pttSpace', on); return true; })),

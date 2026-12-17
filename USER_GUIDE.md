@@ -354,7 +354,7 @@ The team's card shows whether it is **running**, **paused**, **needs you** or **
 
 ## 5e. AI accounts (Claude and Gemini)
 
-Experimental: turn **AI accounts** on in Settings → Experimental. Off, none of it shows and new chats use your default login (a chat already moved to another account keeps it when resumed).
+Add your first extra account in Settings → AI accounts → Manage…. Until you have a second account Qubic looks and works as it always did; after that the controls below appear.
 
 Run chats on more than one Claude login and move a chat between them.
 

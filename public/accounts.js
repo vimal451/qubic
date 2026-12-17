@@ -1,7 +1,8 @@
 // Claude accounts: which Claude login each chat runs on, switching a chat between logins, and managing the
 // logins. Server side: server/accounts.js (routes under /api/claude-accounts). Loaded after groups.js.
 (() => {
-  const on = () => !!state.experiments?.accounts; // experimental: Settings → Experimental
+  // Everything but Settings → AI accounts stays hidden until there is a second account (body.accounts-multi),
+  // so with only your own login Qubic looks and works as it always did.
   const q = {
     el, toast: (m) => toast(String(m).slice(0, 200)),
     state: () => state, openId: () => openId,
@@ -15,15 +16,9 @@
       const prev = window.onStateChange;
       window.onStateChange = function (a, b) {
         if (prev) prev.call(this, a, b);
-        document.body.classList.toggle('accounts-on', on());
-        if (!on()) { // off: leave nothing of it open or drawn
-          document.querySelectorAll('.acctmenu').forEach((m) => m.remove());
-          const dlg = document.getElementById('acctDlg'); if (dlg?.open) dlg.close();
-          limOpen = false; $('limits')?.classList.remove('lim-open');
-        }
-        // A Gemini chat keeps hiding Claude's controls even with the feature off.
+        // A Gemini chat hides Claude's controls.
         document.body.dataset.agent = (b?.sessions || []).find((x) => x.id === openId)?.agent || 'claude';
-        if (on()) cb(b);
+        cb(b);
       };
     },
     addButton({ label, title, onClick }) {
@@ -55,8 +50,10 @@
   };
   const label = (name) => list.find((a) => (a.name || null) === (name || null))?.label || name || 'Default';
   async function load() {
-    if (!on()) return;
     try { const j = await call('GET', '/accounts'); list = j.accounts; bySession = j.sessions; current = j.current || null; } catch { /* keep the last */ }
+    const multi = list.length >= 2;
+    document.body.classList.toggle('accounts-multi', multi);
+    if (!multi) { document.querySelectorAll('.acctmenu').forEach((m) => m.remove()); limOpen = false; showAll = false; }
     pill(); decorate(); bar();
   }
   const acctOf = (id) => bySession[id] || null;
@@ -208,7 +205,9 @@
     body.append(...list.map((a) => row(a, s, d)));
     const add = q.el('form', 'acctadd');
     const hint = q.el('span', 'acctsub');
-    add.append(q.el('b', null, 'Add an account'), hint);
+    const warn = q.el('div', 'acctwarn');
+    warn.append(q.el('b', null, 'Early access. '), document.createTextNode('Gemini support is experimental and may not work properly yet. There is no chat history, cost or usage limit for it, Gemini\'s approval questions may not be noticed, and a closed Gemini chat starts fresh when resumed.'));
+    add.append(q.el('b', null, 'Add an account'), hint, warn);
     const line = q.el('div', 'acctaddrow');
     const name = q.el('input'); name.placeholder = 'Nickname, e.g. Anna'; name.maxLength = 40; name.autocomplete = 'off';
     const kind = { value: 'claude' };
@@ -225,7 +224,7 @@
     const sync = () => {
       const g = kind.value === 'gemini';
       for (const v of Object.keys(kbtn)) { kbtn[v].classList.toggle('on', v === kind.value); kbtn[v].setAttribute('aria-checked', String(v === kind.value)); }
-      mail.classList.toggle('hidden', g); key.classList.toggle('hidden', !g);
+      mail.classList.toggle('hidden', g); key.classList.toggle('hidden', !g); warn.classList.toggle('hidden', !g);
       go.textContent = g ? 'Add' : 'Add and sign in';
       hint.textContent = g
         ? 'Paste an API key from Google AI Studio, or leave it empty and Qubic opens a chat where Gemini asks you to sign in with Google. The key stays on this computer in a private file.'
@@ -277,7 +276,7 @@
   }
 
   // ----- Top bar: the account new chats use, and the home screen shows. -----
-  const top = q.addButton({ label: 'Account', title: 'Claude account', onClick: () => menu(top, (a) => { showAll = false; q.store.set('showAll', false); choose(a.name); }, true) });
+  const top = q.addButton({ label: 'Account', title: 'Account', onClick: () => menu(top, (a) => { showAll = false; q.store.set('showAll', false); choose(a.name); }, true) });
   top.classList.add('acctbar');
   function bar() {
     renderLimits();
@@ -343,7 +342,7 @@
     return b;
   };
   function accountLimits() {
-    if (!on() || list.length < 2 || !q.state().limitsBy) return false; // no per-account numbers from the server (an older one still running): the plain box
+    if (list.length < 2 || !q.state().limitsBy) return false; // no per-account numbers from the server (an older one still running): the plain box
     const host = $('limits'), by = q.state().limitsBy || {};
     const entry = (a) => by[a.name || ''] || null;
     host.onclick = () => { prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); }; // as without accounts
@@ -389,6 +388,7 @@
     return true;
   }
   window.accountLimits = accountLimits;
+  window.openAccountsManager = () => manage(null); // Settings → AI accounts
   document.addEventListener('click', (ev) => { if (limOpen && !$('limits').contains(ev.target)) { limOpen = false; accountLimits(); } });
 
   // ----- Home screen: only the chosen account's chats (or all), a chip on each card. -----
@@ -454,10 +454,9 @@
 
   // New session: choose the account up front (only when there is more than one).
   const sel = q.el('select'); sel.id = 'fAccount';
-  const selLabel = q.el('label', 'hidden acctselect', 'Claude account '); selLabel.append(sel);
+  const selLabel = q.el('label', 'hidden acctselect', 'Account '); selLabel.append(sel);
   $('fCwd').closest('label').after(selLabel);
   async function fillNew() {
-    if (!on()) return;
     await load();
     const keep = sel.value;
     sel.replaceChildren(...list.map((a) => { const o = q.el('option', null, a.label); o.value = a.name || ''; return o; }));
@@ -468,7 +467,7 @@
   $('emptyNew').addEventListener('click', fillNew);
   // In the capture phase, before Qubic's own submit: a non-default account starts the chat through this mod.
   $('dlg').addEventListener('submit', async (e) => {
-    if (!on() || list.length < 2 || (typeof newTeamMode === 'function' && newTeamMode())) return;
+    if (list.length < 2 || (typeof newTeamMode === 'function' && newTeamMode())) return;
     e.preventDefault(); e.stopImmediatePropagation();
     $('fOk').disabled = true;
     try {

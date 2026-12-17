@@ -611,7 +611,6 @@ let limitsBy = {};
 try { limitsBy = JSON.parse(fs.readFileSync(LIMITS_BY_FILE, 'utf8')); } catch { /* none yet */ }
 let limitsByDirty = false;
 function noteLimits(m, at, r) {
-  if (!experimentsNow.accounts) return; // only kept while AI accounts is on
   const key = m.env?.QUBIC_ACCOUNT || '';
   if ((limitsBy[key]?.at || 0) >= at) return;
   limitsBy[key] = { at, five: r.five_hour || null, seven: r.seven_day || null };
@@ -697,7 +696,7 @@ async function buildState() {
     sessions.sort((a, b) => (rank.get(a.id) || 0) - (rank.get(b.id) || 0) || at.get(a.id) - at.get(b.id));
   }
   recent.sort((a, b) => b.closedAt - a.closedAt);
-  return { sessions, recent: recent.slice(0, 20), external, limits, ...(experimentsNow.accounts ? { limitsBy } : {}), groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
+  return { sessions, recent: recent.slice(0, 20), external, limits, limitsBy, groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
 }
 
 // ---------- HTTP ----------
@@ -1835,7 +1834,7 @@ function currentLimits() {
 // Experimental features: off until turned on in Settings → Experimental. Kept here, not in the
 // browser, so every browser and the API agree. Teams (with their hand-offs) is one until it is permanent.
 const EXPERIMENTS_FILE = path.join(HOME, 'experiments.json');
-const EXPERIMENT_DEFAULTS = { teams: false, accounts: false };
+const EXPERIMENT_DEFAULTS = { teams: false };
 let experimentsNow = { ...EXPERIMENT_DEFAULTS };
 try { experimentsNow = { ...EXPERIMENT_DEFAULTS, ...JSON.parse(fs.readFileSync(EXPERIMENTS_FILE, 'utf8')) }; } catch { /* none yet */ }
 const teamsOn = () => !!experimentsNow.teams;
@@ -1871,7 +1870,6 @@ const mods = mountMods(app, { HOME, ROOT, SAFE, buildState });
 
 // Claude accounts: more than one login to run chats on (server/accounts.js).
 mountAccounts(app, {
-  on: () => !!experimentsNow.accounts, // experimental: off, the routes answer 403 and new chats start on the default login
   sessions: {
     meta: loadMeta, live: liveSessions, status: statusOf, close: closeSession, start: startSession,
     update: (fn) => { const meta = loadMeta(); fn(meta); saveMeta(meta); },

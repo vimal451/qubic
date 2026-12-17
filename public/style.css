@@ -1321,8 +1321,8 @@ dialog.editteam textarea.nt-djob { box-sizing: border-box; width: 100%; padding:
 .acctinfo b { font-weight: 600; }
 .acctsub { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 dialog select { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-2); background: transparent; color: var(--text); font: inherit; }
-body.accounts-on .acct-off { display: none !important; }
-body:not(.accounts-on) :is(.acctpill, .acctbar, .acctstrip, .acctchip, .acctselect, .acctmenu, .acctrecent) { display: none !important; }
+body.accounts-multi .acct-off { display: none !important; }
+body:not(.accounts-multi) :is(.acctpill, .acctbar, .acctstrip, .acctchip, .acctselect, .acctmenu, .acctrecent) { display: none !important; }
 .acctbar { display: inline-flex; align-items: center; gap: 6px; }
 .acctbar .acct-ic { display: inline-flex; }
 .acctcaret { color: var(--faint); font-size: 10px; }
@@ -1453,3 +1453,6 @@ body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #model
 .acctinfo b { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acctinfo b .acctkindtag { margin: 0; flex: none; }
 .acctrow .acctsub { white-space: normal; overflow: visible; }
+
+.acctwarn { padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--pac) 55%, transparent); background: color-mix(in srgb, var(--pac) 10%, transparent); color: var(--text); font-size: 12px; line-height: 1.45; }
+.acctwarn.hidden { display: none; }
