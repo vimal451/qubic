@@ -269,7 +269,8 @@
       : 'Each account is a separate login (Claude or Gemini) kept on this computer.');
     const done = q.el('button', 'solid', 'Done'); done.type = 'button'; done.onclick = () => d.close();
     const menu = q.el('menu'); menu.append(done);
-    d.replaceChildren(head, note, q.el('div', 'acctlist'), q.el('p', 'err'), menu);
+    const sb = q.el('div', 'sbody'); sb.append(note, q.el('div', 'acctlist'), q.el('p', 'err')); // scrolls when there are many accounts
+    d.replaceChildren(head, sb, menu);
     d.showModal();
     await load();
     draw(s, d);

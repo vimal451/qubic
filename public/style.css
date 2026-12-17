@@ -1442,3 +1442,14 @@ body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #model
 .acctrecent i { display: inline-flex; flex: none; }
 .acctrecent i svg { width: 11px; height: 11px; }
 .acctrecent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Manage accounts: the list scrolls; each row is two lines (who, then what you can do) so nothing is squeezed */
+.acctdlg .sbody .acctnote, .acctdlg .sbody .acctlist, .acctdlg .sbody > .err { margin-left: 0; margin-right: 0; }
+.acctdlg .sbody { padding-top: 14px; padding-bottom: 12px; }
+.acctrow { display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: "av info" "av act"; column-gap: 12px; row-gap: 8px; align-items: start; }
+.acctrow .acctav { grid-area: av; }
+.acctrow .acctinfo { grid-area: info; min-width: 0; }
+.acctrow .acctact { grid-area: act; justify-content: flex-start; flex-wrap: wrap; }
+.acctinfo b { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acctinfo b .acctkindtag { margin: 0; flex: none; }
+.acctrow .acctsub { white-space: normal; overflow: visible; }
