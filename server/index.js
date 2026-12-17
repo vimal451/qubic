@@ -611,6 +611,7 @@ let limitsBy = {};
 try { limitsBy = JSON.parse(fs.readFileSync(LIMITS_BY_FILE, 'utf8')); } catch { /* none yet */ }
 let limitsByDirty = false;
 function noteLimits(m, at, r) {
+  if (!experimentsNow.accounts) return; // only kept while AI accounts is on
   const key = m.env?.QUBIC_ACCOUNT || '';
   if ((limitsBy[key]?.at || 0) >= at) return;
   limitsBy[key] = { at, five: r.five_hour || null, seven: r.seven_day || null };
@@ -696,7 +697,7 @@ async function buildState() {
     sessions.sort((a, b) => (rank.get(a.id) || 0) - (rank.get(b.id) || 0) || at.get(a.id) - at.get(b.id));
   }
   recent.sort((a, b) => b.closedAt - a.closedAt);
-  return { sessions, recent: recent.slice(0, 20), external, limits, limitsBy, groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
+  return { sessions, recent: recent.slice(0, 20), external, limits, ...(experimentsNow.accounts ? { limitsBy } : {}), groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
 }
 
 // ---------- HTTP ----------

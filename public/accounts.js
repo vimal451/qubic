@@ -16,6 +16,11 @@
       window.onStateChange = function (a, b) {
         if (prev) prev.call(this, a, b);
         document.body.classList.toggle('accounts-on', on());
+        if (!on()) { // off: leave nothing of it open or drawn
+          document.querySelectorAll('.acctmenu').forEach((m) => m.remove());
+          const dlg = document.getElementById('acctDlg'); if (dlg?.open) dlg.close();
+          limOpen = false; $('limits')?.classList.remove('lim-open');
+        }
         // A Gemini chat keeps hiding Claude's controls even with the feature off.
         document.body.dataset.agent = (b?.sessions || []).find((x) => x.id === openId)?.agent || 'claude';
         if (on()) cb(b);
