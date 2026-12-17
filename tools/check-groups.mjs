@@ -510,6 +510,25 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
       await page.waitFor("document.querySelectorAll('#fRoles .nt-role').length === 7 && !document.querySelector('#fRoles .nt-d')", 'the standard roles again');
       await page.js("document.getElementById('fOk').scrollIntoView({ block: 'nearest' })");
       problems.push(...await page.js(`(${inspect})(['#fOk'], { vertical: true })`));
+      // the folder picker's New folder: a button, a name field, Enter makes the folder and opens it
+      const mkDir = path.join(project, 'folder from picker');
+      fs.rmSync(mkDir, { recursive: true, force: true });
+      await page.js(`document.getElementById('fCwd').value = ${JSON.stringify(project)}; document.getElementById('fBrowse').scrollIntoView({ block: 'center' }); document.getElementById('fBrowse').click()`);
+      await page.waitFor("document.getElementById('pkNew')", 'the folder picker');
+      await page.js("document.getElementById('pkNew').scrollIntoView({ block: 'nearest' })");
+      problems.push(...await page.js(`(${inspect})(['#pkNew'], { vertical: true })`));
+      await page.js("document.getElementById('pkNew').click()");
+      await page.waitFor("!document.querySelector('.pk-form').classList.contains('hidden')", 'the name field');
+      problems.push(...await page.js(`(${inspect})(['#pkName', '#pkCreate'], { vertical: true })`));
+      await page.js("document.getElementById('pkCreate').click()"); // no name yet
+      if (await page.js("document.getElementById('pkErr').classList.contains('hidden')")) problems.push('Create with no name says nothing');
+      await page.js("{ const i = document.getElementById('pkName'); i.value = 'folder from picker'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }");
+      await page.waitFor(`document.querySelector('.pk-path')?.title === ${JSON.stringify(mkDir)}`, 'the new folder to open');
+      if (!fs.existsSync(mkDir)) problems.push('the picker did not make the folder');
+      await page.js("document.querySelector('#picker .pk-foot .solid').click()");
+      if (await page.js("document.getElementById('fCwd').value") !== mkDir) problems.push('Use this folder did not take the new folder');
+      fs.rmSync(mkDir, { recursive: true, force: true });
+      await page.js("document.getElementById('fCwd').value = ''");
       await page.js("document.getElementById('dlg').close()");
       await page.waitFor("document.getElementById('fKind').querySelector('.on').textContent === 'Session'", 'the New dialog to go back to Session');
       await page.js(`[...document.querySelectorAll('.gdrawer[data-group="${team.id}"] .gp-acts button')].find((b) => b.textContent === 'Notes').click()`);

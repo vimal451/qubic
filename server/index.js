@@ -1412,6 +1412,30 @@ app.get('/api/fs', (req, res) => {
   } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
 });
 
+// A new folder inside the folder being browsed (one level, never a path: no slashes, no ..).
+app.post('/api/fs/folder', (req, res) => {
+  try {
+    let p = String(req.body?.path || '').trim();
+    if (p === '~' || p.startsWith('~/')) p = path.join(os.homedir(), p.slice(1));
+    if (!p) return res.status(400).json({ error: 'No folder to make it in.' });
+    p = path.resolve(p);
+    const name = String(req.body?.name ?? '').trim();
+    if (!name) return res.status(400).json({ error: 'Give the folder a name.' });
+    if (name.length > 200 || /[\u0000-\u001f\u007f/\\]/.test(name) || name === '.' || name === '..') return res.status(400).json({ error: 'A folder name cannot contain / or \\ and cannot be . or ..' });
+    let st;
+    try { st = fs.statSync(p); } catch { return res.status(400).json({ error: `Not found: ${p}` }); }
+    if (!st.isDirectory()) return res.status(400).json({ error: `Not a folder: ${p}` });
+    const made = path.join(p, name);
+    try { fs.mkdirSync(made); }
+    catch (e) {
+      if (e.code === 'EEXIST') return res.status(409).json({ error: `“${name}” already exists here.` });
+      if (e.code === 'EACCES' || e.code === 'EPERM' || e.code === 'EROFS') return res.status(403).json({ error: `Cannot make a folder in ${p} (no permission).` });
+      throw e;
+    }
+    res.json({ ok: true, path: made });
+  } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
+});
+
 // ---------- git changes (diff view) ----------
 const runGit = (root, args, max = 8 << 20) =>
   run('git', ['-C', root, ...args], { timeout: 10000, maxBuffer: max }).then((r) => r.stdout);

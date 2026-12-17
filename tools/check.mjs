@@ -174,6 +174,25 @@ async function checkServer(mock, daily) {
     assert(warned(run({ [f]: { read: 0, edit: now - min } }, { '/p/app-worktree/src/a.js': { read: now - min, edit: 0 } })) === '', 'the same name in another folder warned');
     assert(run({ [f]: { read: 0, edit: now - min } }, { [f]: { read: now, edit: 0 } }).A[0].file === 'src/a.js', 'the file is not shown relative to the project');
   });
+  await step('New folder in the folder picker: made one level down, opened by name; slashes, .., empty names, existing names and files are refused', async () => {
+    const base = mock.world.playground, dir = path.join(base, 'brand new');
+    fs.rmSync(dir, { recursive: true, force: true });
+    const ok = await api(mock, 'POST', '/api/fs/folder', { path: base, name: '  brand new ' });
+    assert(ok.status === 200 && ok.body.path === dir && fs.statSync(dir).isDirectory(), `made: ${ok.status} ${JSON.stringify(ok.body)}`);
+    const list = await api(mock, 'GET', `/api/fs?path=${encodeURIComponent(base)}`);
+    assert(list.body.dirs.includes('brand new'), 'the new folder is not listed');
+    for (const name of ['', '   ', '.', '..', 'a/b', '../x', 'a\\b', 'x'.repeat(201)]) {
+      const r = await api(mock, 'POST', '/api/fs/folder', { path: base, name });
+      assert(r.status === 400, `name ${JSON.stringify(name.slice(0, 12))} answered ${r.status}`);
+    }
+    assert(!fs.existsSync(path.join(path.dirname(base), 'x')), 'a name with .. went up a level');
+    assert((await api(mock, 'POST', '/api/fs/folder', { path: base, name: 'brand new' })).status === 409, 'an existing folder was taken again');
+    const file = path.join(base, 'a-file.txt'); fs.writeFileSync(file, 'x');
+    assert((await api(mock, 'POST', '/api/fs/folder', { path: file, name: 'in-a-file' })).status === 400, 'a folder was made inside a file');
+    assert((await api(mock, 'POST', '/api/fs/folder', { path: path.join(base, 'nope'), name: 'x' })).status === 400, 'a folder was made in a folder that is not there');
+    assert((await api(mock, 'POST', '/api/fs/folder', { path: '', name: 'x' })).status === 400, 'a folder was made with no place');
+    fs.rmSync(file); fs.rmdirSync(dir);
+  });
   await step('a session can be started and closed', async () => {
     const made = await api(mock, 'POST', '/api/sessions', { name: 'scratch', cwd: mock.world.playground });
     assert(made.status === 200 && made.body.id, `start answered ${made.status} ${made.body.error || ''}`);

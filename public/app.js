@@ -1581,8 +1581,28 @@ async function pickerGo(p) {
     const home = el('button', 'ghost', 'Home'); home.type = 'button'; home.onclick = () => pickerGo(j.home);
     const crumb = el('div', 'pk-path', shortPath(j.path)); crumb.title = j.path;
     if (j.git) crumb.append(el('em', null, 'git'));
-    head.append(up, home, crumb);
+    const mk = el('button', 'ghost pk-new'); mk.type = 'button'; mk.id = 'pkNew'; mk.title = 'New folder'; mk.setAttribute('aria-label', 'New folder');
+    mk.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l2 2.3h8.8A1.5 1.5 0 0 1 21 9.8v8.7a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><path d="M12 11.2v5M9.5 13.7h5"/></svg>';
+    head.append(up, home, crumb, mk);
     const list = el('div', 'pk-list');
+    // a new folder: a name field at the top of the list; Enter makes it and opens it
+    const form = el('div', 'pk-form hidden');
+    const nm = el('input'); nm.id = 'pkName'; nm.maxLength = 200; nm.placeholder = 'New folder name'; nm.setAttribute('aria-label', 'New folder name');
+    const ok = el('button', 'solid', 'Create'); ok.type = 'button'; ok.id = 'pkCreate';
+    const no = el('button', 'ghost', 'Cancel'); no.type = 'button';
+    const pkErr = el('div', 'pk-err hidden'); pkErr.id = 'pkErr';
+    const hideForm = () => { form.classList.add('hidden'); pkErr.classList.add('hidden'); nm.value = ''; };
+    const create = async () => {
+      if (!nm.value.trim()) { pkErr.textContent = 'Give the folder a name.'; pkErr.classList.remove('hidden'); nm.focus(); return; }
+      ok.disabled = true;
+      try { const r = await api('POST', '/api/fs/folder', { path: j.path, name: nm.value }); pickerGo(r.path); }
+      catch (e) { pkErr.textContent = e.message; pkErr.classList.remove('hidden'); nm.focus(); }
+      finally { ok.disabled = false; }
+    };
+    ok.onclick = create; no.onclick = hideForm;
+    nm.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); create(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideForm(); } };
+    form.append(nm, ok, no);
+    mk.onclick = () => { form.classList.remove('hidden'); nm.focus(); };
     if (!j.dirs.length) list.append(el('div', 'pk-empty', 'No subfolders'));
     j.dirs.forEach((d) => {
       const b = el('button', 'pk-row', d); b.type = 'button';
@@ -1601,7 +1621,7 @@ async function pickerGo(p) {
       closePicker();
     };
     foot.append(hid, use);
-    box.replaceChildren(head, list, foot);
+    box.replaceChildren(head, form, pkErr, list, foot);
     box.classList.remove('hidden');
     $('fErr').textContent = '';
   } catch (e) { $('fErr').textContent = e.message; }

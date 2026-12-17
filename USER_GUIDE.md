@@ -137,7 +137,7 @@ The button shows when the index is *Out of date* (new commits); choose **Update 
 | Remove from Recent | × in the Recent row. The conversation transcript on disk is untouched. |
 | Adopt | **Adopt** under *Running elsewhere*. Qubic stops that terminal's Claude and restarts the same conversation inside Qubic. Save your work first. It is disabled if another Claude is running in the same folder. Qubic first checks that it can start a session there; if it can't, your session is left running and the reason is shown. |
 
-**New** asks for a name and a folder. **Browse…** opens a folder picker so you don't have to type the path.
+**New** asks for a name and a folder. **Browse…** opens a folder picker so you don't have to type the path. In the picker, the **folder-with-a-plus icon** (top right of the picker, tooltip *New folder*) makes a new folder inside the folder you are looking at: type a name, press Enter (or **Create**), and the picker opens it; then **Use this folder**. A name can't contain / or \ and can't already exist. The same picker is used for New → Team.
 
 <img src="docs/animations/09-new-session.gif" alt="The New session dialog" width="760">
 
