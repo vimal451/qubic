@@ -16,6 +16,8 @@
       window.onStateChange = function (a, b) {
         if (prev) prev.call(this, a, b);
         document.body.classList.toggle('accounts-on', on());
+        // A Gemini chat keeps hiding Claude's controls even with the feature off.
+        document.body.dataset.agent = (b?.sessions || []).find((x) => x.id === openId)?.agent || 'claude';
         if (on()) cb(b);
       };
     },
