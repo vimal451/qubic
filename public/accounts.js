@@ -28,9 +28,18 @@
 
   // Marks for the two tools (simplified drawings), used instead of their names.
   let logoN = 0;
+  // Claude's mark: a ring of twelve rays of uneven length. Gemini's: a four-pointed star with pinched sides.
+  const RAYS = [11, 8.6, 10.4, 9, 11.2, 8.4, 10.8, 8.8, 11, 8.6, 10.2, 9.2];
+  // Each ray is a thin tapered blade from near the centre to its tip.
+  const claudeRays = RAYS.map((len, k) => {
+    const a = (k * 30 - 90) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), r0 = 2.6, w = 1.05;
+    const P = (r, off) => `${(12 + r * ca - off * sa).toFixed(2)} ${(12 + r * sa + off * ca).toFixed(2)}`;
+    return `M${P(r0, -w)}L${P(len * 0.6, -w * 0.8)}L${P(len, 0)}L${P(len * 0.6, w * 0.8)}L${P(r0, w)}Z`;
+  }).join('');
+  const STACK = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2 14 5.2 8 8.4 2 5.2z"/><path d="M2 8.2 8 11.4 14 8.2"/><path d="M2 11 8 14.2 14 11"/></svg>';
   const LOGO = {
-    claude: () => '<svg class="lg lg-claude" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#D97757" stroke-width="2.6" stroke-linecap="round" aria-label="Claude"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.6 5.6l4.2 4.2M14.2 14.2l4.2 4.2M18.4 5.6l-4.2 4.2M9.8 14.2l-4.2 4.2"/></svg>',
-    gemini: () => { const g = `gm${++logoN}`; return `<svg class="lg lg-gemini" width="14" height="14" viewBox="0 0 24 24" aria-label="Gemini"><defs><linearGradient id="${g}" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4285F4"/><stop offset=".55" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs><path fill="url(#${g})" d="M12 1.5c.5 5.6 4.9 10 10.5 10.5-5.6.5-10 4.9-10.5 10.5C11.5 16.9 7.1 12.5 1.5 12 7.100 11.500 11.500 7.100 12 1.500z"/></svg>`; },
+    claude: () => `<svg class="lg lg-claude" width="14" height="14" viewBox="0 0 24 24" fill="#D97757" stroke="#D97757" stroke-width=".6" stroke-linejoin="round" aria-label="Claude"><path d="${claudeRays}"/></svg>`,
+    gemini: () => { const g = `gm${++logoN}`; return `<svg class="lg lg-gemini" width="14" height="14" viewBox="0 0 24 24" aria-label="Gemini"><defs><linearGradient id="${g}" x1="4" y1="20" x2="20" y2="4" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4285F4"/><stop offset=".5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs><path fill="url(#${g})" d="M12 0C12 6.627 17.373 12 24 12 17.373 12 12 17.373 12 24 12 17.373 6.627 12 0 12 6.627 12 12 6.627 12 0Z"/></svg>`; },
   };
   const logo = (kind) => (LOGO[kind === 'gemini' ? 'gemini' : 'claude'])();
   const kindOfName = (name) => list.find((a) => (a.name || null) === (name || null))?.kind || 'claude';
@@ -263,22 +272,31 @@
   }
 
   // ----- Top bar: the account new chats use, and the home screen shows. -----
-  const top = q.addButton({ label: 'Account', title: 'Claude account', onClick: () => menu(top, (a) => choose(a.name), true) });
+  const top = q.addButton({ label: 'Account', title: 'Claude account', onClick: () => menu(top, (a) => { showAll = false; q.store.set('showAll', false); choose(a.name); }, true) });
   top.classList.add('acctbar');
   function bar() {
     const a = list.find((x) => (x.name || null) === current);
-    top.replaceChildren(); const i = q.el('i', 'acct-ic'); i.innerHTML = logo(a?.kind);
-    top.append(i, q.el('span', null, a ? a.label : 'Default'), q.el('span', 'acctcaret', '▾'));
-    top.title = `Claude account: ${a ? a.label : 'Default'}${a?.email ? ` (${a.email})` : ''}. New chats use it${showAll ? '' : ', and the home screen shows its chats'}.`;
-    strip();
+    top.replaceChildren(); const i = q.el('i', 'acct-ic'); i.innerHTML = showAll ? STACK : logo(a?.kind);
+    top.append(i, q.el('span', null, showAll ? 'All accounts' : a ? a.label : 'Default'), q.el('span', 'acctcaret', '▾'));
+    top.title = showAll
+      ? `Showing the chats of every account. New chats use ${a ? a.label : 'Default'}.`
+      : `${a ? a.label : 'Default'}${a?.email ? ` (${a.email})` : ''}: its chats are shown, and new chats use it.`;
   }
   const count = (name) => q.state().sessions.filter((s) => acctOf(s.id) === (name || null)).length;
   // A small menu of accounts under an element. onPick(account), or null to only list.
   function menu(anchor, onPick, withExtras) {
     document.querySelector('.acctmenu')?.remove();
     const m = q.el('div', 'acctmenu'); m.setAttribute('role', 'menu');
+    if (withExtras) { // the top-bar menu: every account's chats at once, or one account
+      const it = q.el('button', `acctitem${showAll ? ' on' : ''}`); it.type = 'button';
+      const lgi = q.el('i', 'acct-ic'); lgi.innerHTML = STACK;
+      const t = q.el('span', 'acctitxt'); t.append(q.el('b', null, 'All accounts'), q.el('small', null, `${q.state().sessions.length} open · new chats use ${label(current)}`));
+      it.append(q.el('i', 'acctdot hidden-dot'), lgi, t);
+      it.onclick = (e) => { e.stopPropagation(); m.remove(); showAll = true; q.store.set('showAll', true); decorate(); bar(); };
+      m.append(it);
+    }
     for (const a of list) {
-      const it = q.el('button', `acctitem${(a.name || null) === (withExtras ? current : acctOf(anchor.dataset.id)) ? ' on' : ''}`); it.type = 'button';
+      const it = q.el('button', `acctitem${(withExtras ? !showAll && (a.name || null) === current : (a.name || null) === acctOf(anchor.dataset.id)) ? ' on' : ''}`); it.type = 'button';
       const dot = q.el('i', `acctdot${a.signedIn ? ' ok' : ''}`); dot.title = a.signedIn ? 'Signed in' : 'Not signed in yet';
       const t = q.el('span', 'acctitxt'); t.append(q.el('b', null, a.label), q.el('small', null, [a.email, `${count(a.name)} open`].filter(Boolean).join(' · ')));
       const lgi = q.el('i', 'acct-ic'); lgi.innerHTML = logo(a.kind);
@@ -287,12 +305,9 @@
       m.append(it);
     }
     if (withExtras) {
-      const all = q.el('label', 'acctshow'); const cb = q.el('input'); cb.type = 'checkbox'; cb.checked = showAll;
-      cb.onchange = () => { showAll = cb.checked; q.store.set('showAll', showAll); decorate(); bar(); };
-      all.append(cb, document.createTextNode(' Show chats of all accounts'));
       const mg = q.el('button', 'acctitem acctmanage', 'Manage accounts…'); mg.type = 'button';
       mg.onclick = (e) => { e.stopPropagation(); m.remove(); manage(null); };
-      m.append(all, mg);
+      m.append(mg);
     }
     document.body.append(m);
     const r = anchor.getBoundingClientRect();
@@ -300,18 +315,7 @@
     setTimeout(() => document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
   }
 
-  // ----- Home screen: the account tabs, only the current account's chats, a chip on each card. -----
-  const stripEl = q.el('div', 'acctstrip');
-  function strip() {
-    if (!stripEl.isConnected) { const h = $('home'); if (h) h.prepend(stripEl); else return; }
-    stripEl.replaceChildren();
-    const tab = (text, on, fn, title, kind) => { const b = q.el('button', `accttab${on ? ' on' : ''}`); if (kind) { const i = q.el('i', 'acct-ic'); i.innerHTML = logo(kind); b.append(i); } b.append(q.el('span', null, text)); b.type = 'button'; b.onclick = fn; if (title) b.title = title; stripEl.append(b); };
-    tab(`All · ${q.state().sessions.length}`, showAll, () => { showAll = true; q.store.set('showAll', true); decorate(); bar(); });
-    for (const a of list) tab(`${a.label} · ${count(a.name)}${a.signedIn ? '' : ' (not signed in)'}`,  !showAll && (a.name || null) === current,
-      () => { showAll = false; q.store.set('showAll', false); choose(a.name); }, a.email || '', a.kind);
-    tab('Manage', false, () => manage(null), 'Add, sign in, rename or remove accounts');
-    stripEl.classList.toggle('hidden', list.length < 2);
-  }
+  // ----- Home screen: only the chosen account's chats (or all), a chip on each card. -----
   let raf = 0;
   function decorate() {
     cancelAnimationFrame(raf);

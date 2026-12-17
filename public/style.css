@@ -1415,3 +1415,5 @@ body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #model
 .acctdlg .acctlist { margin-bottom: 8px; }
 .acctdlg > menu { margin-left: 22px; margin-right: 22px; margin-bottom: 18px; }
 .acctrow .acctsub { white-space: normal; }
+
+.acctdot.hidden-dot { visibility: hidden; }
