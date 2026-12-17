@@ -260,6 +260,9 @@ export function mountAccounts(app, d) {
     const m = S.meta()[id];
     if (!m) return res.status(404).json({ error: 'Unknown session.' });
     if (account && !find(account)) return res.status(400).json({ error: 'Unknown account.' });
+    // For now a chat moves only between accounts of the same tool: Claude to Claude, Gemini to Gemini.
+    const toGemini = kindOf(account ? find(account) : null) === 'gemini', fromGemini = m.agent === 'gemini';
+    if (toGemini !== fromGemini) return res.status(400).json({ error: `A ${fromGemini ? 'Gemini' : 'Claude'} chat can only move to another ${fromGemini ? 'Gemini' : 'Claude'} account for now. Start a new chat on a ${toGemini ? 'Gemini' : 'Claude'} account instead.` });
     const handoff = (await S.live()).has(id) ? await S.handoff(id) : { from: 'Claude', text: '' }; // before it is closed
     if ((await S.live()).has(id)) {
       if (S.status(id) !== 'idle' && !req.body?.force) {
@@ -267,18 +270,16 @@ export function mountAccounts(app, d) {
       }
       await S.close(id); // remembers the conversation id from the snapshot
     }
-    const target = account ? find(account) : null;
-    const toGemini = kindOf(target) === 'gemini', fromGemini = m.agent === 'gemini';
     const sid = S.meta()[id]?.sessionId;
-    if (!toGemini && !fromGemini) { // Claude to Claude: the same conversation goes on
+    if (!toGemini) { // Claude to Claude: the same conversation goes on
       if (!sid) return res.status(409).json({ error: 'This chat has no conversation yet, so there is nothing to continue. Start a new chat on that account instead.' });
       await S.start(m.name, m.cwd, ['--resume', sid], { reuseId: id, sessionId: sid, env: envFor(account) });
       return res.json({ ok: true, id });
     }
-    // A different tool takes over: it cannot resume the other's conversation, so it is handed what happened.
-    await S.start(m.name, m.cwd, toGemini || !sid ? [] : ['--resume', sid], { reuseId: id, sessionId: sid || null, env: envFor(account) });
+    // Gemini to Gemini: it cannot resume the other account's conversation here, so it is handed what happened.
+    await S.start(m.name, m.cwd, [], { reuseId: id, sessionId: sid || null, env: envFor(account) });
     if (handoff.text) {
-      const note = handoffMessage(handoff.from, toGemini ? 'Gemini' : 'Claude', handoff.text);
+      const note = handoffMessage('Gemini', 'Gemini', handoff.text);
       S.sendWhenReady(id, note).catch(() => {}); // typed once the new tool is ready for input
     }
     res.json({ ok: true, id });

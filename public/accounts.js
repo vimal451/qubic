@@ -101,7 +101,9 @@
     }
     if (s) {
       const here = (bySession[s.id] || null) === (a.name || null);
-      const b = q.el('button', here ? 'ghost' : 'solid', here ? 'In use' : 'Switch here'); b.type = 'button'; b.disabled = here;
+      const otherTool = (s.agent === 'gemini' ? 'gemini' : 'claude') !== (a.kind === 'gemini' ? 'gemini' : 'claude');
+      const b = q.el('button', here || otherTool ? 'ghost' : 'solid', here ? 'In use' : otherTool ? 'Other tool' : 'Switch here'); b.type = 'button'; b.disabled = here || otherTool;
+      if (otherTool) b.title = `A ${s.agent === 'gemini' ? 'Gemini' : 'Claude'} chat can only move to another ${s.agent === 'gemini' ? 'Gemini' : 'Claude'} account for now.`;
       b.onclick = () => doSwitch(s, a, d, false);
       act.append(b);
     }
@@ -189,8 +191,8 @@
   async function doSwitch(s, a, d, force) {
     const err = d.querySelector('.err'); err.textContent = '';
     try {
-      const cross = a.kind === 'gemini' || s.agent === 'gemini';
-      if (cross && !force && !confirm(`Move this chat to ${a.label}? It cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.`)) return;
+      const cross = s.agent === 'gemini';
+      if (cross && !force && !confirm(`Move this chat to ${a.label}? Gemini cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.`)) return;
       await call('POST', '/switch', { id: s.id, account: a.name, force });
       d.close(); await load(); await refresh();
       q.toast(cross ? `Handed over to ${a.label}.` : `Now on ${a.label}. The conversation continues.`);
@@ -298,7 +300,10 @@
       it.onclick = (e) => { e.stopPropagation(); m.remove(); showAll = true; q.store.set('showAll', true); decorate(); bar(); };
       m.append(it);
     }
+    // A chat's own menu lists only accounts of its tool (Claude chats move between Claude accounts, Gemini between Gemini).
+    const chatAgent = withExtras ? null : (q.state().sessions.find((x) => x.id === anchor.dataset.id)?.agent === 'gemini' ? 'gemini' : 'claude');
     for (const a of list) {
+      if (chatAgent && (a.kind === 'gemini' ? 'gemini' : 'claude') !== chatAgent) continue;
       const it = q.el('button', `acctitem${(withExtras ? !showAll && (a.name || null) === current : (a.name || null) === acctOf(anchor.dataset.id)) ? ' on' : ''}`); it.type = 'button';
       const dot = q.el('i', `acctdot${a.signedIn ? ' ok' : ''}`); dot.title = a.signedIn ? 'Signed in' : 'Not signed in yet';
       const t = q.el('span', 'acctitxt'); t.append(q.el('b', null, a.label), q.el('small', null, [a.email, `${count(a.name)} open`].filter(Boolean).join(' · ')));
@@ -436,8 +441,8 @@
   hook();
   async function switchTo(id, a, force) {
     try {
-      const cross = a.kind === 'gemini' || (q.state().sessions.find((x) => x.id === id)?.agent === 'gemini');
-      if (cross && !force && !confirm(`Move this chat to ${a.label}? ${a.kind === 'gemini' ? 'Gemini' : 'Claude'} cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.`)) return;
+      const cross = q.state().sessions.find((x) => x.id === id)?.agent === 'gemini';
+      if (cross && !force && !confirm(`Move this chat to ${a.label}? Gemini cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.`)) return;
       await call('POST', '/switch', { id, account: a.name, force });
       await load(); await refresh(); q.toast(cross ? `Handed over to ${a.label}.` : `Now on ${a.label}. The conversation continues.`);
     } catch (e) {

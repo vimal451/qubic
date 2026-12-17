@@ -24,7 +24,7 @@ export function geminiCommand(envFile, args = []) {
 // The first message a tool gets when a piece of work moves to it from another. `from` names the tool before.
 export function handoffMessage(from, to, text) {
   return [
-    `This work was started in ${from} and moved to ${to}. Here is what happened so far (the most recent part of the conversation):`,
+    from === to ? `This work was started in an earlier ${from} session (another account) and carries on here.` : `This work was started in ${from} and moved to ${to}. Here is what happened so far (the most recent part of the conversation):`,
     '', '---', text, '---', '',
     'Read it, then continue from where it stopped. Do not start over, and do not repeat finished steps. If anything is unclear, look at the files in this folder first.',
   ].join('\n');
