@@ -337,8 +337,9 @@
     const entry = (a) => by[a.name || ''] || null;
     host.onclick = () => { prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); }; // as without accounts
     host.classList.remove('lim-open');
-    if (!showAll) { // one account: its own session and weekly
-      const a = list.find((x) => (x.name || null) === current) || list[0];
+    const inChat = q.state().sessions.find((x) => x.id === q.openId());
+    if (inChat || !showAll) { // one account: its own session and weekly (inside a chat, that chat's account)
+      const a = list.find((x) => (x.name || null) === (inChat ? bySession[inChat.id] || null : current)) || list[0];
       if (a.kind === 'gemini') { host.replaceChildren(q.el('span', 'limnote', 'Gemini shows no usage limits'), refreshBtn()); return true; }
       const e = entry(a);
       const stale = e && Date.now() - e.at > 15 * 60000 ? q.el('span', 'limnote', `seen ${age(e.at)}`) : null;

@@ -1226,6 +1226,7 @@ function showHome(keepStage = false) {
   if (typeof voiceStop === 'function') voiceStop();
   saveDraft(openId);
   openId = null;
+  renderLimits(); // back to the home screen's numbers
   $('home').classList.remove('hidden');
   if (!keepStage) $('stage').classList.add('hidden');
   $('parade').classList.remove('hidden');
@@ -1273,6 +1274,7 @@ function doOpen(id, keepHome = false) {
   saveDraft(openId);   // leaving another session directly (dock / shortcuts): keep what was typed there
   resetChat();
   openId = id;
+  renderLimits(); // inside a chat: its own account's numbers
   if (!keepHome) $('home').classList.add('hidden'); // otherwise hidden once the zoom ends
   $('stage').classList.remove('hidden');
   loadDraft(id); // after the stage is visible, so the box can be measured
