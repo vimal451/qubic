@@ -1379,3 +1379,12 @@ dialog.acctdlg { width: min(560px, 94vw); }
 .acctlogrow input { flex: 1; min-width: 0; margin: 0; padding: 0 12px; height: 32px; box-sizing: border-box; }
 .acctlogrow button { height: 32px; padding: 0 14px; white-space: nowrap; justify-content: center; box-sizing: border-box; flex: none; }
 .acctadd input[type=email] { margin: 0; padding: 0 12px; height: 38px; box-sizing: border-box; }
+
+/* Gemini accounts and chats */
+.acctkindtag { margin-left: 8px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-2); color: var(--dim); font-size: 10px; font-style: normal; font-weight: 500; vertical-align: middle; }
+.acctaddrow .acctkind { flex: none; width: auto; height: 38px; }
+.acctadd input[type=password] { margin: 0; padding: 0 12px; height: 38px; box-sizing: border-box; }
+.acctadd .hidden { display: none; }
+/* Claude-only controls are hidden for a chat that runs on Gemini */
+body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #modelBtn, #modelMenu, #gnBtn, #gnMenu, #tabFlow, #tabIdx) { display: none !important; }
+.card[data-agent="gemini"] .ctx-r { display: none; }

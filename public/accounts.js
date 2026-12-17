@@ -54,11 +54,12 @@
   btn.append(ic, txt);
   function pill() {
     const s = q.state().sessions.find((x) => x.id === q.openId());
+    document.body.dataset.agent = s?.agent || 'claude'; // Gemini chats hide Claude-only controls
     if (!s) return;
     if (!btn.isConnected) $('modelBtn')?.after(btn);
     const a = bySession[s.id] || null;
     txt.textContent = label(a);
-    btn.title = `Runs on the "${label(a)}" Claude account. Click to switch.`;
+    btn.title = `Runs on the "${label(a)}" account${s.agent === 'gemini' ? ' (Gemini)' : ''}. Click to switch.`;
   }
   btn.onclick = () => manage(q.state().sessions.find((x) => x.id === q.openId()));
   let lastLoad = 0;
@@ -70,7 +71,8 @@
     const r = q.el('div', 'acctrow');
     const av = q.el('div', `acctav${a.signedIn ? ' ok' : ''}`, (a.label || '?').trim().charAt(0).toUpperCase());
     const info = q.el('div', 'acctinfo');
-    info.append(q.el('b', null, a.label), q.el('span', 'acctsub',
+    const nm = q.el('b', null, a.label); if (a.kind === 'gemini') nm.append(q.el('em', 'acctkindtag', 'Gemini'));
+    info.append(nm, q.el('span', 'acctsub',
       [a.signedIn ? (a.email || 'signed in') : 'not signed in yet', a.sessions ? `${a.sessions} running` : null].filter(Boolean).join(' · ')));
     const act = q.el('div', 'acctact');
     if (!s) {
@@ -84,7 +86,24 @@
       b.onclick = () => doSwitch(s, a, d, false);
       act.append(b);
     }
-    if (a.name && !a.signedIn) {
+    if (a.kind === 'gemini') {
+      const kb = q.el('button', 'ghost', a.signedIn ? 'Change key' : 'Set key'); kb.type = 'button';
+      kb.onclick = async () => {
+        const v = prompt('Gemini API key (from Google AI Studio). It is kept in a private file on this computer.');
+        if (!v || !v.trim()) return;
+        try { await call('PUT', `/accounts/${encodeURIComponent(a.name)}`, { apiKey: v.trim() }); await load(); draw(s, d); }
+        catch (e) { d.querySelector('.err').textContent = e.message; }
+      };
+      act.append(kb);
+    }
+    if (a.name && a.kind === 'gemini' && !a.signedIn) {
+      const gs = q.el('button', 'solid', 'Sign in with Google'); gs.type = 'button';
+      gs.onclick = async () => {
+        try { const c = await call('POST', '/new', { account: a.name, name: `Sign in: ${a.label}`, cwd: '~' }); d.close(); await refresh(); openSession(c.id); q.toast('Sign in with Google in this chat, then close it.'); }
+        catch (e) { d.querySelector('.err').textContent = e.message; }
+      };
+      act.append(gs);
+    } else if (a.name && !a.signedIn) {
       const si = q.el('button', 'solid', 'Sign in'); si.type = 'button';
       si.title = 'Opens a chat on this account; Claude asks you to sign in there';
       si.onclick = () => signIn(a, w, d);
@@ -149,9 +168,11 @@
   async function doSwitch(s, a, d, force) {
     const err = d.querySelector('.err'); err.textContent = '';
     try {
+      const cross = a.kind === 'gemini' || s.agent === 'gemini';
+      if (cross && !force && !confirm(`Move this chat to ${a.label}? It cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.`)) return;
       await call('POST', '/switch', { id: s.id, account: a.name, force });
       d.close(); await load(); await refresh();
-      q.toast(`Now on ${a.label}. The conversation continues.`);
+      q.toast(cross ? `Handed over to ${a.label}.` : `Now on ${a.label}. The conversation continues.`);
     } catch (e) {
       err.textContent = e.message;
       if (e.busy && confirm(`${e.message}\n\nSwitch anyway? Claude is stopped and the conversation resumes on ${a.label}; anything it was doing is cut off.`)) doSwitch(s, a, d, true);
@@ -163,13 +184,25 @@
     const body = q.el('div', 'acctbody');
     body.append(...list.map((a) => row(a, s, d)));
     const add = q.el('form', 'acctadd');
-    add.append(q.el('b', null, 'Add an account'),
-      q.el('span', 'acctsub', 'Give it a nickname. A chat opens where Claude asks you to sign in with that account; close the chat when you are done.'));
+    const hint = q.el('span', 'acctsub');
+    add.append(q.el('b', null, 'Add an account'), hint);
     const line = q.el('div', 'acctaddrow');
     const name = q.el('input'); name.placeholder = 'Nickname, e.g. Anna'; name.maxLength = 40; name.autocomplete = 'off';
+    const kind = q.el('select', 'acctkind'); kind.title = 'Which AI tool this account is for';
+    for (const [v, t] of [['claude', 'Claude'], ['gemini', 'Gemini']]) { const o = q.el('option', null, t); o.value = v; kind.append(o); }
     const mail = q.el('input'); mail.placeholder = 'Email (optional, pre-fills the sign-in page)'; mail.type = 'email'; mail.autocomplete = 'off';
+    const key = q.el('input'); key.placeholder = 'Gemini API key (leave empty to sign in with Google in a chat)'; key.type = 'password'; key.autocomplete = 'off';
     const go = q.el('button', 'solid', 'Add and sign in'); go.type = 'submit';
-    line.append(name, go); add.append(line, mail);
+    const sync = () => {
+      const g = kind.value === 'gemini';
+      mail.classList.toggle('hidden', g); key.classList.toggle('hidden', !g);
+      go.textContent = g ? 'Add' : 'Add and sign in';
+      hint.textContent = g
+        ? 'Paste an API key from Google AI Studio, or leave it empty and Qubic opens a chat where Gemini asks you to sign in with Google. The key stays on this computer in a private file.'
+        : 'Give it a nickname. Qubic then shows a page to sign in with that Claude account.';
+    };
+    kind.onchange = sync; sync();
+    line.append(kind, name, go); add.append(line, mail, key);
     add.onsubmit = async (e) => {
       e.preventDefault();
       const err = d.querySelector('.err'); err.textContent = ''; go.disabled = true;
@@ -177,11 +210,16 @@
         const lab = name.value.trim();
         if (!lab) throw new Error('Give it a nickname first.');
         const slug = lab.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || `acct-${Date.now() % 10000}`;
-        const j = await call('POST', '/accounts', { name: slug, label: lab });
+        const gem = kind.value === 'gemini';
+        const j = await call('POST', '/accounts', { name: slug, label: lab, kind: kind.value, apiKey: gem ? key.value.trim() : undefined });
         await load(); draw(d._s, d);
         const a = list.find((x) => x.name === j.name);
         const w = d.querySelector(`.acctwrap[data-acct="${j.name}"]`);
-        if (a && w) { w.scrollIntoView({ block: 'nearest' }); signIn(a, w, d, mail.value.trim()); }
+        if (gem && !key.value.trim()) { // Google sign-in happens in Gemini's own screen
+          const c = await call('POST', '/new', { account: j.name, name: `Sign in: ${lab}`, cwd: '~' });
+          d.close(); await refresh(); openSession(c.id); q.toast('Sign in with Google in this chat, then close it.');
+        } else if (a && w && !gem) { w.scrollIntoView({ block: 'nearest' }); signIn(a, w, d, mail.value.trim()); }
+        else q.toast(`${lab} added.`);
       } catch (e2) { err.textContent = e2.message; } finally { go.disabled = false; }
     };
     d.querySelector('.acctlist').replaceChildren(body, add);
@@ -267,6 +305,7 @@
       for (const c of act.querySelectorAll('.card[data-id]')) {
         const grouped = !!c.closest('.gdrawer');
         c.classList.toggle('acct-off', !grouped && !mine(c.dataset.id));
+        c.dataset.agent = q.state().sessions.find((x) => x.id === c.dataset.id)?.agent || 'claude';
         if (list.length < 2) { c.querySelector('.acctchip')?.remove(); continue; }
         let chip = c.querySelector('.acctchip');
         if (!chip) {
@@ -293,8 +332,10 @@
   hook();
   async function switchTo(id, a, force) {
     try {
+      const cross = a.kind === 'gemini' || (q.state().sessions.find((x) => x.id === id)?.agent === 'gemini');
+      if (cross && !force && !confirm(`Move this chat to ${a.label}? ${a.kind === 'gemini' ? 'Gemini' : 'Claude'} cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.`)) return;
       await call('POST', '/switch', { id, account: a.name, force });
-      await load(); await refresh(); q.toast(`Now on ${a.label}. The conversation continues.`);
+      await load(); await refresh(); q.toast(cross ? `Handed over to ${a.label}.` : `Now on ${a.label}. The conversation continues.`);
     } catch (e) {
       if (e.busy && confirm(`${e.message}\n\nSwitch anyway? Claude is stopped and the conversation resumes on ${a.label}; anything it was doing is cut off.`)) switchTo(id, a, true);
       else q.toast(e.message);

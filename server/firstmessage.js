@@ -3,6 +3,8 @@
 // While Claude asks something first (such as "trust this folder"), the state is 'trust'.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+import { geminiReady } from './agents.js';
+
 // Where the screen shows Claude's own input box, so a message can be typed into it.
 // A divider wider than the pane wraps onto more lines (a session's window was made narrower and
 // the screen not drawn again yet): consecutive divider lines count as one.
@@ -32,7 +34,7 @@ export async function whenReady(d, session, { wait = 10 * 60000, setState = () =
       await d.pollPane(session);
       const st = d.deriveStatus(session);
       setState(st === 'waiting' ? 'trust' : 'waiting');
-      if (st === 'idle' && hasInputBox(d.paneTail(session))) {
+      if (st === 'idle' && (d.loadMeta()[session]?.agent === 'gemini' ? geminiReady(d.paneTail(session)) : hasInputBox(d.paneTail(session)))) {
         if (!idleSince) idleSince = Date.now();
         if (Date.now() - idleSince > 1500) return true;
       } else idleSince = 0;
@@ -58,7 +60,7 @@ export async function sendWhenReady(d, session, text, { wait = 10 * 60000, setSt
       await d.pollPane(session);
       const st = d.deriveStatus(session);
       set(st === 'waiting' ? 'trust' : 'waiting');
-      if (st === 'idle' && hasInputBox(d.paneTail(session))) {
+      if (st === 'idle' && (d.loadMeta()[session]?.agent === 'gemini' ? geminiReady(d.paneTail(session)) : hasInputBox(d.paneTail(session)))) {
         if (!idleSince) idleSince = Date.now();
         if (Date.now() - idleSince > 1500) {
           const out = await d.sendToSession(session, text);

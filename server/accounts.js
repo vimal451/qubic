@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { handoffMessage } from './agents.js';
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,23}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -36,7 +37,19 @@ export function mountAccounts(app, d) {
   const save = (list) => { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(list, null, 2), { mode: 0o600 }); };
   const find = (name) => load().find((a) => a.name === name) || null;
   const dirOf = (name) => path.join(ROOT_DIR, name);
-  const envFor = (name) => (name && find(name) ? { CLAUDE_CONFIG_DIR: dirOf(name), QUBIC_ACCOUNT: name } : {});
+  const kindOf = (a) => (a?.kind === 'gemini' ? 'gemini' : 'claude');
+  // Claude: its own config folder. Gemini: only the name here; its key and folder are added when it starts (accountLaunch).
+  const envFor = (name) => {
+    const a = name && find(name);
+    if (!a) return {};
+    return kindOf(a) === 'gemini' ? { QUBIC_ACCOUNT: name } : { CLAUDE_CONFIG_DIR: dirOf(name), QUBIC_ACCOUNT: name };
+  };
+  const keyFile = (name) => path.join(dirOf(name), 'env');
+  S.accountLaunch((name) => {
+    const a = find(name);
+    if (!a || kindOf(a) !== 'gemini') return null;
+    return { agent: 'gemini', env: { GEMINI_CLI_HOME: dirOf(name) }, envFile: fs.existsSync(keyFile(name)) ? keyFile(name) : '' };
+  });
   const accountOf = (m) => m?.env?.QUBIC_ACCOUNT || null;
 
   // Who is signed in there, read from the account's own folder. Nothing secret leaves this function.
@@ -51,21 +64,32 @@ export function mountAccounts(app, d) {
     } catch { /* not there yet */ }
     return { signedIn, email, uuid };
   }
+  // A Gemini account: an API key kept in a private file, or a Google login in its own folder (GEMINI_CLI_HOME).
+  function whoGemini(name) {
+    const dir = dirOf(name);
+    let email = null, signedIn = fs.existsSync(keyFile(name));
+    try { if (fs.existsSync(path.join(dir, '.gemini', 'oauth_creds.json'))) signedIn = true; } catch { /* none */ }
+    try { email = JSON.parse(fs.readFileSync(path.join(dir, '.gemini', 'google_accounts.json'), 'utf8')).active || null; } catch { /* none */ }
+    return { signedIn, email: email || (fs.existsSync(keyFile(name)) ? 'API key' : null), uuid: null };
+  }
+  const who = (a) => (kindOf(a) === 'gemini' ? whoGemini(a.name) : whoIs(dirOf(a.name)));
   const pub = ({ signedIn, email }) => ({ signedIn, email }); // what leaves the server: never the account id
   const same = (a, b) => (a.uuid && b.uuid ? a.uuid === b.uuid : !!a.email && !!b.email && a.email.toLowerCase() === b.email.toLowerCase());
   // Another saved account (or the default) signed in as the same person.
   const twinOf = (name) => {
-    const me = whoIs(dirOf(name));
+    const mine = find(name), me = who(mine);
     if (!me.signedIn) return null;
-    if (same(me, whoIs(BASE))) return 'Default';
-    const o = load().find((a) => a.name !== name && same(me, whoIs(dirOf(a.name))));
+    if (kindOf(mine) === 'claude' && same(me, whoIs(BASE))) return 'Default';
+    // The same person on the same tool (a Gemini API key has no email to compare).
+    const o = load().find((a) => a.name !== name && kindOf(a) === kindOf(mine) && me.email && me.email !== 'API key' && same(me, who(a)));
     return o ? o.label || o.name : null;
   };
 
-  function prepare(name) {
+  function prepare(name, kind) {
     const dir = dirOf(name);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(ROOT_DIR, 0o700); fs.chmodSync(dir, 0o700);
+    if (kind === 'gemini') return; // nothing to share with Claude's folder
     for (const n of SHARED) {
       const target = path.join(BASE, n), link = path.join(dir, n);
       try { fs.lstatSync(link); continue; } catch { /* free */ }
@@ -82,8 +106,8 @@ export function mountAccounts(app, d) {
     const using = (name) => Object.entries(meta).filter(([id, m]) => live.has(id) && accountOf(m) === name).length;
     res.json({
       accounts: [
-        { name: null, label: 'Default', ...pub(whoIs(BASE)), sessions: using(null) },
-        ...load().map((a) => ({ name: a.name, label: a.label || a.name, ...pub(whoIs(dirOf(a.name))), sessions: using(a.name) })),
+        { name: null, label: 'Default', kind: 'claude', ...pub(whoIs(BASE)), sessions: using(null) },
+        ...load().map((a) => ({ name: a.name, label: a.label || a.name, kind: kindOf(a), ...pub(who(a)), sessions: using(a.name) })),
       ],
       current: getCurrent(),
       sessions: Object.fromEntries(Object.entries(meta).map(([id, m]) => [id, accountOf(m)])),
@@ -97,11 +121,18 @@ export function mountAccounts(app, d) {
     if (!NAME_RE.test(name)) return res.status(400).json({ error: 'Use 1 to 24 lowercase letters, digits or dashes.' });
     const list = load();
     if (list.some((a) => a.name === name)) return res.status(409).json({ error: 'That account already exists.' });
-    prepare(name);
-    list.push({ name, label: label || name, addedAt: Date.now() });
+    const kind = req.body?.kind === 'gemini' ? 'gemini' : 'claude';
+    const key = String(req.body?.apiKey || '').trim();
+    if (key && (kind !== 'gemini' || !/^[A-Za-z0-9_-]{10,200}$/.test(key))) return res.status(400).json({ error: 'That does not look like a Gemini API key.' });
+    prepare(name, kind);
+    if (key) writeKey(name, key);
+    list.push({ name, label: label || name, kind, addedAt: Date.now() });
     save(list);
     res.json({ ok: true, name });
   });
+
+  // The key lives in a private file (mode 600); the session starts through sh, which loads it.
+  const writeKey = (name, key) => fs.writeFileSync(keyFile(name), `GEMINI_API_KEY='${key}'\n`, { mode: 0o600 });
 
   q.route('delete', '/accounts/:name', async (req, res) => {
     const { name } = req.params;
@@ -115,7 +146,7 @@ export function mountAccounts(app, d) {
     if (getCurrent() === name) setCurrent(null);
     const dir = dirOf(name);
     if (path.dirname(dir) === ROOT_DIR) fs.rmSync(dir, { recursive: true, force: true }); // links are removed, never followed
-    S.update((meta) => { for (const m of Object.values(meta)) if (accountOf(m) === name) delete m.env; }); // closed chats go back to the default
+    S.update((meta) => { for (const m of Object.values(meta)) if (accountOf(m) === name) { delete m.env; delete m.agent; } }); // closed chats go back to the default
     res.json({ ok: true });
   });
 
@@ -130,9 +161,15 @@ export function mountAccounts(app, d) {
   q.route('put', '/accounts/:name', (req, res) => {
     const list = load(), a = list.find((x) => x.name === req.params.name);
     const label = String(req.body?.label || '').trim().slice(0, 40);
+    const key = String(req.body?.apiKey || '').trim();
     if (!a) return res.status(404).end();
-    if (!label) return res.status(400).json({ error: 'Give it a nickname.' });
-    a.label = label; save(list);
+    if (key) {
+      if (kindOf(a) !== 'gemini' || !/^[A-Za-z0-9_-]{10,200}$/.test(key)) return res.status(400).json({ error: 'That does not look like a Gemini API key.' });
+      writeKey(a.name, key);
+    }
+    if (!label && !key) return res.status(400).json({ error: 'Give it a nickname.' });
+    if (label) a.label = label;
+    save(list);
     res.json({ ok: true });
   });
 
@@ -143,6 +180,7 @@ export function mountAccounts(app, d) {
   q.route('post', '/accounts/:name/login', (req, res) => {
     const { name } = req.params;
     if (!NAME_RE.test(name) || !find(name)) return res.status(404).end();
+    if (kindOf(find(name)) !== 'claude') return res.status(400).json({ error: 'Gemini accounts sign in with an API key, or in a chat on that account.' });
     stopLogin(name);
     const email = String(req.body?.email || '').trim();
     const args = ['auth', 'login', ...(/^[^\s@]+@[^\s@]+$/.test(email) ? ['--email', email] : [])];
@@ -203,15 +241,27 @@ export function mountAccounts(app, d) {
     const m = S.meta()[id];
     if (!m) return res.status(404).json({ error: 'Unknown session.' });
     if (account && !find(account)) return res.status(400).json({ error: 'Unknown account.' });
+    const handoff = (await S.live()).has(id) ? await S.handoff(id) : { from: 'Claude', text: '' }; // before it is closed
     if ((await S.live()).has(id)) {
       if (S.status(id) !== 'idle' && !req.body?.force) {
         return res.status(409).json({ error: 'Claude is busy or waiting for an answer. Wait for it, or switch anyway.', busy: true });
       }
       await S.close(id); // remembers the conversation id from the snapshot
     }
+    const target = account ? find(account) : null;
+    const toGemini = kindOf(target) === 'gemini', fromGemini = m.agent === 'gemini';
     const sid = S.meta()[id]?.sessionId;
-    if (!sid) return res.status(409).json({ error: 'This chat has no conversation yet, so there is nothing to continue. Start a new chat on that account instead.' });
-    await S.start(m.name, m.cwd, ['--resume', sid], { reuseId: id, sessionId: sid, env: envFor(account) });
+    if (!toGemini && !fromGemini) { // Claude to Claude: the same conversation goes on
+      if (!sid) return res.status(409).json({ error: 'This chat has no conversation yet, so there is nothing to continue. Start a new chat on that account instead.' });
+      await S.start(m.name, m.cwd, ['--resume', sid], { reuseId: id, sessionId: sid, env: envFor(account) });
+      return res.json({ ok: true, id });
+    }
+    // A different tool takes over: it cannot resume the other's conversation, so it is handed what happened.
+    await S.start(m.name, m.cwd, toGemini || !sid ? [] : ['--resume', sid], { reuseId: id, sessionId: sid || null, env: envFor(account) });
+    if (handoff.text) {
+      const note = handoffMessage(handoff.from, toGemini ? 'Gemini' : 'Claude', handoff.text);
+      S.sendWhenReady(id, note).catch(() => {}); // typed once the new tool is ready for input
+    }
     res.json({ ok: true, id });
   });
 }

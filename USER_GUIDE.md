@@ -352,9 +352,9 @@ The team's card shows whether it is **running**, **paused**, **needs you** or **
 **When the team needs you**, the Flow's side panel says why. Sort it out in that role's chat: answer its question, or, if it forgot its lines, ask it to finish and end with its SUMMARY and SIGNAL lines. Then press **▶** on that role's Signal block. It reads the role's latest reply and carries on from there, without running that role again.
 - **Ungroup** on a team ends the team: its sessions become ordinary ones and the team notes are deleted.
 
-## 5e. Claude accounts
+## 5e. AI accounts (Claude and Gemini)
 
-Experimental: turn it on in Settings → Experimental. Off, none of it shows and new chats use your default login (a chat already moved to another account keeps it when resumed).
+Experimental: turn **AI accounts** on in Settings → Experimental. Off, none of it shows and new chats use your default login (a chat already moved to another account keeps it when resumed).
 
 Run chats on more than one Claude login and move a chat between them.
 
@@ -364,6 +364,8 @@ Run chats on more than one Claude login and move a chat between them.
 - **New session:** pick the account in the dialog; it starts on the current one.
 - **Teams and groups:** each member is a card with its own account. A member started later starts on the current account.
 - **Manage accounts:** add an account with a nickname (and optionally its email), sign in inside the card (open the page, or paste the code it shows), rename, or remove. The same Claude account cannot be added twice: a second login for the same person is signed out again.
+
+**Gemini:** in Manage accounts choose Gemini as the kind when adding an account. Paste a Gemini API key (kept in a private file on your computer), or leave it empty and a chat opens where Gemini asks you to sign in with Google. Needs the Gemini CLI installed (`npm i -g @google/gemini-cli`). A Gemini chat is a card with its terminal and the message box; Claude's mode, model, token saver, code index, Flow and Index are hidden, and there is no chat history, cost or context yet. Moving a chat between Claude and Gemini cannot carry the conversation itself: the new tool is handed a summary of the recent messages (or terminal text) as its first message and carries on from there. Moving it back to Claude resumes the original Claude conversation. Gemini support is new and was written without the CLI to hand, so its screen detection may need adjusting.
 
 Each account is a separate login kept on your computer; conversations and settings are shared between them. Check the terms of the Claude plans you use before pooling accounts.
 

@@ -17,6 +17,8 @@ import { mountLab } from './lab.js';
 import { mountVersion, MY_BRANCH } from './version.js';
 import { mountMods } from './mods.js';
 import { mountAccounts } from './accounts.js';
+import { geminiPrompt, geminiCommand } from './agents.js';
+import { sendWhenReady } from './firstmessage.js';
 import { mountShare } from './share.js';
 import { sameFileClashes } from './samefile.js';
 import { parseSuggestion } from './suggest.js';
@@ -188,7 +190,7 @@ function deriveStatus(id) {
   const p = paneState.get(id);
   if (!p) return 'idle';
   if (driving(id)) return 'working';
-  if (isPrompt(p.tail)) return 'waiting';
+  if (agentOf.get(id) === 'gemini' ? geminiPrompt(p.tail) : isPrompt(p.tail)) return 'waiting';
   // Right after you press Interrupt, Claude drops "esc to interrupt" from its footer as soon as it has stopped,
   // but the screen still changes for a moment ("Interrupted…"), which would read as "working" for another
   // couple of seconds. Trust the footer in that window.
@@ -223,7 +225,9 @@ async function branchOf(cwd) {
   return value;
 }
 
-let defaultEnvFn = null; // a mod may set the environment new sessions start with
+let defaultEnvFn = null; // set by Claude accounts: the environment new sessions start with
+let accountLaunchFn = null; // set by Claude accounts: account name -> { agent, env, envFile }
+const agentOf = new Map(); // session id -> 'gemini' (anything else is Claude)
 let lab = null; // set once Lab is mounted
 let groups = null; // set once groups (and teams) are mounted
 async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab: labSlug, team, env: extraEnv } = {}) {
@@ -232,10 +236,13 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab
   // with the session, so resuming applies it again; pass {} to clear it.
   // A Lab chat keeps being one when it is resumed: its own settings, briefing and environment.
   labSlug = labSlug || loadMeta()[id]?.lab || null;
-  // No env given: a resumed session keeps its own; a new one (not a Lab chat) gets what a mod's defaultEnv() says.
-  if (extraEnv === undefined) extraEnv = loadMeta()[id]?.env || (reuseId || labSlug ? {} : defaultEnvFn?.() || {});
   // So does a team role: its brief and permission settings come back with it.
   team = labSlug ? null : team || loadMeta()[id]?.team || null;
+  // No env given: a resumed session keeps its own; a new one (not a Lab chat or team role) gets the current account's.
+  if (extraEnv === undefined) extraEnv = loadMeta()[id]?.env || (reuseId || labSlug || team ? {} : defaultEnvFn?.() || {});
+  // Which tool the account runs: Claude, or another agent such as Gemini.
+  const al = extraEnv.QUBIC_ACCOUNT ? accountLaunchFn?.(extraEnv.QUBIC_ACCOUNT) : null;
+  const agent = al?.agent === 'gemini' && !labSlug && !team ? 'gemini' : 'claude';
   // A session in a group gets the group's notes; a team role also its brief and settings.
   const launch = labSlug ? lab?.launch(labSlug) : groups?.launch(id, team, cwd) || null;
   if (labSlug && !launch) throw new Error('This Lab idea no longer exists.');
@@ -247,19 +254,24 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab
   try { indexed = !!indexStatus(projectRoot(cwd)); } catch { /* no index */ }
   if (indexed) prompts.push(indexGuide());
   if (launch) prompts.push(launch.prompt);
-  const env = { QUBIC_HOME: HOME, QUBIC_SOCKET: SOCKET, ...(launch?.env || {}), ...extraEnv };
+  const env = { QUBIC_HOME: HOME, QUBIC_SOCKET: SOCKET, ...(launch?.env || {}), ...extraEnv, ...(agent === 'gemini' ? al.env || {} : {}) };
   await tmux(
     'new-session', '-d', '-s', id, '-c', cwd, '-x', '200', '-y', '50',
     '-e', `CLAUDE_DASH_ID=${id}`,
     ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
-    ...(launch?.wrap || []),
-    'claude', '--settings', launch?.settings || SETTINGS_FILE, '--add-dir', UPLOAD_DIR, ...(launch?.addDirs || []),
-    ...(launch?.args || []), ...extraArgs,
-    ...(prompts.length ? ['--append-system-prompt', prompts.join('\n\n')] : []),
+    ...(agent === 'gemini'
+      ? geminiCommand(al.envFile, extraArgs)
+      : [
+        ...(launch?.wrap || []),
+        'claude', '--settings', launch?.settings || SETTINGS_FILE, '--add-dir', UPLOAD_DIR, ...(launch?.addDirs || []),
+        ...(launch?.args || []), ...extraArgs,
+        ...(prompts.length ? ['--append-system-prompt', prompts.join('\n\n')] : []),
+      ]),
   );
+  if (agent === 'gemini') agentOf.set(id, 'gemini'); else agentOf.delete(id);
   await tmux('set-option', '-t', id, 'status', 'off');
   const meta = loadMeta();
-  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}), ...(team ? { team } : {}), ...(Object.keys(extraEnv).length ? { env: extraEnv } : {}) };
+  meta[id] = { name, cwd, createdAt: meta[id]?.createdAt || Date.now(), sessionId: sessionId || null, ...(indexed ? { qidx: true } : {}), ...(labSlug ? { lab: labSlug } : {}), ...(team ? { team } : {}), ...(Object.keys(extraEnv).length ? { env: extraEnv } : {}), ...(agent === 'gemini' ? { agent } : {}) };
   saveMeta(meta);
   return id;
 }
@@ -605,6 +617,7 @@ async function buildState() {
   const touchedBy = []; // open sessions and the files they read or edited, for the same-file heads-up
   for (const id of Object.keys(meta)) {
     const m = meta[id];
+    if (m.agent === 'gemini') agentOf.set(id, 'gemini');
     const alive = live.has(id);
     const snap = readSnapshot(id);
     const d = snap?.data || {};
@@ -637,6 +650,7 @@ async function buildState() {
       color: m.color || null,
       cwd: m.cwd,
       lab: m.lab || null,
+      agent: m.agent || 'claude',
       createdAt: m.createdAt,
       group: groups?.markOf(id, m.team) || null,
       alive,
@@ -799,7 +813,7 @@ async function resumeSession(id) {
   if (!m) throw Object.assign(new Error('Unknown session.'), { code: 404 });
   if ((await liveSessions()).has(id)) return id; // already running
   if (!fs.existsSync(m.cwd)) throw Object.assign(new Error(`Folder no longer exists: ${m.cwd}`), { code: 400 });
-  const args = m.sessionId && UUID_RE.test(m.sessionId) ? ['--resume', m.sessionId] : [];
+  const args = m.agent !== 'gemini' && m.sessionId && UUID_RE.test(m.sessionId) ? ['--resume', m.sessionId] : []; // Gemini has no conversation to resume
   await startSession(m.name, m.cwd, args, { reuseId: id, sessionId: m.sessionId });
   return id;
 }
@@ -877,6 +891,27 @@ function findTranscript(cwd, sessionId) {
     }
   } catch { /* none */ }
   return null;
+}
+
+// What happened in a session so far, as text to hand to another tool: from Claude's transcript, or (Gemini,
+// or no transcript yet) from the terminal's scrollback.
+async function handoffOf(id) {
+  const m = loadMeta()[id];
+  if (!m) return { from: 'Claude', text: '' };
+  const cut = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  if (m.agent !== 'gemini' && m.sessionId) {
+    const f = findTranscript(m.cwd, m.sessionId);
+    if (f) {
+      const lines = readTranscript(f, null).entries.filter((e) => e.k === 'user' || e.k === 'assistant' || e.k === 'tool').slice(-60)
+        .map((e) => (e.k === 'tool' ? `[used ${e.name}: ${cut(e.summary || '', 120)}]` : `${e.k === 'user' ? 'User' : 'Claude'}: ${cut(String(e.text || '').trim(), 1500)}`));
+      let text = '';
+      for (const l of lines.reverse()) { if (text.length + l.length > 9000) break; text = `${l}\n\n${text}`; }
+      if (text.trim()) return { from: 'Claude', text: text.trim() };
+    }
+  }
+  let text = '';
+  try { text = (await tmux('capture-pane', '-p', '-t', id, '-S', '-400')).stdout.replace(/\n{3,}/g, '\n\n').trim().slice(-9000); } catch { /* not running */ }
+  return { from: m.agent === 'gemini' ? 'Gemini' : 'Claude', text };
 }
 
 // Read complete lines from `offset` (or the recent tail when offset is null).
@@ -1825,6 +1860,9 @@ mountAccounts(app, {
     meta: loadMeta, live: liveSessions, status: statusOf, close: closeSession, start: startSession,
     update: (fn) => { const meta = loadMeta(); fn(meta); saveMeta(meta); },
     defaultEnv: (fn) => { defaultEnvFn = typeof fn === 'function' ? fn : null; },
+    accountLaunch: (fn) => { accountLaunchFn = typeof fn === 'function' ? fn : null; },
+    handoff: (id) => handoffOf(id),
+    sendWhenReady: (id, text) => sendWhenReady({ liveSessions, loadMeta, pollPane, deriveStatus, paneTail: (x) => paneState.get(x)?.tail || '', sendToSession }, id, text),
   },
 });
 
