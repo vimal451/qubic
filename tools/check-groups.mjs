@@ -298,6 +298,39 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     for (const sid of [pm, dev]) await call('DELETE', `/api/sessions/${sid}`);
   });
 
+  await step('Claude accounts: a team\'s roles run on the account chosen when the team was made, a role started later joins it, and a Gemini account is never used for a role', async () => {
+    const acc = (m, u, b) => call(m, `/api/claude-accounts${u}`, b);
+    assert((await acc('POST', '/accounts', { name: 'work', label: 'Work' })).status === 200, 'adding an account failed');
+    assert((await acc('POST', '/accounts', { name: 'gem', label: 'Gem', kind: 'gemini' })).status === 200, 'adding a Gemini account failed');
+    const onAccount = async () => (await acc('GET', '/accounts')).body.sessions;
+    assert((await acc('POST', '/current', { account: 'work' })).status === 200, 'choosing the account failed');
+    const r = await call('POST', '/api/teams', { name: 'Acct', cwd: project, goal: GOAL, roles: ['pm', 'dev'], onTurn: true });
+    assert(r.status === 200 && r.body.sessions.length === 1, `create answered ${r.status} ${JSON.stringify(r.body)}`);
+    const [pm] = r.body.sessions, fid = `ft-${r.body.id}`;
+    assert((await onAccount())[pm] === 'work', `the first role is on "${(await onAccount())[pm]}", not the chosen account`);
+    // the account chosen changes; the role that starts later still joins the team's
+    assert((await acc('POST', '/current', { account: null })).status === 200, 'choosing the default account failed');
+    await until('the product manager\'s turn', () => /SIGNAL: READY or BLOCKED/.test(inbox(pm)));
+    assert((await call('POST', `/api/flows/${fid}/stop`)).status === 200, 'stop failed');
+    const fl = (await call('GET', `/api/flows/${fid}`)).body;
+    assert((await call('POST', `/api/flows/${fid}/run`, { from: fl.nodes.find((n) => n.label === 'Developer').id })).status === 200, 'run from the Developer failed');
+    const dev = await until('the Developer to start', async () => (await state()).groups.find((x) => x.id === r.body.id)?.members[1], 60000);
+    assert((await onAccount())[dev] === 'work', `the role started later is on "${(await onAccount())[dev]}", not the team's account`);
+    await call('POST', `/api/flows/${fid}/stop`);
+    assert((await call('DELETE', `/api/groups/${r.body.id}`)).status === 200, 'ungroup failed');
+    for (const sid of [pm, dev]) await call('DELETE', `/api/sessions/${sid}`);
+    // a Gemini account chosen: chats may use it, a team's roles stay on Claude and its default login
+    assert((await acc('POST', '/current', { account: 'gem' })).status === 200, 'choosing the Gemini account failed');
+    const g = await call('POST', '/api/teams', { name: 'AcctG', cwd: project, goal: GOAL, roles: ['pm', 'dev'], onTurn: true });
+    assert(g.status === 200, `create answered ${g.status}`);
+    const [lead] = g.body.sessions;
+    assert((await onAccount())[lead] === null && (await state()).sessions.find((x) => x.id === lead)?.agent !== 'gemini', 'a team role was put on the Gemini account');
+    assert((await call('DELETE', `/api/groups/${g.body.id}`)).status === 200, 'ungroup failed');
+    await call('DELETE', `/api/sessions/${lead}`);
+    assert((await acc('POST', '/current', { account: null })).status === 200, 'choosing the default account failed');
+    for (const n of ['work', 'gem']) assert((await acc('DELETE', `/accounts/${n}`)).status === 200, `removing ${n} failed`);
+  });
+
   await step('the Team Architect suggests a team for the goal; a designed team hands off in its own order, its checks sending problems back to whoever fixes them', async () => {
     assert((await call('POST', '/api/teams/design', { goal: ' ' })).status === 400, 'a design without a goal');
     const d = await call('POST', '/api/teams/design', { goal: 'A video factory that animates the videos I describe.', max: 6 });

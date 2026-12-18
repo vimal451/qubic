@@ -396,7 +396,11 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
   // only the role at work is open; each reopens with its conversation when the work comes back.
   const roleCwd = (g) => g.team.cwd || d.loadMeta()[g.members[0]]?.cwd || d.HOMEDIR;
   async function startRole(g, role) {
-    const sid = await d.startSession(`${roleOf(g, role).short} · ${g.name}`, roleCwd(g), [], { team: { team: g.id, role } });
+    // The team runs on one account: the one its first role is on (a role started later, on its turn or after the
+    // group was closed, joins it). With no role yet, the account chosen now applies (left to startSession).
+    const meta = d.loadMeta(), first = g.members.find((m) => g.team.roles[m] && meta[m]);
+    const env = first ? (meta[first].env?.CLAUDE_CONFIG_DIR ? meta[first].env : {}) : undefined;
+    const sid = await d.startSession(`${roleOf(g, role).short} · ${g.name}`, roleCwd(g), [], { team: { team: g.id, role }, env });
     g.members.push(sid); g.team.roles[sid] = role;
     save();
     return sid;

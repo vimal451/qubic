@@ -352,6 +352,24 @@ The team's card shows whether it is **running**, **paused**, **needs you** or **
 **When the team needs you**, the Flow's side panel says why. Sort it out in that role's chat: answer its question, or, if it forgot its lines, ask it to finish and end with its SUMMARY and SIGNAL lines. Then press **▶** on that role's Signal block. It reads the role's latest reply and carries on from there, without running that role again.
 - **Ungroup** on a team ends the team: its sessions become ordinary ones and the team notes are deleted.
 
+## 5e. AI accounts (Claude and Gemini)
+
+Add your first extra account in Settings → AI accounts → Manage…. Until you have a second account Qubic looks and works as it always did; after that the controls below appear.
+
+Run chats on more than one Claude login and move a chat between them.
+
+- **Top bar:** the account button shows the account new chats start on. Its menu lists your saved accounts (nickname, email, a green dot when signed in, chats open), a switch to show the chats of all accounts, and **Manage accounts…**.
+- **Home:** a row of tabs (All, then each account) filters the cards. A group shows when at least one member is on the chosen account.
+- **Card:** the chip at the right of the footer shows the account; click it to move that chat to another account. In a chat, the account pill beside the model pill does the same. A switch closes Claude and resumes the same conversation on the other login, so Claude should be idle (otherwise you are asked to confirm).
+- **Usage limits (bottom right):** with one account selected, the box shows that account's own Session and Weekly usage (with "seen 2h ago" when no chat on it is open). With **All accounts** it shows the average of every Claude account; click **Session avg** to open a list with each account's Session and Weekly. Inside a chat the box always shows that chat's own account. Gemini accounts have no limits to show. Qubic remembers the last numbers seen per account.
+- **New session:** pick the account in the dialog; it starts on the current one.
+- **Teams and groups:** each member is a card with its own account. A team's roles all start on the account that was chosen when the team was made, and a role started later (on its turn, or after Resume group) joins the account of the team's first role. Change a role's account with its chip. A Gemini account is for chats, not team roles.
+- **Manage accounts:** add an account with a nickname (and optionally its email), sign in inside the card (open the page, or paste the code it shows), rename, or remove. The same Claude account cannot be added twice: a second login for the same person is signed out again.
+
+**Gemini:** in Manage accounts choose Gemini as the kind when adding an account. Paste a Gemini API key (kept in a private file on your computer), or leave it empty and a chat opens where Gemini asks you to sign in with Google. Needs the Gemini CLI installed (`npm i -g @google/gemini-cli`). A Gemini chat is a card with its terminal and the message box; Claude's mode, model, token saver, code index, Flow and Index are hidden, and there is no chat history, cost or context yet. Moving a chat between Claude and Gemini cannot carry the conversation itself: the new tool is handed a summary of the recent messages (or terminal text) as its first message and carries on from there. Gemini support is new: its screens were checked against Gemini CLI 0.74 (folder trust, sign-in choice, input box), but approval questions for tools were not, so adjust `server/agents.js` if a card does not show "needs you".
+
+Each account is a separate login kept on your computer; conversations and settings are shared between them. Check the terms of the Claude plans you use before pooling accounts.
+
 ## 6. Usage limits (bottom right)
 
 - **Session** is your Claude plan's usage in the current 5-hour session window; **Weekly** is the 7-day window. Both count all your Claude use, not only Qubic's sessions.

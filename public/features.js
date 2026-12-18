@@ -200,6 +200,9 @@ function openSettings() {
         try { await api('PUT', '/api/experiments', { teams: on }); await refresh(); toast(on ? 'Teams is on: New → Team, or ⋯ → Make it a team on a group.' : 'Teams is off. Existing teams stay as groups; their hand-offs stop.'); return true; } catch (e) { toast(e.message); return false; }
       })),
     ),
+    settingSection('AI accounts', 'Run chats on more than one Claude login, or on Gemini (early access)',
+      settingRow('Accounts', 'Add a login, see who is signed in, rename or remove one. Once you have a second account, an account menu appears in the top bar and on each card', (() => { const b = el('button', 'ghost', 'Manage…'); b.type = 'button'; b.onclick = () => { d.close(); if (typeof openAccountsManager === 'function') openAccountsManager(); }; return b; })()),
+    ),
     settingSection('Voice', null,
       settingRow('Hold Space to talk', 'In the chat, hold Space to dictate and release to stop; a quick tap types a space', toggle(prefs.get('pttSpace'), (on) => { prefs.set('pttSpace', on); return true; })),
       settingRow('Send when I stop talking', 'After dictating, send the message automatically', toggle(prefs.get('voiceSend'), (on) => { prefs.set('voiceSend', on); return true; })),

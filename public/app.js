@@ -419,6 +419,7 @@ function renderRecent() {
   list.append(...teamRows.rows);
   recent.forEach((r) => {
     const row = el('div', 'row');
+    row.dataset.id = r.id;
     const acts = el('div', 'acts');
     const resume = el('button', 'ghost', 'Resume');
     resume.onclick = () => resumeSession(r, resume);
@@ -478,6 +479,7 @@ function limitBox(label, about, d) {
   return box;
 }
 function renderLimits() {
+  if (typeof accountLimits === 'function' && accountLimits()) return; // AI accounts draws its own (public/accounts.js)
   const l = state.limits;
   const host = $('limits');
   host.onclick = () => { prefs.set('limitShow', prefs.get('limitShow') === 'at' ? 'left' : 'at'); renderLimits(); };
@@ -1225,6 +1227,7 @@ function showHome(keepStage = false) {
   if (typeof voiceStop === 'function') voiceStop();
   saveDraft(openId);
   openId = null;
+  renderLimits(); // back to the home screen's numbers
   $('home').classList.remove('hidden');
   if (!keepStage) $('stage').classList.add('hidden');
   $('parade').classList.remove('hidden');
@@ -1272,6 +1275,7 @@ function doOpen(id, keepHome = false) {
   saveDraft(openId);   // leaving another session directly (dock / shortcuts): keep what was typed there
   resetChat();
   openId = id;
+  renderLimits(); // inside a chat: its own account's numbers
   if (!keepHome) $('home').classList.add('hidden'); // otherwise hidden once the zoom ends
   $('stage').classList.remove('hidden');
   loadDraft(id); // after the stage is visible, so the box can be measured

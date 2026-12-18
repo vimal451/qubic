@@ -1313,3 +1313,146 @@ dialog.editteam textarea.nt-djob { box-sizing: border-box; width: 100%; padding:
 .pk-form input { flex: 1; min-width: 0; margin: 0; padding: 5px 9px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 13px; }
 .pk-form .solid, .pk-form .ghost { padding: 4px 12px; font-size: 12.5px; }
 .pk-err { padding: 6px 12px 0; color: var(--bad); font-size: 12px; }
+
+.acctpill .acct-ic { display: inline-flex; color: var(--faint); }
+.acctnote { margin: 0 0 12px; color: var(--dim); font-size: 12px; }
+.acctlist, .acctbody { display: flex; flex-direction: column; gap: 8px; }
+.acctinfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acctinfo b { font-weight: 600; }
+.acctsub { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog select { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-2); background: transparent; color: var(--text); font: inherit; }
+body.accounts-multi .acct-off { display: none !important; }
+body:not(.accounts-multi) :is(.acctpill, .acctbar, .acctstrip, .acctchip, .acctselect, .acctmenu, .acctrecent) { display: none !important; }
+.acctbar { display: inline-flex; align-items: center; gap: 6px; }
+.acctbar .acct-ic { display: inline-flex; }
+.acctcaret { color: var(--faint); font-size: 10px; }
+.acctstrip { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.acctstrip.hidden { display: none; }
+.accttab { padding: 4px 12px; border-radius: 14px; border: 1px solid var(--line-2); background: transparent; color: var(--dim); font-size: 12px; }
+.accttab:hover { color: var(--text); border-color: var(--pac); }
+.accttab.on { color: var(--text); border-color: var(--pac); background: color-mix(in srgb, var(--pac) 14%, transparent); }
+.acctmenu { position: fixed; z-index: 1000; min-width: 230px; max-width: 320px; padding: 6px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 2px; }
+.acctitem { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font: inherit; }
+.acctitem:hover, .acctitem.on { background: color-mix(in srgb, var(--pac) 14%, transparent); }
+.acctitxt { display: flex; flex-direction: column; min-width: 0; }
+.acctitxt small { color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acctdot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.acctdot.ok { background: #6ee7a0; }
+.acctshow { display: flex; align-items: center; gap: 6px; padding: 7px 10px; color: var(--dim); font-size: 12px; margin: 0; }
+.acctshow input { width: auto; }
+.acctmanage { color: var(--dim); border-top: 1px solid var(--line-2); border-radius: 0 0 8px 8px; margin-top: 4px; }
+
+.acctrow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; }
+.acctav { width: 34px; height: 34px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 600; color: var(--dim); border: 1px solid var(--line-2); }
+.acctav.ok { color: var(--text); border-color: #6ee7a0; }
+.acctinfo { flex: 1; }
+.acctact { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+.acctact button { padding: 4px 10px; font-size: 12px; }
+dialog.acctdlg { width: min(560px, 94vw); }
+.acctadd { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 12px; border: 1px dashed var(--line-2); border-radius: 12px; }
+.acctaddrow { display: flex; gap: 8px; margin-top: 4px; }
+.acctaddrow input { flex: 1; min-width: 0; margin: 0; }
+.acctsub { white-space: normal; }
+.acctrow .acctsub { white-space: nowrap; }
+/* The chip in a card's footer line, at the right end */
+.card .foot .acctchip { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: 11px; border: 1px solid var(--line-2); background: transparent; color: var(--dim); font-size: 11px; max-width: 45%; }
+.card .foot .acctchip i { display: inline-flex; color: var(--faint); }
+.card .foot .acctchip i svg { width: 11px; height: 11px; }
+.card .foot .acctchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .foot .acctchip span::before { content: none; }
+.card .foot .acctchip:hover { color: var(--text); border-color: var(--pac); }
+.card .foot .acctchip:hover i { color: var(--pac); }
+.card .foot .br { min-width: 2ch; }
+/* Add-account box: field and button the same height, button never squeezed */
+.acctaddrow { align-items: stretch; }
+.acctaddrow input { margin: 0; padding: 0 12px; height: 38px; box-sizing: border-box; }
+.acctaddrow button { flex: none; height: 38px; padding: 0 16px; white-space: nowrap; justify-content: center; box-sizing: border-box; }
+/* Row buttons: one size */
+.acctact button { height: 30px; padding: 0 12px; white-space: nowrap; justify-content: center; box-sizing: border-box; }
+/* In-card sign-in */
+.acctwrap { display: flex; flex-direction: column; }
+.acctwrap .acctrow { }
+.acctsignin { display: flex; flex-direction: column; gap: 8px; margin: -4px 0 0; padding: 12px; border: 1px solid var(--line-2); border-top: 0; border-radius: 0 0 12px 12px; background: var(--bg); }
+.acctsignin.hidden { display: none; }
+.acctwrap:has(.acctsignin:not(.hidden)) .acctrow { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.acctlogrow { display: flex; gap: 8px; align-items: stretch; }
+.acctlogrow input { flex: 1; min-width: 0; margin: 0; padding: 0 12px; height: 32px; box-sizing: border-box; }
+.acctlogrow button { height: 32px; padding: 0 14px; white-space: nowrap; justify-content: center; box-sizing: border-box; flex: none; }
+.acctadd input[type=email] { margin: 0; padding: 0 12px; height: 38px; box-sizing: border-box; }
+
+/* Gemini accounts and chats */
+.acctkindtag { margin-left: 8px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-2); color: var(--dim); font-size: 10px; font-style: normal; font-weight: 500; vertical-align: middle; }
+.acctaddrow .acctkind { flex: none; width: auto; height: 38px; }
+.acctadd input[type=password] { margin: 0; padding: 0 12px; height: 38px; box-sizing: border-box; }
+.acctadd .hidden { display: none; }
+/* Claude-only controls are hidden for a chat that runs on Gemini */
+body[data-agent="gemini"] :is(#modeBtn, #modeMenu, #saverBtn, #saverMenu, #modelBtn, #modelMenu, #gnBtn, #gnMenu, #tabFlow, #tabIdx) { display: none !important; }
+.card[data-agent="gemini"] .ctx-r { display: none; }
+
+/* Tool logos instead of names */
+.acct-ic { display: inline-flex; align-items: center; }
+.acct-ic svg, .acctchip i svg, .acctkindtag svg { display: block; width: 14px; height: 14px; }
+.card .foot .acctchip i { display: inline-flex; color: inherit; }
+.card .foot .acctchip i svg { width: 12px; height: 12px; }
+.accttab { display: inline-flex; align-items: center; gap: 6px; }
+.acctkindtag { border: 0; padding: 0; margin-left: 8px; display: inline-flex; vertical-align: middle; }
+.acctkinds { display: flex; gap: 6px; flex: none; }
+.acctkindbtn { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 9px; border: 1px solid var(--line-2); background: transparent; box-sizing: border-box; }
+.acctkindbtn svg { width: 18px; height: 18px; }
+.acctkindbtn:hover { border-color: var(--pac); }
+.acctkindbtn.on { border-color: var(--pac); background: color-mix(in srgb, var(--pac) 14%, transparent); }
+.acctitem .acct-ic { flex: none; }
+
+/* Account chip sits at the right end of the card's time line (the footer line is too full) */
+.card .time .acctchip { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: 11px; border: 1px solid var(--line-2); background: transparent; color: var(--dim); font-size: 11px; max-width: 48%; }
+.card .time .acctchip i { display: inline-flex; }
+.card .time .acctchip i svg { width: 12px; height: 12px; }
+.card .time .acctchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .time .acctchip span::before { content: none; }
+.card .time .acctchip:hover { color: var(--text); border-color: var(--pac); }
+/* Manage accounts dialog: padding around the content */
+.acctdlg .acctnote, .acctdlg .acctlist, .acctdlg > .err { margin-left: 22px; margin-right: 22px; }
+.acctdlg .acctlist { margin-bottom: 8px; }
+.acctdlg > menu { margin-left: 22px; margin-right: 22px; margin-bottom: 18px; }
+.acctrow .acctsub { white-space: normal; }
+
+.acctdot.hidden-dot { visibility: hidden; }
+
+/* Plan limits per account (AI accounts) */
+.limwho { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); white-space: nowrap; }
+.limwho small { color: var(--faint); font-size: 11px; }
+.limnote { color: var(--faint); font-size: 12px; }
+.lim-click { cursor: pointer; }
+.lim-click:hover b, .lim-click:hover > span:first-child { color: var(--text); }
+.lim-click > span:first-child::after { content: " ▴"; color: var(--faint); font-size: 10px; }
+.limits { position: fixed; }
+.limpanel { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 520px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 10px; cursor: default; }
+.limhead { color: var(--faint); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.limrow { display: flex; align-items: center; gap: 16px; }
+.limrow .limwho { flex: 0 0 150px; overflow: hidden; text-overflow: ellipsis; }
+.limrow .lim + .lim { padding-left: 14px; border-left: 1px solid var(--line); }
+@media (max-width: 700px) { .limpanel { min-width: 0; width: calc(100vw - 32px); right: -2px; } .limrow { flex-wrap: wrap; gap: 8px 12px; } }
+
+.limrefresh { padding: 4px 6px; border-radius: 8px; line-height: 0; }
+.limrefresh.spin svg { animation: limspin .6s linear; }
+@keyframes limspin { to { transform: rotate(360deg); } }
+
+/* Account on a closed chat (Recent) */
+.acctrecent { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; padding: 0 8px 0 6px; border-radius: 10px; border: 1px solid var(--line-2); color: var(--dim); font-size: 11px; vertical-align: middle; max-width: 110px; }
+.acctrecent i { display: inline-flex; flex: none; }
+.acctrecent i svg { width: 11px; height: 11px; }
+.acctrecent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Manage accounts: the list scrolls; each row is two lines (who, then what you can do) so nothing is squeezed */
+.acctdlg .sbody .acctnote, .acctdlg .sbody .acctlist, .acctdlg .sbody > .err { margin-left: 0; margin-right: 0; }
+.acctdlg .sbody { padding-top: 14px; padding-bottom: 12px; }
+.acctrow { display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: "av info" "av act"; column-gap: 12px; row-gap: 8px; align-items: start; }
+.acctrow .acctav { grid-area: av; }
+.acctrow .acctinfo { grid-area: info; min-width: 0; }
+.acctrow .acctact { grid-area: act; justify-content: flex-start; flex-wrap: wrap; }
+.acctinfo b { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acctinfo b .acctkindtag { margin: 0; flex: none; }
+.acctrow .acctsub { white-space: normal; overflow: visible; }
+
+.acctwarn { padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--pac) 55%, transparent); background: color-mix(in srgb, var(--pac) 10%, transparent); color: var(--text); font-size: 12px; line-height: 1.45; }
+.acctwarn.hidden { display: none; }
