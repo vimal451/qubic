@@ -78,8 +78,11 @@ async function api(mock, method, url, body) {
   const r = await fetch(mock.url + url, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
   return { status: r.status, body: await r.json().catch(() => ({})) };
 }
+const timings = []; // [seconds, step name]: the slowest are listed at the end
 async function step(name, fn) {
+  const t0 = Date.now();
   try { await fn(); ok(name); } catch (e) { fail(name, e.message); }
+  timings.push([(Date.now() - t0) / 1000, name]);
 }
 async function checkServer(mock, daily) {
   console.log('2. Throwaway server');
@@ -682,6 +685,18 @@ try {
   checkSyntax();
   if (failures.length) console.log('Stopping here: fix the syntax first.');
   else {
+    // The team hand-offs run entirely in this process (no server, no browser), so they run beside everything
+    // else and their results are printed at stage 6.
+    const handoffs = [];
+    const handoffRun = quick ? null : checkTeamFlow({
+      assert,
+      step: async (name, fn) => {
+        const t0 = Date.now();
+        let err = null;
+        try { await fn(); } catch (e) { err = e.message; }
+        handoffs.push({ name, err, secs: (Date.now() - t0) / 1000 });
+      },
+    }).catch((e) => handoffs.push({ name: 'team hand-offs', err: e.message, secs: 0 }));
     mock = await startMock();
     cleanups.push(mock.stop);
     const daily = await startMock({ isDefault: true });
@@ -697,7 +712,8 @@ try {
     console.log('5. Groups and teams');
     await checkGroups({ step, assert, mock, page, out, inspect, openHome, sizes: SIZES, takeProblems: page.takeProblems, fail, ok });
     console.log('6. Team hand-offs');
-    await checkTeamFlow({ step, assert });
+    await handoffRun;
+    for (const h of handoffs) { if (h.err) fail(h.name, h.err); else ok(h.name); timings.push([h.secs, h.name]); }
   }
 } catch (e) {
   if (!e.quick) fail('check', e.message);
@@ -708,5 +724,8 @@ const secs = ((Date.now() - started) / 1000).toFixed(1);
 if (!failures.length && !keep) fs.rmSync(out, { recursive: true, force: true });
 else if (fs.readdirSync(out).length) console.log(`Screenshots and server log: ${out}`);
 else fs.rmSync(out, { recursive: true, force: true });
+const slow = timings.sort((a, b) => b[0] - a[0]).slice(0, 15);
+console.log(`\nSlowest steps (${timings.length} steps, ${timings.reduce((n, t) => n + t[0], 0).toFixed(0)}s inside steps):`);
+for (const [t, n] of slow) console.log(`  ${t.toFixed(1).padStart(6)}s  ${n.slice(0, 110)}`);
 console.log(failures.length ? `\nFAILED: ${failures.length} problem(s) in ${secs}s` : `\nPASSED in ${secs}s`);
 process.exit(failures.length ? 1 : 0);
