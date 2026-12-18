@@ -109,7 +109,8 @@ export function mountAccounts(app, d) {
     }
   }
 
-  // New chats (and team members started later) run on the account chosen in the top bar.
+  // New chats run on the account chosen in the top bar. A team's roles all run on the account that was chosen
+  // when the team was made (a role started later joins the first role's account; a Gemini account is for chats only).
   S.defaultEnv(() => envFor(getCurrent()));
 
   q.route('get', '/accounts', async (_req, res) => {

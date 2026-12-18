@@ -239,7 +239,11 @@ async function startSession(name, cwd, extraArgs = [], { reuseId, sessionId, lab
   // So does a team role: its brief and permission settings come back with it.
   team = labSlug ? null : team || loadMeta()[id]?.team || null;
   // No env given: a resumed session keeps its own; a new one (not a Lab chat or team role) gets the current account's.
-  if (extraEnv === undefined) extraEnv = loadMeta()[id]?.env || (reuseId || labSlug || team ? {} : defaultEnvFn?.() || {});
+  // A team role is always Claude: it follows the current account only if that is a Claude one (its config folder).
+  if (extraEnv === undefined) {
+    const now = defaultEnvFn?.() || {};
+    extraEnv = loadMeta()[id]?.env || (reuseId || labSlug ? {} : team ? (now.CLAUDE_CONFIG_DIR ? now : {}) : now);
+  }
   // Which tool the account runs: Claude, or another agent such as Gemini.
   const al = extraEnv.QUBIC_ACCOUNT ? accountLaunchFn?.(extraEnv.QUBIC_ACCOUNT) : null;
   const agent = al?.agent === 'gemini' && !labSlug && !team ? 'gemini' : 'claude';
