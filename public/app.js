@@ -478,6 +478,15 @@ function limitBox(label, about, d) {
   if (d?.resets_at) box.append(el('i', 'rst', `↻ ${at ? resetAt(d.resets_at) : resetIn(d.resets_at)}`));
   return box;
 }
+// A small refresh button at the end of the usage box: reads the newest numbers now (they change while a chat is open).
+function limitsRefreshBtn(before) {
+  const b = el('button', 'ghost icon limrefresh'); b.type = 'button';
+  b.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1"/><path d="M13.5 2.5v3h-3"/></svg>';
+  b.title = 'Refresh usage. The numbers update while a chat is open.';
+  b.setAttribute('aria-label', 'Refresh usage');
+  b.onclick = async (ev) => { ev.stopPropagation(); b.classList.add('spin'); try { if (before) await before(); await refresh(); } finally { setTimeout(() => b.classList.remove('spin'), 500); } };
+  return b;
+}
 function renderLimits() {
   if (typeof accountLimits === 'function' && accountLimits()) return; // AI accounts draws its own (public/accounts.js)
   const l = state.limits;
@@ -486,6 +495,7 @@ function renderLimits() {
   host.replaceChildren(
     limitBox('Session', '5-hour window', l?.five),
     limitBox('Weekly', '7-day window', l?.seven),
+    limitsRefreshBtn(),
   );
 }
 setInterval(renderLimits, 30000);

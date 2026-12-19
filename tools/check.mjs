@@ -398,6 +398,11 @@ async function checkScreens(page, mock, daily, out) {
       assert(!at || /^↻ \D/.test(r[1][0]), `${when}: the weekly reset, days away, shows no day: "${r[1][0]}"`);
     };
     await same(false, 'at first');
+    // the refresh button at the end of the box re-reads the numbers and does not swap the time display
+    assert(await page.js("document.querySelectorAll('#limits .limrefresh').length === 1"), 'the usage box has no refresh button');
+    await page.js(click('#limits .limrefresh'));
+    await sleep(700);
+    await same(false, 'after Refresh');
     await page.js(click('#limits .lim'));
     await same(true, 'after one click');
     await page.js('window.__old = true'); await page.reload();
