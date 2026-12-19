@@ -690,7 +690,9 @@ async function buildState() {
   }
   if (metaDirty) saveMeta(meta);
   if (limitsByDirty) { limitsByDirty = false; try { fs.writeFileSync(LIMITS_BY_FILE, JSON.stringify(limitsBy)); } catch { /* read-only */ } }
-  const clashes = sameFileClashes(touchedBy);
+  // A group's (or team's) notes.md is shared on purpose: every member writes in its own section, so it never warns.
+  const groupNotes = path.join(HOME, 'groups') + path.sep;
+  const clashes = sameFileClashes(touchedBy, Date.now(), undefined, (p) => p.startsWith(groupNotes) && path.basename(p) === 'notes.md');
   for (const s of sessions) s.sameFile = clashes[s.id] || [];
   // Sessions without a group first, as before; then each group's sessions together, in group order.
   if (groups) {
