@@ -15,6 +15,7 @@ import { checkGroups } from './check-groups.mjs';
 import { checkTeamFlow } from './check-teamflow.mjs';
 import { sameFileClashes } from '../server/samefile.js';
 import { parseSuggestion } from '../server/suggest.js';
+import { newTasks, taskLine, progressOf } from '../server/progress.js';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
 const keep = process.argv.includes('--keep');
@@ -168,6 +169,38 @@ async function checkServer(mock, daily) {
     assert(by('login-form')?.sameFile?.[0]?.file === 'src/auth.js' && by('login-form').sameFile[0].with[0]?.name === 'unit-tests', `login-form: ${show('login-form')}`);
     assert(by('unit-tests')?.sameFile?.[0]?.with[0]?.name === 'login-form', `unit-tests: ${show('unit-tests')}`);
     assert(!by('search-bug')?.sameFile?.length && !by('docs-site')?.sameFile?.length, 'a session on other files is warned');
+  });
+  await step('task progress: the sandbox session with a task list reports it, the others report none', async () => {
+    const s = (await state()).sessions, by = (n) => s.find((x) => x.name === n);
+    const p = by('search-bug')?.progress;
+    assert(p && p.done === 1 && p.total === 3 && p.current === 'Finding where the search drops them', `search-bug: ${JSON.stringify(p)}`);
+    assert(p.items.map((i) => i.status).join() === 'completed,in_progress,pending', `items: ${JSON.stringify(p.items)}`);
+    for (const n of ['login-form', 'unit-tests', 'docs-site']) assert(by(n)?.progress == null, `${n} reports ${JSON.stringify(by(n)?.progress)}`);
+  });
+  await step('task progress rules: create, update, delete, the old todo list, a failed create, and a new request after a finished list', () => {
+    const t = newTasks();
+    const use = (...blocks) => taskLine(t, { type: 'assistant', message: { content: blocks } }, false);
+    const made = (id, n) => taskLine(t, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: `Task #${n} created successfully: x` }] } }, false);
+    assert(progressOf(t) === null, 'an empty list reports progress');
+    use({ type: 'tool_use', id: 'a', name: 'TaskCreate', input: { subject: 'One' } });
+    assert(progressOf(t) === null, 'a task counted before its result came back');
+    made('a', 1);
+    use({ type: 'tool_use', id: 'b', name: 'TaskCreate', input: { subject: 'Two', activeForm: 'Doing two' } });
+    made('b', 2);
+    taskLine(t, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'zz', content: 'unrelated' }] } }, false);
+    use({ type: 'tool_use', id: 'c', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } }, { type: 'tool_use', id: 'd', name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress' } });
+    let p = progressOf(t);
+    assert(p.done === 1 && p.total === 2 && p.current === 'Doing two', `after updates: ${JSON.stringify(p)}`);
+    use({ type: 'tool_use', id: 'e', name: 'TaskUpdate', input: { taskId: '2', status: 'deleted' } });
+    p = progressOf(t);
+    assert(p.done === 1 && p.total === 1 && p.current === null, `after a delete: ${JSON.stringify(p)}`);
+    taskLine(t, { type: 'user', message: { content: 'Now something else' } }, true);
+    assert(progressOf(t) === null, 'a new request after a finished list kept the old list');
+    use({ type: 'tool_use', id: 'f', name: 'TodoWrite', input: { todos: [{ content: 'A', status: 'completed', activeForm: 'Doing A' }, { content: 'B', status: 'in_progress', activeForm: 'Doing B' }, { content: 'C', status: 'pending', activeForm: 'Doing C' }] } });
+    p = progressOf(t);
+    assert(p.done === 1 && p.total === 3 && p.current === 'Doing B', `todo list: ${JSON.stringify(p)}`);
+    taskLine(t, { type: 'user', message: { content: 'carry on' } }, true);
+    assert(progressOf(t)?.total === 3, 'a request in the middle of an unfinished list cleared it');
   });
   await step('same-file heads-up rules: reads alone, old edits and other folders do not warn', () => {
     const now = 1e12, min = 60000, f = '/p/app/src/a.js';
@@ -383,6 +416,73 @@ async function checkScreens(page, mock, daily, out) {
     await key('keydown', 'Space', ' '); await sleep(600); await key('keyup', 'Space', ' ');
     assert(await page.js('window.starts') === 2, 'holding Space in the empty box did not dictate');
     await page.js("document.getElementById('back').click()");
+  });
+  await step('Show task progress: off keeps the context meter; on shows done of all, the bar and the task now on the card, tab and chat header; chats with no list keep context; the Flow shows the whole and the running one', async () => {
+    await page.resize(1366, 768);
+    await openHome(page, mock.url);
+    const text = (sel) => page.js(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
+    const card = (id) => `.card[data-id="${id}"]`;
+    await page.waitFor(`document.querySelector('${card('sdemo003')} .ctx b')`, 'the cards');
+    assert((await text(`${card('sdemo003')} .ctx b`)) === '1/3', `by default the card shows "${await text(`${card('sdemo003')} .ctx b`)}", not 1/3 tasks`);
+    await page.js("prefs.set('taskProgress', false); lastKey = ''; render()");
+    assert(/%$/.test(await text(`${card('sdemo003')} .ctx b`)), `off: the card shows "${await text(`${card('sdemo003')} .ctx b`)}", not the context`);
+    assert(await page.js(`!document.querySelector('${card('sdemo003')} .ptask')`), 'off: the current task is shown');
+    await page.js("prefs.set('taskProgress', true); lastKey = ''; render()");
+    assert((await text(`${card('sdemo003')} .ctx b`)) === '1/3' && (await text(`${card('sdemo003')} .ctx span`)) === 'tasks', 'on: the card does not show 1/3 tasks');
+    assert((await text(`${card('sdemo003')} .ptask`)) === 'Finding where the search drops them', 'on: the card does not show the task now');
+    assert(/%$/.test(await text(`${card('sdemo001')} .ctx b`)) && (await text(`${card('sdemo001')} .ctx span`)) === 'context', 'on: a chat with no list lost its context');
+    const eaten = await page.js(`document.querySelectorAll('${card('sdemo003')} .track .pd.eaten').length`);
+    assert(eaten >= 5 && eaten <= 7, `on: the bar is ${eaten} of 18 dots for a third`); // 33% of 18 dots
+    await page.screenshot(path.join(out, 'task-progress-cards.png'));
+    assert(await page.js("[...document.querySelectorAll('.chip')].some((c) => /1 of 3 tasks done \\(33%\\)/.test(c.title))"), 'on: the tab does not say 1 of 3 tasks');
+    await page.js("openSession('sdemo003')");
+    await page.waitFor("/tasks 1\\/3/.test(document.getElementById('sMeta')?.textContent || '')", 'the chat header to show the tasks');
+    // the Flow: a prompt block aimed at this session, running, shows the whole and the running one
+    await api(mock, 'PUT', '/api/flows/fs-sdemo003', { nodes: [{ id: 'p1', type: 'prompt', x: 40, y: 40, label: 'Fixer', cfg: { session: 'sdemo003', text: 'go' } }], edges: [] });
+    await page.js(click('#tabFlow'));
+    await page.waitFor("document.querySelector('#fWorld .fnode')", 'the flow block');
+    await page.waitFor("document.querySelector('#fProg:not(.hidden)')", 'the progress strip', 15000);
+    const strip = await page.js("document.querySelector('#fProg').textContent");
+    await page.screenshot(path.join(out, 'flow-progress.png'));
+    // the checklist: one card per agent with its tasks, done / on now / waiting
+    const cl = JSON.parse(await page.js(`JSON.stringify([...document.querySelectorAll('#fProg .fcl-a')].map((a) => ({ head: a.querySelector('.fcl-h').textContent, marks: [...a.querySelectorAll('li')].map((l) => l.className + ':' + l.textContent) })))`));
+    assert(cl.length === 1 && /1\/3/.test(cl[0].head) && cl[0].marks.length === 3, `checklist cards: ${JSON.stringify(cl)}`);
+    assert(cl[0].marks.map((m) => m.split(':')[0]).join() === 'completed,in_progress,pending' && /Find where the search drops them/.test(cl[0].marks[1]), `checklist items: ${JSON.stringify(cl[0].marks)}`);
+    await page.js("document.querySelector('#fProg .fcl-toggle').click()");
+    assert(await page.js("!document.querySelector('#fProg .fcl') && !!document.querySelector('#fProg .fcl-toggle')"), 'the checklist did not fold away');
+    await page.js("document.querySelector('#fProg .fcl-toggle').click()");
+    assert(await page.js("!!document.querySelector('#fProg .fcl .fcl-a')"), 'the checklist did not come back');
+    // several agents: the one working is marked, one with no list says so, and the same data does not redraw (a scrolled list stays put)
+    const many = await page.js(`(() => {
+      const items = [{ text: 'Write the page', status: 'completed' }, { text: 'Add the tests', status: 'in_progress' }, { text: 'Update the docs', status: 'pending' }];
+      const agents = [{ id: 'a', label: 'Developer', now: true, p: { done: 1, total: 3, current: 'Add the tests', items } }, { id: 'b', label: 'QA', now: false, p: null }, { id: 'c', label: 'Reviewer', now: false, p: { done: 3, total: 3, current: null, items: items.map((i) => ({ ...i, status: 'completed' })) } }];
+      flowDrawProg([{ label: 'Team', pct: 67, text: '4 of 6 tasks' }], agents);
+      const first = document.querySelector('#fProg .fcl-a'), again = (flowDrawProg([{ label: 'Team', pct: 67, text: '4 of 6 tasks' }], agents), document.querySelector('#fProg .fcl-a'));
+      return { cards: [...document.querySelectorAll('#fProg .fcl-a')].map((a) => a.className + '|' + a.querySelector('.fcl-h').textContent), same: first === again };
+    })()`);
+    assert(many.cards.length === 3 && /now/.test(many.cards[0]) && /Developer1\/3 · working/.test(many.cards[0]) && /QAno checklist yet/.test(many.cards[1]) && /Reviewer3\/3/.test(many.cards[2]), `several agents: ${JSON.stringify(many.cards)}`);
+    assert(many.same, 'the same data redrew the checklist');
+    assert(/Flow.*33%.*1 of 3 tasks/.test(strip.replace(/\s+/g, ' ')), `the strip says "${strip}"`);
+    // the rows: the whole flow and the block running now; with no task lists the finished steps; nothing with no steps
+    const rows = JSON.parse(await page.js(`JSON.stringify((() => {
+      const P = { a: { done: 2, total: 4, current: 'Writing the page' }, b: { done: 1, total: 6, current: null } };
+      const sid = (n) => n.s, name = (id) => 'Session ' + id, node = (s, state, label) => ({ type: 'prompt', s, label, st: { state } });
+      const run = { active: true }, prog = (id) => P[id];
+      return [
+        flowProgRows({ team: true, run, nodes: [node('a', 'running', 'Developer'), node('b', 'pending', 'QA')] }, prog, sid, name),
+        flowProgRows({ team: false, run, nodes: [node('c', 'done'), node('d', 'running'), node('e', 'pending')] }, prog, sid, name),
+        flowProgRows({ team: false, run: {}, nodes: [] }, prog, sid, name),
+      ];
+    })())`));
+    assert(rows[0].length === 2 && rows[0][0].label === 'Team' && rows[0][0].pct === 30 && /3 of 10 tasks/.test(rows[0][0].text), `team row: ${JSON.stringify(rows[0])}`);
+    assert(rows[0][1].label === 'Developer' && rows[0][1].pct === 50 && /Writing the page/.test(rows[0][1].text) && rows[0][1].now, `running row: ${JSON.stringify(rows[0][1])}`);
+    assert(rows[1].length === 1 && rows[1][0].label === 'Run' && rows[1][0].pct === 33 && rows[1][0].text === '1 of 3 steps', `no task lists: ${JSON.stringify(rows[1])}`);
+    assert(rows[2].length === 0, 'an empty flow shows a row');
+    await page.js("prefs.set('taskProgress', false); lastKey = ''; render()");
+    await page.js("document.getElementById('tabChat').click()");
+    await page.waitFor("/context \\d+%/.test(document.getElementById('sMeta')?.textContent || '')", 'the context back in the chat header when it is turned off');
+    const pr = page.takeProblems();
+    assert(!pr.length, pr.join('; '));
   });
   await step('a click on the usage box swaps time left and reset time for both, the tooltip says only the other, and it is remembered', async () => {
     await openHome(page, mock.url);

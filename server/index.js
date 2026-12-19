@@ -21,6 +21,7 @@ import { geminiPrompt, geminiCommand } from './agents.js';
 import { sendWhenReady } from './firstmessage.js';
 import { mountShare } from './share.js';
 import { sameFileClashes } from './samefile.js';
+import { newTasks, taskLine, progressOf } from './progress.js';
 import { parseSuggestion } from './suggest.js';
 import { mountGroups } from './groups.js';
 import { outdated } from '../bin/qubic-deps.mjs';
@@ -481,7 +482,9 @@ function convoLine(line, stats) {
     const real = typeof c === 'string' ? !!stripTags(c) && !/^<(local-command|command-)/.test(c.trim())
       : Array.isArray(c) && c.some((b) => b.type === 'text' && stripTags(b.text || ''));
     if (real && !o.isMeta) stats.userMessages++;
+    taskLine(stats.tasks, o, real && !o.isMeta);
   } else if (Array.isArray(c)) {
+    taskLine(stats.tasks, o, false);
     if (c.some((b) => b.type === 'text' && b.text?.trim())) stats.assistantMessages++;
     for (const b of c) {
       if (b.type !== 'tool_use') continue;
@@ -504,7 +507,7 @@ function convoLine(line, stats) {
   if (o.type === 'assistant' && u) stats.tokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
 }
 const conversationStats = (file) => scanIncremental(file, convoCache, () => ({
-  userMessages: 0, assistantMessages: 0, toolCalls: 0, tools: {}, files: {}, touched: {}, tokens: null,
+  userMessages: 0, assistantMessages: 0, toolCalls: 0, tools: {}, files: {}, touched: {}, tokens: null, tasks: newTasks(),
 }), convoLine);
 
 // ---------- project info (the "i" panel) ----------
@@ -669,6 +672,7 @@ async function buildState() {
       cwd: m.cwd,
       lab: m.lab || null,
       agent: m.agent || 'claude',
+      progress: tf ? progressOf(convoCache.get(tf)?.data?.tasks) : null, // Claude's own task list: done out of all
       createdAt: m.createdAt,
       group: groups?.markOf(id, m.team) || null,
       alive,
