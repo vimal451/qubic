@@ -83,16 +83,27 @@ const moodOf = (s) =>
 const buddyEl = (s, size) => { const w = el('span'); w.style.display = 'inline-flex'; w.innerHTML = buddySVG(sessionColor(s.id, s.color), moodOf(s), size); return w; };
 
 // Meter: a buddy slides along the dots as the value grows; passed dots go dim. Above 80% it looks worried.
-function track(pct, { sm = false, active = true, color = FROST } = {}) {
+// What a session's meter shows. By default the context window; with Settings → "Show task progress" on, the
+// session's own task list (done out of all) wherever it has one, and the context everywhere else.
+function meterOf(s) {
+  const p = s.progress;
+  if (prefs.get('taskProgress') && p && p.total) {
+    const pct = Math.round((p.done / p.total) * 100);
+    return { tasks: true, pct, big: `${p.done}/${p.total}`, label: 'tasks', current: p.current || '', title: `${p.done} of ${p.total} tasks done (${pct}%)${p.current ? ` · now: ${p.current}` : ''}` };
+  }
+  return { tasks: false, pct: s.contextPct, big: s.contextPct == null ? '—' : `${Math.round(s.contextPct)}%`, label: 'context', current: '', title: s.contextPct == null ? '' : `context ${Math.round(s.contextPct)}% full` };
+}
+function track(pct, { sm = false, active = true, color = FROST, calm = false } = {}) {
   const n = sm ? 12 : 18;
   const p = Math.max(0, Math.min(100, pct ?? 0));
-  const t = el('div', `track${sm ? ' sm' : ''}${p >= 80 ? ' hi' : ''}`);
+  const hi = p >= 80 && !calm; // a full context is a warning; a nearly finished task list is not
+  const t = el('div', `track${sm ? ' sm' : ''}${hi ? ' hi' : ''}`);
   for (let i = 0; i < n; i++) {
     const d = el('i', 'pd');
     if (((i + 0.5) / n) * 100 <= p) d.classList.add('eaten');
     t.append(d);
   }
-  t.insertAdjacentHTML('beforeend', `<span class="runner${active ? '' : ' still'}">${buddySVG(color, p >= 80 ? 'scared' : 'normal', sm ? 11 : 14, { still: true, bare: true })}</span>`);
+  t.insertAdjacentHTML('beforeend', `<span class="runner${active ? '' : ' still'}">${buddySVG(color, hi ? 'scared' : 'normal', sm ? 11 : 14, { still: true, bare: true })}</span>`);
   t.lastElementChild.style.left = `${p}%`;
   return t;
 }
@@ -271,9 +282,9 @@ function renderDock() {
     if (g) { c.classList.add('ingroup'); c.style.setProperty('--gc', g.color); }
     c.append(el('i', 'chip-dot'), buddyEl(s, 18), el('span', null, s.name)); // the line under it shows how full the context is
     const mini = el('div', 'mini');
-    const i2 = el('i'); i2.style.width = `${Math.min(100, s.contextPct ?? 0)}%`;
+    const mt0 = meterOf(s), i2 = el('i'); i2.style.width = `${Math.min(100, mt0.pct ?? 0)}%`;
     mini.append(i2); c.append(mini);
-    c.title = `${s.name}${s.contextPct == null ? '' : ` · context ${Math.round(s.contextPct)}% full`} · ${combo.label(`Alt+Digit${i + 1}`)}`;
+    c.title = `${s.name}${mt0.title ? ` · ${mt0.title}` : ''} · ${combo.label(`Alt+Digit${i + 1}`)}`;
     c.onclick = () => openSession(s.id);
     return lead ? [lead, c] : [c];
   }));
@@ -336,7 +347,9 @@ function sessionCard(s, i) {
   const rb = el('button', 'ib rb'); rb.innerHTML = SVG_PEN; rb.title = 'Rename';
   rb.onclick = (e) => { e.stopPropagation(); renameInline(nm, s.id, s.name); };
   const ctx = el('div', 'ctx');
-  ctx.append(el('b', null, s.contextPct == null ? '—' : `${Math.round(s.contextPct)}%`), el('span', null, 'context'));
+  const mtr = meterOf(s);
+  ctx.append(el('b', null, mtr.big), el('span', null, mtr.label));
+  if (mtr.tasks) ctx.title = mtr.title;
   const ctxRight = el('div', 'ctx-r');
   if (typeof cardModeMenu === 'function') {
     const mode = MODES[s.mode] ? s.mode : 'default';
@@ -364,7 +377,9 @@ function sessionCard(s, i) {
     gb.onclick = (e) => { e.stopPropagation(); groupMenuFor(gb, s); };
     c.append(gb);
   }
-  c.append(rb, ib, x, head, ctx, track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }), time, foot);
+  const ptask = mtr.tasks && mtr.current ? el('div', 'ptask', mtr.current) : null; // the task it is on now
+  if (ptask) ptask.title = mtr.title;
+  c.append(rb, ib, x, head, ctx, track(mtr.pct, { active: s.status === 'working', color: sessionColor(s.id, s.color), calm: mtr.tasks }), ...(ptask ? [ptask] : []), time, foot);
   if (s.sameFile?.length) {
     const sf = el('button', 'samefile'); sf.type = 'button';
     sf.innerHTML = WARN_ICON; sf.append(el('span', null, sameFileText(s.sameFile)));
@@ -510,9 +525,9 @@ function renderStage() {
   st.textContent = stateText(s) || 'idle';
   st.className = `sstate ${s.status}`;
   $('sMeta').textContent = [shortPath(s.cwd), s.branch, [s.model, s.effort].filter(Boolean).join(' '),
-    s.contextPct == null ? null : `context ${Math.round(s.contextPct)}%`,
+    meterOf(s).tasks ? `tasks ${meterOf(s).big}` : s.contextPct == null ? null : `context ${Math.round(s.contextPct)}%`,
     s.activeMs == null ? null : `${dur(s.activeMs)} active`].filter(Boolean).join(' · ');
-  $('sTrack').replaceChildren(track(s.contextPct, { active: s.status === 'working', color: sessionColor(s.id, s.color) }));
+  $('sTrack').replaceChildren(track(meterOf(s).pct, { active: s.status === 'working', color: sessionColor(s.id, s.color), calm: meterOf(s).tasks }));
 
   // Same-file heads-up: which files, which sessions, and a way over to them.
   const sfs = $('sameFile'), sfl = s.sameFile || [];

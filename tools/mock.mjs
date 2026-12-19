@@ -84,7 +84,15 @@ function fixtures(dir, home, data) {
     const touch = i === 0 ? [['assistant', [{ type: 'tool_use', id: 'toolu_demo_edit', name: 'Edit', input: { file_path: authPath, old_string: 'findUser(email);', new_string: 'findUser(email.trim().toLowerCase());' } }]],
       ['user', [{ type: 'tool_result', tool_use_id: 'toolu_demo_edit', content: 'The file has been updated.' }]]]
       : i === 1 ? [['assistant', [{ type: 'tool_use', id: 'toolu_demo_read', name: 'Read', input: { file_path: authPath } }]],
-        ['user', [{ type: 'tool_result', tool_use_id: 'toolu_demo_read', content: auth }]]] : [];
+        ['user', [{ type: 'tool_result', tool_use_id: 'toolu_demo_read', content: auth }]]]
+        // search-bug has a task list of three: one done, one in progress (Settings → Show task progress)
+        : i === 2 ? [
+          ...['Reproduce the empty results', 'Find where the search drops them', 'Add a test'].flatMap((subject, k) => [
+            ['assistant', [{ type: 'tool_use', id: `toolu_demo_task${k + 1}`, name: 'TaskCreate', input: { subject, description: subject, activeForm: k === 1 ? 'Finding where the search drops them' : subject } }]],
+            ['user', [{ type: 'tool_result', tool_use_id: `toolu_demo_task${k + 1}`, content: `Task #${k + 1} created successfully: ${subject}` }]],
+          ]),
+          ['assistant', [{ type: 'tool_use', id: 'toolu_demo_upd1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } }, { type: 'tool_use', id: 'toolu_demo_upd2', name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress' } }]],
+        ] : [];
     transcript(s.cwd, sid, [
       ['user', 'Signing in fails when the email has capital letters. Can you fix it?'],
       ...touch,

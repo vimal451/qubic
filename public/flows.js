@@ -156,6 +156,7 @@
     for (const g of next.groups || []) if (g.team?.run?.state === 'running' && !watch.has(`ft-${g.id}`)) watch.set(`ft-${g.id}`, `Team · ${g.name}`);
     for (const id of [...watch.keys()]) if (id.startsWith('ft-') && !(next.groups || []).some((g) => `ft-${g.id}` === id && g.team)) watch.delete(id); // its team is gone
     if (isOpen && openId) { const want = flowId(); showScope(); if (cur && cur.id !== want && version === saved) load(); }
+    if (cur && isOpen) renderProg(); // the sessions' task lists move on their own
     const here = next.sessions.find((s) => s.id === openId);
     q('tabFlow').classList.toggle('run', !!here?.flowRunning);
     ensureBg();
@@ -272,7 +273,42 @@
     q('fStat').classList.toggle('needs', !active && cur.team?.state === 'needs');
     q('fStat').title = q('fStat').textContent;
     q('fHint').classList.toggle('hidden', cur.nodes.length > 0);
+    renderProg();
     renderInsp(false);
+  }
+
+  // Progress strip: the whole flow's percentage (the tasks its sessions have done, out of all their tasks; with no
+  // task lists yet, the steps that finished) and, beside it, the session that is working now.
+  // The rows, from the flow, a session's task list (id -> progress) and each block's session (block -> id).
+  function progRows(flow, prog, sidOf, nameOf) {
+    const steps = flow.nodes.filter((n) => n.type === 'prompt' || n.type === 'chat');
+    let done = 0, total = 0;
+    for (const id of new Set(steps.map(sidOf).filter(Boolean))) { const p = prog(id); if (p) { done += p.done; total += p.total; } }
+    const rows = [];
+    if (total) rows.push({ label: flow.team ? 'Team' : 'Flow', pct: Math.round((done / total) * 100), text: `${done} of ${total} tasks` });
+    else if (steps.length && (flow.run.active || flow.run.endedAt)) {
+      const d = steps.filter((n) => n.st?.state === 'done').length;
+      rows.push({ label: 'Run', pct: Math.round((d / steps.length) * 100), text: `${d} of ${steps.length} steps` });
+    }
+    const now = steps.find((n) => n.st?.state === 'running');
+    const p = now && prog(sidOf(now));
+    if (p && p.total) rows.push({ label: now.label || nameOf(sidOf(now)) || 'Running', pct: Math.round((p.done / p.total) * 100), text: `${p.done} of ${p.total}${p.current ? ` · ${p.current}` : ''}`, now: true });
+    return rows;
+  }
+  window.flowProgRows = progRows; // for the checks
+  function renderProg() {
+    const h = q('fProg');
+    if (!h) return;
+    if (!cur || !isOpen) { h.classList.add('hidden'); return; }
+    const rows = progRows(cur, (id) => state.sessions.find((s) => s.id === id)?.progress, sessionIdOf, sessionName);
+    h.classList.toggle('hidden', !rows.length);
+    h.replaceChildren(...rows.map((r) => {
+      const d = el('div', `fpr${r.now ? ' now' : ''}`), bar = el('div', 'fbar'), i = el('i');
+      i.style.width = `${r.pct}%`; bar.append(i);
+      d.append(el('span', 'fpl', r.label), bar, el('b', null, `${r.pct}%`), el('span', 'fpt', r.text));
+      d.title = `${r.label}: ${r.pct}% · ${r.text}`;
+      return d;
+    }));
   }
 
   const portPos = (n, port) => ({ x: n.x + W, y: n.y + PORT_Y[port] });
