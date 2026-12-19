@@ -334,11 +334,8 @@
   };
   // A small refresh button at the end of the box: reads the newest numbers now.
   const refreshBtn = () => {
-    const b = q.el('button', 'ghost icon limrefresh'); b.type = 'button';
-    b.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1"/><path d="M13.5 2.5v3h-3"/></svg>';
+    const b = limitsRefreshBtn(load); // also re-reads the accounts
     b.title = 'Refresh usage. An account\'s numbers update while a chat on it is open.';
-    b.setAttribute('aria-label', 'Refresh usage');
-    b.onclick = async (ev) => { ev.stopPropagation(); b.classList.add('spin'); try { await load(); await refresh(); } finally { setTimeout(() => b.classList.remove('spin'), 500); } };
     return b;
   };
   function accountLimits() {

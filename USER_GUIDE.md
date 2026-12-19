@@ -374,6 +374,7 @@ Each account is a separate login kept on your computer; conversations and settin
 
 - **Session** is your Claude plan's usage in the current 5-hour session window; **Weekly** is the 7-day window. Both count all your Claude use, not only Qubic's sessions.
 - Each shows a meter, the percentage used, and **↻** the time until it resets (hover for the exact reset time). Click the box to show the reset time instead, for both at once; the tooltip then gives the time left. Click again to switch back. Qubic remembers your choice.
+- The small **refresh** button at the end of the box reads the newest numbers now. Claude Code reports usage while a chat is open, so the numbers only move when one is; the button just shows what has arrived without waiting for the next automatic update.
 - They show `—` until a Qubic session has reported its first status update, and only where Claude Code reports rate limits for your plan.
 
 ## 7. Keyboard shortcuts
