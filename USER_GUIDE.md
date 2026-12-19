@@ -150,7 +150,7 @@ Every session has a **Flow** tab next to Chat, Changes and Terminal. It is a can
 
 **Your chat becomes blocks.** Every message you send in Chat appears in the Flow tab as a **Message** block, showing your text and whether Claude is working on it or has finished. The latest 8 are kept (a block you have wired is never dropped). Link steps after a Message block and they start when Claude finishes replying to it.
 
-**Progress strip.** Under the toolbar the Flow shows how far it is: **Team** (or **Flow**) is the share of all the tasks its sessions have done, and the session that is working now has its own bar and the task it is on. Before any session has a task list, it counts the steps that have finished instead.
+**Progress strip.** Under the toolbar the Flow shows how far it is. For a **team**, the number is how many of its *required* steps are done: the roles the work always goes through. The optional fix-and-retry steps (they only run when a check sends work back) are not counted, so a team that passes first time reaches **100%**, and it shows *Finished* when the team has finished. For a plain flow it is the share of the tasks its sessions have done. The session that is working now has its own bar and the task it is on. Before any session has a task list, it counts the steps that have finished instead.
 
 **Checklist per agent.** Under the strip, **Checklist** shows one card for each agent (each session in the flow), in the order of their blocks: its tasks with ✓ done, ● on now and ○ still to do, and `3/5`, plus *working* on the one running. An agent with no task list says so. Click **Checklist** to fold the cards away or bring them back; Qubic remembers your choice. The cards update by themselves as Claude ticks tasks off.
 
