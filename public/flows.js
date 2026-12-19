@@ -300,7 +300,11 @@
     const h = q('fProg');
     if (!h) return;
     if (!cur || !isOpen) { h.classList.add('hidden'); return; }
-    const rows = progRows(cur, (id) => state.sessions.find((s) => s.id === id)?.progress, sessionIdOf, sessionName);
+    drawProg(progRows(cur, (id) => state.sessions.find((s) => s.id === id)?.progress, sessionIdOf, sessionName));
+  }
+  window.flowDrawProg = (rows) => drawProg(rows); // for the checks and previews
+  function drawProg(rows) {
+    const h = q('fProg');
     h.classList.toggle('hidden', !rows.length);
     h.replaceChildren(...rows.map((r) => {
       const d = el('div', `fpr${r.now ? ' now' : ''}`), bar = el('div', 'fbar'), i = el('i');

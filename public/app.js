@@ -528,6 +528,7 @@ function renderStage() {
     meterOf(s).tasks ? `tasks ${meterOf(s).big}` : s.contextPct == null ? null : `context ${Math.round(s.contextPct)}%`,
     s.activeMs == null ? null : `${dur(s.activeMs)} active`].filter(Boolean).join(' · ');
   $('sTrack').replaceChildren(track(meterOf(s).pct, { active: s.status === 'working', color: sessionColor(s.id, s.color), calm: meterOf(s).tasks }));
+  $('sTrack').title = meterOf(s).title; // the long path can cut the text off the line above, so the meter says it too
 
   // Same-file heads-up: which files, which sessions, and a way over to them.
   const sfs = $('sameFile'), sfl = s.sameFile || [];
