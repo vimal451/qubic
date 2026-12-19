@@ -47,7 +47,7 @@ Each session has its own buddy, a little ice cube with a face. Its look tells yo
 
 A small buddy slides along a row of dots from left to right as a value grows.
 
-- On cards, the dock tabs and the session header the meter shows **context used**. With **Settings → Show task progress** on, it shows Claude's own **task progress** instead ("3/7 tasks", with the bar at 43% and the task it is on now under it), for every chat that has a task list. A chat with no task list keeps showing context. The side panel's Context card always shows context.
+- On cards, the dock tabs and the session header the meter shows **context used**. With **Settings → Show task progress** on (the default), it shows Claude's own **task progress** instead ("3/7 tasks", with the bar at 43% and the task it is on now under it), for every chat that has a task list. A chat with no task list keeps showing context. The side panel's Context card always shows context.
 - Task progress comes from the checklist Claude keeps while it works. Qubic only counts what is on that list (done out of all); it does not guess from other output, such as a test run. A finished list is cleared when you send the next request.
 - Bottom right it shows your **Session** and **Weekly** usage limits.
 - Dots it has passed are dim, remaining ones bright.
@@ -205,7 +205,7 @@ Click the gear (top right).
 - **Previous chat shortcut** — change the keys that flip between your last two chats (default **Alt + 0**; on a Mac, **Option + 0**).
 - **Lab reminders** — now and then, ask whether you would like to change something in Qubic (Sometimes / Off).
 - **Compact button on cards** — show it on every card, or only above 70% context.
-- **Show task progress** — on cards, tabs and the chat header, show how many of Claude's own tasks are done instead of the context window (off by default).
+- **Show task progress** — on cards, tabs and the chat header, show how many of Claude's own tasks are done instead of the context window (on by default; chats with no task list keep showing context).
 
 **Alerts**
 

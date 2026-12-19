@@ -423,6 +423,8 @@ async function checkScreens(page, mock, daily, out) {
     const text = (sel) => page.js(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
     const card = (id) => `.card[data-id="${id}"]`;
     await page.waitFor(`document.querySelector('${card('sdemo003')} .ctx b')`, 'the cards');
+    assert((await text(`${card('sdemo003')} .ctx b`)) === '1/3', `by default the card shows "${await text(`${card('sdemo003')} .ctx b`)}", not 1/3 tasks`);
+    await page.js("prefs.set('taskProgress', false); lastKey = ''; render()");
     assert(/%$/.test(await text(`${card('sdemo003')} .ctx b`)), `off: the card shows "${await text(`${card('sdemo003')} .ctx b`)}", not the context`);
     assert(await page.js(`!document.querySelector('${card('sdemo003')} .ptask')`), 'off: the current task is shown');
     await page.js("prefs.set('taskProgress', true); lastKey = ''; render()");

@@ -63,7 +63,7 @@ The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for 
 - **Review before you approve**: when Claude asks to edit or create a file, see the exact diff (or the full command) and accept or decline, from the session or straight from its card.
 - **Notifications and sound** when a session finishes or needs your attention, with separate, selectable sounds, plus a `(n)` badge in the window title.
 - **Know which session**: the session that finished or needs you gets a marked card and dock tab, and a pop-up with an Open button.
-- **Task progress** (Settings, off by default): cards, tabs and the Flow show how many of Claude's own tasks are done, instead of the context window.
+- **Task progress** (Settings, on by default): cards, tabs and the Flow show how many of Claude's own tasks are done, instead of the context window, for chats that have a task list.
 - **Same-file heads-up**: when two open sessions are on the same file and one of them is changing it, both cards warn you before their edits collide.
 
 ### Change Qubic itself
