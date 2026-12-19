@@ -444,6 +444,24 @@ async function checkScreens(page, mock, daily, out) {
     await page.waitFor("document.querySelector('#fProg:not(.hidden)')", 'the progress strip', 15000);
     const strip = await page.js("document.querySelector('#fProg').textContent");
     await page.screenshot(path.join(out, 'flow-progress.png'));
+    // the checklist: one card per agent with its tasks, done / on now / waiting
+    const cl = JSON.parse(await page.js(`JSON.stringify([...document.querySelectorAll('#fProg .fcl-a')].map((a) => ({ head: a.querySelector('.fcl-h').textContent, marks: [...a.querySelectorAll('li')].map((l) => l.className + ':' + l.textContent) })))`));
+    assert(cl.length === 1 && /1\/3/.test(cl[0].head) && cl[0].marks.length === 3, `checklist cards: ${JSON.stringify(cl)}`);
+    assert(cl[0].marks.map((m) => m.split(':')[0]).join() === 'completed,in_progress,pending' && /Find where the search drops them/.test(cl[0].marks[1]), `checklist items: ${JSON.stringify(cl[0].marks)}`);
+    await page.js("document.querySelector('#fProg .fcl-toggle').click()");
+    assert(await page.js("!document.querySelector('#fProg .fcl') && !!document.querySelector('#fProg .fcl-toggle')"), 'the checklist did not fold away');
+    await page.js("document.querySelector('#fProg .fcl-toggle').click()");
+    assert(await page.js("!!document.querySelector('#fProg .fcl .fcl-a')"), 'the checklist did not come back');
+    // several agents: the one working is marked, one with no list says so, and the same data does not redraw (a scrolled list stays put)
+    const many = await page.js(`(() => {
+      const items = [{ text: 'Write the page', status: 'completed' }, { text: 'Add the tests', status: 'in_progress' }, { text: 'Update the docs', status: 'pending' }];
+      const agents = [{ id: 'a', label: 'Developer', now: true, p: { done: 1, total: 3, current: 'Add the tests', items } }, { id: 'b', label: 'QA', now: false, p: null }, { id: 'c', label: 'Reviewer', now: false, p: { done: 3, total: 3, current: null, items: items.map((i) => ({ ...i, status: 'completed' })) } }];
+      flowDrawProg([{ label: 'Team', pct: 67, text: '4 of 6 tasks' }], agents);
+      const first = document.querySelector('#fProg .fcl-a'), again = (flowDrawProg([{ label: 'Team', pct: 67, text: '4 of 6 tasks' }], agents), document.querySelector('#fProg .fcl-a'));
+      return { cards: [...document.querySelectorAll('#fProg .fcl-a')].map((a) => a.className + '|' + a.querySelector('.fcl-h').textContent), same: first === again };
+    })()`);
+    assert(many.cards.length === 3 && /now/.test(many.cards[0]) && /Developer1\/3 · working/.test(many.cards[0]) && /QAno checklist yet/.test(many.cards[1]) && /Reviewer3\/3/.test(many.cards[2]), `several agents: ${JSON.stringify(many.cards)}`);
+    assert(many.same, 'the same data redrew the checklist');
     assert(/Flow.*33%.*1 of 3 tasks/.test(strip.replace(/\s+/g, ' ')), `the strip says "${strip}"`);
     // the rows: the whole flow and the block running now; with no task lists the finished steps; nothing with no steps
     const rows = JSON.parse(await page.js(`JSON.stringify((() => {

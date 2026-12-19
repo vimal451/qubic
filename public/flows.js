@@ -295,24 +295,66 @@
     if (p && p.total) rows.push({ label: now.label || nameOf(sidOf(now)) || 'Running', pct: Math.round((p.done / p.total) * 100), text: `${p.done} of ${p.total}${p.current ? ` · ${p.current}` : ''}`, now: true });
     return rows;
   }
+  // Each agent (one per session in the flow) with its own checklist, in the order the blocks sit in the flow.
+  function agentLists(flow, prog, sidOf, nameOf) {
+    const out = [], seen = new Set();
+    for (const n of flow.nodes.filter((x) => x.type === 'prompt' || x.type === 'chat')) {
+      const id = sidOf(n);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, label: n.label || nameOf(id) || 'Session', p: prog(id) || null, now: n.st?.state === 'running' });
+    }
+    return out;
+  }
   window.flowProgRows = progRows; // for the checks
   function renderProg() {
     const h = q('fProg');
     if (!h) return;
     if (!cur || !isOpen) { h.classList.add('hidden'); return; }
-    drawProg(progRows(cur, (id) => state.sessions.find((s) => s.id === id)?.progress, sessionIdOf, sessionName));
+    const prog = (id) => state.sessions.find((s) => s.id === id)?.progress;
+    drawProg(progRows(cur, prog, sessionIdOf, sessionName), agentLists(cur, prog, sessionIdOf, sessionName));
   }
-  window.flowDrawProg = (rows) => drawProg(rows); // for the checks and previews
-  function drawProg(rows) {
+  window.flowDrawProg = (rows, agents) => drawProg(rows, agents || []); // for the checks and previews
+  let progKey = '';
+  const MARK = { completed: '✓', in_progress: '●', pending: '○' };
+  function drawProg(rows, agents = []) {
     const h = q('fProg');
-    h.classList.toggle('hidden', !rows.length);
-    h.replaceChildren(...rows.map((r) => {
+    const any = agents.some((a) => a.p);
+    h.classList.toggle('hidden', !rows.length && !any);
+    const open = prefs.get('flowChecklist') !== false;
+    const key = JSON.stringify([rows, agents, open]);
+    if (key === progKey) return; // nothing changed: leave it alone, so a list you scrolled stays where it is
+    progKey = key;
+    const kids = rows.map((r) => {
       const d = el('div', `fpr${r.now ? ' now' : ''}`), bar = el('div', 'fbar'), i = el('i');
       i.style.width = `${r.pct}%`; bar.append(i);
       d.append(el('span', 'fpl', r.label), bar, el('b', null, `${r.pct}%`), el('span', 'fpt', r.text));
       d.title = `${r.label}: ${r.pct}% · ${r.text}`;
       return d;
-    }));
+    });
+    if (any) {
+      const tg = el('button', 'ghost fcl-toggle', `Checklist ${open ? '▾' : '▸'}`); tg.type = 'button';
+      tg.title = open ? "Hide each agent's checklist" : "Show each agent's checklist";
+      tg.onclick = () => { prefs.set('flowChecklist', !open); renderProg(); };
+      kids.push(tg);
+      if (open) {
+        const box = el('div', 'fcl');
+        for (const a of agents) {
+          const card = el('div', `fcl-a${a.now ? ' now' : ''}`), p = a.p, hd = el('div', 'fcl-h');
+          hd.append(el('b', null, a.label), el('span', null, p ? `${p.done}/${p.total}${a.now ? ' · working' : ''}` : 'no checklist yet'));
+          card.append(hd);
+          if (p) {
+            const ul = el('ul', 'fcl-l');
+            for (const it of p.items) { const li = el('li', it.status); li.append(el('i', null, MARK[it.status] || '○'), el('span', null, it.text)); ul.append(li); }
+            if (p.total > p.items.length) ul.append(el('li', 'more', `+ ${p.total - p.items.length} more`));
+            card.append(ul);
+          }
+          box.append(card);
+        }
+        kids.push(box);
+      }
+    }
+    h.replaceChildren(...kids);
   }
 
   const portPos = (n, port) => ({ x: n.x + W, y: n.y + PORT_Y[port] });

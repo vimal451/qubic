@@ -152,6 +152,8 @@ Every session has a **Flow** tab next to Chat, Changes and Terminal. It is a can
 
 **Progress strip.** Under the toolbar the Flow shows how far it is: **Team** (or **Flow**) is the share of all the tasks its sessions have done, and the session that is working now has its own bar and the task it is on. Before any session has a task list, it counts the steps that have finished instead.
 
+**Checklist per agent.** Under the strip, **Checklist** shows one card for each agent (each session in the flow), in the order of their blocks: its tasks with ✓ done, ● on now and ○ still to do, and `3/5`, plus *working* on the one running. An agent with no task list says so. Click **Checklist** to fold the cards away or bring them back; Qubic remembers your choice. The cards update by themselves as Claude ticks tasks off.
+
 **Blocks**
 
 | Block | What it does | It finishes when |
