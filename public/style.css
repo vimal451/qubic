@@ -1096,6 +1096,9 @@ dialog.lab > menu .madeby { margin-right: auto; }
 .st-field textarea { width: 100%; box-sizing: border-box; color: var(--text); border: 1px solid var(--line-2); border-radius: 9px; padding: 8px 10px; font: 12px/1.45 var(--mono); resize: vertical; }
 .st-check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
 .st-check input { accent-color: var(--pac); }
+/* a dialog's general label and input rules (block, full width) must not stretch the checkbox onto its own line */
+dialog .st-check { display: flex; align-items: center; margin: 0; }
+dialog .st-check input { display: inline-block; flex: none; width: auto; margin: 0; padding: 0; }
 .st-mod .st-top { flex-wrap: wrap; }
 #stRecipeRow { margin-top: 2px; }
 .modbtn { font-size: 12.5px; }

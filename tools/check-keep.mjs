@@ -425,6 +425,9 @@ export async function checkKeep({ step, assert, page, out, inspect, openHome, si
       await page.waitFor("document.querySelector('#lab .st-share')", 'the share panel');
       await sleep(300);
       for (const sel of ['#lab .st-share .st-check', '#lab .st-share textarea', '#lab .st-share .solid']) await see(sel);
+      // each checkbox sits at the start of its own label's line, beside the text (not stretched onto a line of its own)
+      const boxes = await page.js(`JSON.stringify([...document.querySelectorAll('#lab .st-share .st-check')].map((l) => { const c = l.querySelector('input').getBoundingClientRect(), r = l.getBoundingClientRect(); return { w: Math.round(c.width), h: Math.round(r.height), left: Math.round(c.left - r.left), mid: Math.round(Math.abs((c.top + c.height / 2) - (r.top + r.height / 2))) }; }))`).then(JSON.parse);
+      for (const b of boxes) if (b.w > 24 || b.h > 34 || b.left > 12 || b.mid > 4) problems.push(`a Share checkbox is out of place: ${JSON.stringify(b)}`);
       await page.screenshot(path.join(out, `${size}-lab-share.png`));
     } catch (e) { problems.push(e.message.split('\n')[0]); }
     problems.push(...takeProblems().filter((p) => !/boom|mod "broken"/.test(p)));
