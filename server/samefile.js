@@ -7,11 +7,13 @@ import path from 'node:path';
 export const SAME_FILE_WINDOW_MS = 20 * 60000;
 
 // sessions: [{ id, name, cwd, touched }]. Returns { [id]: [{ file, path, with: [{ id, name }] }] }.
-export function sameFileClashes(sessions, now = Date.now(), windowMs = SAME_FILE_WINDOW_MS) {
+// ignore(path): files that are shared on purpose (a group's notes, which every member writes to) never warn.
+export function sameFileClashes(sessions, now = Date.now(), windowMs = SAME_FILE_WINDOW_MS, ignore = () => false) {
   const since = now - windowMs;
   const byFile = new Map(); // path -> [{ s, edited }]
   for (const s of sessions) {
     for (const [p, t] of Object.entries(s.touched || {})) {
+      if (ignore(p)) continue;
       const edited = t.edit >= since;
       if (!edited && !(t.read >= since)) continue;
       if (!byFile.has(p)) byFile.set(p, []);

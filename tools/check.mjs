@@ -179,6 +179,11 @@ async function checkServer(mock, daily) {
     assert(warned(run({ [f]: { read: 0, edit: now - 25 * min } }, { [f]: { read: now - min, edit: 0 } })) === '', 'an edit 25 minutes ago warned');
     assert(warned(run({ [f]: { read: 0, edit: now - min } }, { '/p/app-worktree/src/a.js': { read: now - min, edit: 0 } })) === '', 'the same name in another folder warned');
     assert(run({ [f]: { read: 0, edit: now - min } }, { [f]: { read: now, edit: 0 } }).A[0].file === 'src/a.js', 'the file is not shown relative to the project');
+    // a team's shared notes are written by every role on purpose: ignored, while other files still warn
+    const notes = '/h/.qubic/groups/g1/notes.md', skip = (p) => p.startsWith('/h/.qubic/groups/') && p.endsWith('/notes.md');
+    const both = { [notes]: { read: now, edit: now - min }, [f]: { read: 0, edit: now - min } };
+    const r = sameFileClashes([{ id: 'A', name: 'a', cwd: '/p/app', touched: both }, { id: 'B', name: 'b', cwd: '/p/app', touched: both }], now, undefined, skip);
+    assert(r.A.length === 1 && r.A[0].path === f && r.B.length === 1, `the team notes still warn: ${JSON.stringify(r)}`);
   });
   await step('New folder in the folder picker: made one level down, opened by name; slashes, .., empty names, existing names and files are refused', async () => {
     const base = mock.world.playground, dir = path.join(base, 'brand new');
