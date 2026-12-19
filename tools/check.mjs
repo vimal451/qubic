@@ -18,6 +18,9 @@ import { parseSuggestion } from '../server/suggest.js';
 
 const SIZES = [[1920, 1080], [1366, 768], [1024, 768], [820, 900], [420, 800]];
 const keep = process.argv.includes('--keep');
+const onlyArg = process.argv.find((a) => a.startsWith('--only=')); // --only=screens,lab,groups,handoffs: just those stages
+const only = onlyArg ? new Set(onlyArg.slice(7).split(',').map((x) => x.trim()).filter(Boolean)) : null;
+const want = (n) => !only || only.has(n);
 const quick = process.argv.includes('--quick'); // syntax and a throwaway server only (used when keeping an idea)
 const failures = [];
 const fail = (where, what) => { failures.push(`${where}: ${what}`); console.log(`  FAIL ${where}: ${what}`); };
@@ -688,7 +691,7 @@ try {
     // The team hand-offs run entirely in this process (no server, no browser), so they run beside everything
     // else and their results are printed at stage 6.
     const handoffs = [];
-    const handoffRun = quick ? null : checkTeamFlow({
+    const handoffRun = quick || !want('handoffs') ? null : checkTeamFlow({
       assert,
       step: async (name, fn) => {
         const t0 = Date.now();
@@ -705,14 +708,18 @@ try {
     if (quick) throw Object.assign(new Error('quick'), { quick: true });
     const page = await launch();
     cleanups.push(page.close);
-    await checkScreens(page, mock, daily, out);
+    if (want('screens')) await checkScreens(page, mock, daily, out);
+    if (want('lab')) {
     console.log('4. Lab');
     await checkLab({ step, assert, second: mock, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
     await checkKeep({ step, assert, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });
+    }
+    if (want('groups')) {
     console.log('5. Groups and teams');
     await checkGroups({ step, assert, mock, page, out, inspect, openHome, sizes: SIZES, takeProblems: page.takeProblems, fail, ok });
+    }
     console.log('6. Team hand-offs');
-    await handoffRun;
+    if (handoffRun) await handoffRun;
     for (const h of handoffs) { if (h.err) fail(h.name, h.err); else ok(h.name); timings.push([h.secs, h.name]); }
   }
 } catch (e) {
