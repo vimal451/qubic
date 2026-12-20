@@ -706,7 +706,7 @@ async function buildState() {
     sessions.sort((a, b) => (rank.get(a.id) || 0) - (rank.get(b.id) || 0) || at.get(a.id) - at.get(b.id));
   }
   recent.sort((a, b) => b.closedAt - a.closedAt);
-  return { sessions, recent: recent.slice(0, 20), external, limits, limitsBy, groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
+  return { sessions, recent: recent.slice(0, 200), external, limits, limitsBy, groups: groups?.summary() || [], experiments: experimentsNow, instance: await instanceInfo(), now: Date.now() };
 }
 
 // ---------- HTTP ----------
