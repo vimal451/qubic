@@ -424,6 +424,7 @@ function afterActive() {
 // What the arrow keys move between on the home screen: cards and closed groups, as shown.
 const navItems = () => [...document.querySelectorAll('#active [data-nav]')];
 
+let recentShown = 10; // how many closed sessions Recent lists; Show more adds 10
 function renderRecent() {
   const host = $('recent');
   // A group whose sessions are all closed is one row (Resume group), not one row per session.
@@ -432,7 +433,7 @@ function renderRecent() {
   if (!recent.length && !teamRows.rows.length) { host.replaceChildren(); return; }
   const list = el('div', 'list');
   list.append(...teamRows.rows);
-  recent.forEach((r) => {
+  recent.slice(0, recentShown).forEach((r) => {
     const row = el('div', 'row');
     row.dataset.id = r.id;
     const acts = el('div', 'acts');
@@ -445,6 +446,12 @@ function renderRecent() {
     row.append(nm, el('div', 'p', shortPath(r.cwd)), el('div', 'when', [r.activeMs != null ? `${dur(r.activeMs)} active` : null, `closed ${ago(r.closedAt)}`].filter(Boolean).join(' · ')), acts);
     list.append(row);
   });
+  if (recent.length > recentShown) {
+    const more = el('button', 'ghost', `Show more (${recent.length - recentShown} more)`);
+    more.style.margin = '8px 0 0';
+    more.onclick = () => { recentShown += 10; renderRecent(); };
+    list.append(more);
+  }
   host.replaceChildren(section('Recent', 'closed sessions · Resume continues the same conversation'), list);
 }
 
