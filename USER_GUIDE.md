@@ -9,7 +9,7 @@ What everything on screen means and how to use it.
 
 - **Top dock** — one tab per running session, showing its buddy and name; the line under it shows how full its context is (hover for the exact %). Click to jump straight in.
 - **Cards** — one per running session (the main area).
-- **Recent** — sessions you closed. Resume them any time.
+- **Recent** — sessions you closed. Resume them any time. It lists the latest 10; **Show more** adds 10 more.
 - **Running elsewhere** — Claude sessions started in other terminals. Adopt them to manage them here.
 - **Bottom right** — your Claude plan's session and weekly usage limits.
 - **Top right** — **New** starts a session, the flask opens **Lab** (change Qubic itself), the gear opens **Settings**.
