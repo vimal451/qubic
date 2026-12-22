@@ -384,7 +384,7 @@ export function mountFlows(app, d) {
     if (from) { const q = [from]; while (q.length) { const i = q.pop(); if (down.has(i)) continue; down.add(i); f.edges.filter((e) => e.from === i && !e.loop).forEach((e) => q.push(e.to)); } }
     for (const n of f.nodes) if (!from || down.has(n.id)) n.st = mkSt();
     if (!keep) for (const e of f.edges) { e.n = 0; e.seen = null; }
-    f.run = { active: true, startedAt: Date.now(), endedAt: null, notices: f.run?.notices || [] };
+    f.run = { active: true, startedAt: Date.now(), endedAt: null, from: from || null, notices: f.run?.notices || [] };
     const entry = from ? [from] : f.nodes.filter((n) => !f.edges.some((e) => e.to === n.id && !e.loop)).map((n) => n.id);
     for (const id of entry) { const n = getNode(f, id); n.st.go = true; if (prev) n.st.prev = prev; }
     if (f.id.startsWith(TEAM_PREFIX)) hooks.onStart?.(f, keep);
@@ -436,7 +436,7 @@ export function mountFlows(app, d) {
     for (const n of f.nodes) if (n.type === 'chat') out[n.id] = !d.loadMeta()[n.cfg.session] ? 'gone' : isLatestChat(f, n) ? d.statusOf(n.cfg.session) : 'idle';
     return out;
   };
-  const view = (f) => ({ id: f.id, name: f.name, builtin: !!f.builtin, rev, run: { active: !!f.run?.active, startedAt: f.run?.startedAt || null, endedAt: f.run?.endedAt || null, notices: f.run?.notices || [], paused: f.run?.paused ? { at: f.run.paused.at, from: f.run.paused.from, why: f.run.paused.why } : null, pauseReq: !!f.run?.pauseReq }, team: f.team ? { group: f.team.group, state: f.team.state || null, status: f.team.status || '' } : null, brakes: f.brakes || null, nodes: f.nodes, edges: f.edges, live: liveOf(f) });
+  const view = (f) => ({ id: f.id, name: f.name, builtin: !!f.builtin, rev, run: { active: !!f.run?.active, startedAt: f.run?.startedAt || null, endedAt: f.run?.endedAt || null, from: f.run?.from || null, notices: f.run?.notices || [], paused: f.run?.paused ? { at: f.run.paused.at, from: f.run.paused.from, why: f.run.paused.why } : null, pauseReq: !!f.run?.pauseReq }, team: f.team ? { group: f.team.group, state: f.team.state || null, status: f.team.status || '' } : null, brakes: f.brakes || null, nodes: f.nodes, edges: f.edges, live: liveOf(f) });
   const find = (req, res) => {
     const id = req.params.id;
     const f = !ID_RE.test(id) ? null : id.startsWith(SESSION_PREFIX) ? sessionFlow(id.slice(SESSION_PREFIX.length)) : id.startsWith(TEAM_PREFIX) && (!d.teamsOn || d.teamsOn()) ? flows[id] || null : null; // team flows: only with Teams on

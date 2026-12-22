@@ -12,6 +12,7 @@ import { launch } from './chrome.mjs';
 import { checkLab } from './check-lab.mjs';
 import { checkKeep } from './check-keep.mjs';
 import { checkGroups } from './check-groups.mjs';
+import { checkUse } from './check-use.mjs';
 import { checkTeamFlow } from './check-teamflow.mjs';
 import { sameFileClashes } from '../server/samefile.js';
 import { parseSuggestion } from '../server/suggest.js';
@@ -835,7 +836,7 @@ try {
     if (quick) throw Object.assign(new Error('quick'), { quick: true });
     const page = await launch();
     cleanups.push(page.close);
-    if (want('screens')) await checkScreens(page, mock, daily, out);
+    if (want('screens')) { await checkScreens(page, mock, daily, out); await checkUse({ step, assert, page, out, openHome, cleanups }); }
     if (want('lab')) {
     console.log('4. Lab');
     await checkLab({ step, assert, second: mock, page, out, inspect, openHome, sizes: SIZES, cleanups, takeProblems: page.takeProblems, fail, ok });

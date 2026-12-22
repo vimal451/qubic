@@ -404,8 +404,8 @@ export async function checkGroups({ step, assert, mock, page, out, inspect, open
     assert(!before.includes('Scriptwriter'), 'a running flow was rewired');
     const all = await until('the new role to start', async () => { const g = (await state()).groups.find((x) => x.id === gid); return g?.members.length === 5 && [...g.members]; }, 60000);
     await until('the joined session to be told its part', () => /Your part in the team changed[\s\S]*Scriptwriter/i.test(inbox(sw)));
-    await until('the joined session to switch to its model', () => /^\/model haiku$/m.test(inbox(sw)));
-    assert(!/\/model/.test(inbox(pm)), 'a role whose model did not change was switched');
+    await until('the joined session to switch to its model', () => /^model=haiku$/m.test(inbox(sw)));
+    assert(!/model=|\/model/.test(inbox(pm)), 'a role whose model did not change was switched');
     const s = await state(), card = (id) => s.sessions.find((x) => x.id === id);
     assert(card(pm).name === 'Producer' && card(sw).group.short === 'Scriptwriter', `cards: ${card(pm).name}, ${card(sw).group.short}`);
     // the run ends: the hand-offs follow the new order

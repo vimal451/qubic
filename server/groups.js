@@ -201,7 +201,8 @@ export function mountGroups(app, d) {
   const roleOf = (g, role) => {
     const base = ROLE[role] || g?.team?.custom?.[role] || null;
     const n = base && ROLE[role] && g?.team?.names?.[role];
-    return n ? { ...base, name: n, short: n.slice(0, 12), as: n.toLowerCase() } : base;
+    if (base && !ROLE[role]) return { ...base, short: base.name }; // older teams saved a cut-off short name
+    return n ? { ...base, name: n, short: n, as: n.toLowerCase() } : base;
   };
   const roleName = (g, role) => roleOf(g, role)?.name || role;
   // Custom roles from a request: [{ id: 'x-…', name, edits: 'all'|'none', job }].
@@ -210,7 +211,7 @@ export function mountGroups(app, d) {
     for (const c of Array.isArray(list) ? list : []) {
       const id = String(c?.id || ''), name = clean(c?.name, 30), job = String(c?.job || '').trim().slice(0, 2000);
       if (!CUSTOM_RE.test(id) || !name || !job) continue;
-      out[id] = { id, name, short: name.slice(0, 12), as: name.toLowerCase(), edits: c.edits === 'none' ? 'none' : 'all', job, custom: true };
+      out[id] = { id, name, short: name, as: name.toLowerCase(), edits: c.edits === 'none' ? 'none' : 'all', job, custom: true };
     }
     return out;
   }
@@ -388,19 +389,21 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     const r = roleOf(g, role);
     if (!n || n === r.name || n === r.short) return;
     if (ROLE[role]) (g.team.names ||= {})[role] = n;
-    else Object.assign(g.team.custom[role], { name: n, short: n.slice(0, 12), as: n.toLowerCase() });
+    else Object.assign(g.team.custom[role], { name: n, short: n, as: n.toLowerCase() });
     save(); ensureNotes(g); teamFlow(g);
   }
   // A role's session for its turn: running already, reopened (it was closed), or started now (a role
   // starts only when the work first reaches it). With team.rest the other roles close meanwhile, so
   // only the role at work is open; each reopens with its conversation when the work comes back.
+  // A role's card: its name (short for a built-in role, whole for your own) and the team's.
+  const cardName = (g, role) => `${ROLE[role] && !g.team.names?.[role] ? roleOf(g, role).short : roleName(g, role)} · ${g.name}`;
   const roleCwd = (g) => g.team.cwd || d.loadMeta()[g.members[0]]?.cwd || d.HOMEDIR;
   async function startRole(g, role) {
     // The team runs on one account: the one its first role is on (a role started later, on its turn or after the
     // group was closed, joins it). With no role yet, the account chosen now applies (left to startSession).
     const meta = d.loadMeta(), first = g.members.find((m) => g.team.roles[m] && meta[m]);
     const env = first ? (meta[first].env?.CLAUDE_CONFIG_DIR ? meta[first].env : {}) : undefined;
-    const sid = await d.startSession(`${roleOf(g, role).short} · ${g.name}`, roleCwd(g), [], { team: { team: g.id, role }, env });
+    const sid = await d.startSession(cardName(g, role), roleCwd(g), [], { team: { team: g.id, role }, env });
     g.members.push(sid); g.team.roles[sid] = role;
     save();
     return sid;
@@ -640,7 +643,7 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
     const custom = {}, names = {}, briefs = {}, modes = {}, models = {}, oldModels = { ...(g.team.models || {}) };
     for (const x of rows) {
       if (ROLE[x.role]) { if (x.name !== ROLE[x.role].name) names[x.role] = x.name; if (x.job !== ROLE[x.role].job) briefs[x.role] = x.job; }
-      else custom[x.role] = { id: x.role, name: x.name, short: x.name.slice(0, 12), as: x.name.toLowerCase(), edits: x.edits === 'none' ? 'none' : 'all', job: x.job, custom: true };
+      else custom[x.role] = { id: x.role, name: x.name, short: x.name, as: x.name.toLowerCase(), edits: x.edits === 'none' ? 'none' : 'all', job: x.job, custom: true };
       modes[x.role] = MODE_OK.has(x.mode) ? x.mode : defaultMode(x.role);
       if (x.model) models[x.role] = x.model;
     }
@@ -666,7 +669,12 @@ Hand-offs are short: ${g.team.pipeline ? 'each problem is one line (FIX f3 | for
       // a running role whose model changed switches now (back to the default model: from its next start)
       for (const [sid, role] of Object.entries(roles)) {
         if (!models[role] || (models[role] === oldModels[role] && before.roles[sid] === role) || !(await live(sid))) continue;
-        sendWhenReady(d, sid, `/model ${models[role]}`, { wait: GOAL_WAIT, stillWanted: () => groups[g.id]?.team?.models?.[role] === models[role] && groups[g.id]?.team?.roles[sid] === role });
+        const wanted = () => groups[g.id]?.team?.models?.[role] === models[role] && groups[g.id]?.team?.roles[sid] === role;
+        (async () => { // through Claude's picker, for this session only; busy just then: wait and try again
+          for (let i = 0; i < 5 && await whenReady(d, sid, { wait: GOAL_WAIT, stillWanted: wanted }); i++) {
+            try { await d.switchModel(sid, models[role]); return; } catch (e) { if (i === 4) console.error('team edit, model:', e.message); }
+          }
+        })();
       }
       for (const [sid, role] of Object.entries(roles)) {
         const changed = before.roles[sid] !== role || before.names[role] !== roleName(g, role) || before.jobs[role] !== ((ROLE[role] && g.team.briefs?.[role]) || roleOf(g, role).job);

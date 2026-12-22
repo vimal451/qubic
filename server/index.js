@@ -18,7 +18,7 @@ import { mountVersion, MY_BRANCH } from './version.js';
 import { mountMods } from './mods.js';
 import { mountAccounts } from './accounts.js';
 import { geminiPrompt, geminiCommand } from './agents.js';
-import { sendWhenReady } from './firstmessage.js';
+import { sendWhenReady, hasInputBox } from './firstmessage.js';
 import { mountShare } from './share.js';
 import { sameFileClashes } from './samefile.js';
 import { newTasks, taskLine, progressOf } from './progress.js';
@@ -164,7 +164,7 @@ async function pollPane(id) {
     paneState.set(id, {
       hash,
       changedAt: !prev || prev.hash !== hash ? Date.now() : prev.changedAt,
-      tail, mode, bg: parseBackground(lines.slice(-12)), escAt: prev?.escAt || 0,
+      tail, full: lines.slice(-70).join('\n'), mode, bg: parseBackground(lines.slice(-12)), escAt: prev?.escAt || 0,
     });
   } catch { paneState.delete(id); }
 }
@@ -187,11 +187,26 @@ function isPrompt(tail) {
   return /\(y\/n\)\s*$/i.test(lines[lines.length - 1] || '');
 }
 
+// A panel Claude opened over its input box (/status, /usage, /config, /help, /mcp…): a footer that says Esc
+// closes it, and no input box. Anything typed now goes into the panel, so it counts as waiting for you.
+const PANEL_FOOT = /\besc to (close|go back|exit|dismiss|return)\b/i;
+function isPanel(tail) {
+  const lines = tail.split('\n').filter((l) => l.trim());
+  return lines.slice(-3).some((l) => PANEL_FOOT.test(l)) && !hasInputBox(askedText(tail)); // (an older box can still be above the panel)
+}
+const panelOpen = (id) => { const p = paneState.get(id); return !!p && !driving(id) && agentOf.get(id) !== 'gemini' && isPanel(p.tail); };
+// What to show of a question or panel: from the line Claude draws above it, without the conversation before it.
+function askedText(tail) {
+  const lines = tail.split('\n'), i = lines.findLastIndex((l) => /^\s*▔{20,}\s*$/.test(l));
+  return i >= 0 && lines.slice(i + 1).some((l) => l.trim()) ? lines.slice(i + 1).join('\n') : tail;
+}
+
 function deriveStatus(id) {
   const p = paneState.get(id);
   if (!p) return 'idle';
   if (driving(id)) return 'working';
   if (agentOf.get(id) === 'gemini' ? geminiPrompt(p.tail) : isPrompt(p.tail)) return 'waiting';
+  if (panelOpen(id)) return 'waiting';
   // Right after you press Interrupt, Claude drops "esc to interrupt" from its footer as soon as it has stopped,
   // but the screen still changes for a moment ("Interrupted…"), which would read as "working" for another
   // couple of seconds. Trust the footer in that window.
@@ -682,7 +697,8 @@ async function buildState() {
       bg: alive ? paneState.get(id)?.bg || null : null,
       mode: alive ? paneState.get(id)?.mode || 'default' : null,
       saver: m.saver || 'off',
-      prompt: alive && deriveStatus(id) === 'waiting' ? paneState.get(id)?.tail || null : null,
+      prompt: alive && deriveStatus(id) === 'waiting' ? askedText((panelOpen(id) ? paneState.get(id)?.full : paneState.get(id)?.tail) || '') || null : null, // a panel can be taller than a question
+      panel: alive && panelOpen(id), // that prompt is a panel to read and close, not a question
       branch: await branchOf(d.workspace?.current_dir || m.cwd),
       model: d.model?.display_name || null,
       effort: d.effort?.level || null,
@@ -713,9 +729,13 @@ async function buildState() {
 const app = express();
 app.disable('x-powered-by');
 // Small bodies everywhere, except chat messages, which can be long pastes.
-const SEND_PATH = /^\/api\/(sessions\/[^/]+\/send|flows\/[^/]+|lab\/notebook|groups\/[^/]+\/notes)$/; // long messages, whole flow graphs and team notes (a long-running team's notes grow past 10 KB)
+// Long messages, whole flow graphs, team notes (they grow past 10 KB) and teams (up to 12 roles, 2000 characters each).
+const SEND_PATH = /^\/api\/(sessions\/[^/]+\/send|flows\/[^/]+|lab\/notebook|groups\/[^/]+\/(notes|team|team\/edit)|teams|teams\/design)$/;
 const jsonSmall = express.json({ limit: '10kb' }), jsonBig = express.json({ limit: '1mb' });
-app.use((req, res, next) => (SEND_PATH.test(req.path) ? jsonBig : jsonSmall)(req, res, next));
+app.use((req, res, next) => (SEND_PATH.test(req.path) ? jsonBig : jsonSmall)(req, res, (e) => {
+  if (e?.type === 'entity.too.large') return res.status(413).json({ error: 'That is too long to send. Shorten the text and try again.' });
+  next(e);
+}));
 
 // Block DNS-rebinding and cross-site requests: this server can run shell commands.
 const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
@@ -976,7 +996,7 @@ function pasteText(id, text) {
   }).then(() => tmux('paste-buffer', '-p', '-d', '-b', buf, '-t', id)); // bracketed paste, then delete buffer
 }
 
-const KEYS = { enter: 'Enter', escape: 'Escape', up: 'Up', down: 'Down', tab: 'Tab', 'shift-tab': 'BTab' };
+const KEYS = { enter: 'Enter', escape: 'Escape', up: 'Up', down: 'Down', left: 'Left', right: 'Right', tab: 'Tab', 'shift-tab': 'BTab' };
 
 app.get('/api/sessions/:id/messages', (req, res) => {
   const { id } = req.params;
@@ -1053,6 +1073,12 @@ function withSendLock(id, fn) {
 function sendToSession(id, text, decline = false) {
   return withSendLock(id, async () => {
     await pollPane(id); // fresh look: the cached state can be a second old
+    for (let i = 0; i < 4 && panelOpen(id); i++) { // a panel (/status…) would swallow the message: close it first
+      await tmux('send-keys', '-t', id, 'Escape');
+      await sleep(400);
+      await pollPane(id);
+    }
+    if (panelOpen(id)) return { code: 409, error: 'Claude has a panel open. Close it in the Terminal tab, then send again.', waiting: true };
     if (deriveStatus(id) === 'waiting') {
       if (!decline) return { code: 409, error: 'Claude is waiting for your answer. Use Confirm or Decline, or decline it and send this message instead.', waiting: true };
       await tmux('send-keys', '-t', id, 'Escape'); // "chat instead": dismiss the question first
@@ -1345,17 +1371,14 @@ app.post('/api/sessions/:id/index/use', async (req, res) => {
 // so the user's saved default is never touched).
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MODEL_WORDS = { default: 'default', opus: 'opus', sonnet: 'sonnet', fable: 'fable', haiku: 'haiku' };
-app.post('/api/sessions/:id/model', async (req, res) => {
-  const { id } = req.params;
-  const model = MODEL_WORDS[req.body?.model];
-  const effort = req.body?.effort == null ? null : String(req.body.effort);
-  if (!ID_RE.test(id) || !model || (effort && !EFFORTS.includes(effort))) return res.status(400).json({ error: 'bad request' });
+// Used by the chat's model menu and by Edit team. Throws with .code for the reply.
+async function switchModel(id, model, effort = null) {
   const cap = async () => (await tmux('capture-pane', '-p', '-t', id)).stdout;
   let opened = false;
   try {
-    if (!loadMeta()[id] || !(await liveSessions()).has(id)) return res.status(404).json({ error: 'Session is not running.' });
+    if (!loadMeta()[id] || !(await liveSessions()).has(id)) throw Object.assign(new Error('Session is not running.'), { code: 404 });
     await pollPane(id);
-    if (deriveStatus(id) !== 'idle') return res.status(409).json({ error: 'Wait until Claude is idle, then try again.' });
+    if (deriveStatus(id) !== 'idle') throw Object.assign(new Error('Wait until Claude is idle, then try again.'), { code: 409 });
     qubicBusy.set(id, Date.now() + 20000);
     await withSendLock(id, async () => {
       await tmux('send-keys', '-t', id, '-l', '/model');
@@ -1364,11 +1387,11 @@ app.post('/api/sessions/:id/model', async (req, res) => {
       opened = true;
       let screen = '';
       for (let i = 0; i < 12; i++) { await sleep(250); screen = await cap(); if (/Select model/.test(screen)) break; }
-      if (!/Select model/.test(screen)) throw Object.assign(new Error('Claude did not open its model picker.'), { code: 'picker' });
+      if (!/Select model/.test(screen)) throw Object.assign(new Error('Claude did not open its model picker.'), { code: 409 });
       const rows = [...screen.matchAll(/^\s*(❯)?\s*(\d)\.\s+(\S+)/gm)].map((m) => ({ cur: !!m[1], name: m[3].toLowerCase() }));
       const want = rows.findIndex((r) => r.name.startsWith(model));
       const from = rows.findIndex((r) => r.cur);
-      if (want < 0 || from < 0) throw Object.assign(new Error('That model is not in the picker for this account.'), { code: 'picker' });
+      if (want < 0 || from < 0) throw Object.assign(new Error('That model is not in the picker for this account.'), { code: 409 });
       const d = want - from;
       for (let i = 0; i < Math.abs(d); i++) { await tmux('send-keys', '-t', id, d > 0 ? 'Down' : 'Up'); await sleep(90); }
       if (effort) {
@@ -1381,15 +1404,34 @@ app.post('/api/sessions/:id/model', async (req, res) => {
       }
       await sleep(200);
       await tmux('send-keys', '-t', id, 's');
+      // In a conversation that has started, Claude asks "Switch model?" (it reads the history again). You
+      // already chose, so answer Yes: it is the highlighted first option.
+      for (let i = 0; i < 16; i++) {
+        await sleep(250);
+        screen = (await cap()).trimEnd().split('\n').slice(-14).join('\n');
+        if (/Switch model\?/.test(screen)) {
+          if (!/❯\s*1\.\s*Yes/.test(screen)) throw Object.assign(new Error('Claude asked something unexpected about the switch. Answer it in the Terminal tab.'), { code: 409 });
+          await tmux('send-keys', '-t', id, 'Enter');
+          break;
+        }
+        if (i >= 3 && hasInputBox(screen)) break; // nothing asked: it switched
+      }
       opened = false;
     });
     setTimeout(() => qubicBusy.delete(id), 1500); // let the screen settle before it counts as a question again
-    res.json({ ok: true });
   } catch (e) {
     qubicBusy.delete(id);
     if (opened) { try { await tmux('send-keys', '-t', id, 'Escape'); await sleep(150); await tmux('send-keys', '-t', id, 'Escape'); } catch { /* gone */ } }
-    res.status(e.code === 'picker' ? 409 : 500).json({ error: e.code === 'picker' ? e.message : String(e.stderr || e.message || e) });
+    throw e;
   }
+}
+app.post('/api/sessions/:id/model', async (req, res) => {
+  const { id } = req.params;
+  const model = MODEL_WORDS[req.body?.model];
+  const effort = req.body?.effort == null ? null : String(req.body.effort);
+  if (!ID_RE.test(id) || !model || (effort && !EFFORTS.includes(effort))) return res.status(400).json({ error: 'bad request' });
+  try { await switchModel(id, model, effort); res.json({ ok: true }); }
+  catch (e) { res.status(Number.isInteger(e.code) && e.code >= 400 ? e.code : 500).json({ error: String(e.stderr || e.message || e) }); }
 });
 
 // The text sitting in Claude's own input box (between the two horizontal rules), or '' when it is empty
@@ -1509,6 +1551,23 @@ const runGit = (root, args, max = 8 << 20) =>
 async function repoRoot(cwd) {
   try { return (await runGit(cwd, ['rev-parse', '--show-toplevel'], 1 << 16)).trim() || null; } catch { return null; }
 }
+// A new file has no git numbers: every line in it is an added one. Counted again only when the file changes.
+const newLines = new Map(); // path -> { key, add, binary }
+function countNew(abs) {
+  try {
+    const st = fs.lstatSync(abs);
+    if (!st.isFile() || st.size > 2 * 1024 * 1024) return {};
+    const key = `${st.mtimeMs}:${st.size}`, hit = newLines.get(abs);
+    if (hit?.key === key) return hit;
+    const buf = fs.readFileSync(abs), binary = buf.includes(0);
+    let add = 0;
+    if (!binary && buf.length) { for (const b of buf) if (b === 10) add++; if (buf[buf.length - 1] !== 10) add++; }
+    if (newLines.size > 2000) newLines.clear();
+    const rec = { key, add, binary };
+    newLines.set(abs, rec);
+    return rec;
+  } catch { return {}; }
+}
 async function changedFiles(root) {
   let hasHead = true;
   try { await runGit(root, ['rev-parse', '--verify', '-q', 'HEAD'], 1 << 16); } catch { hasHead = false; }
@@ -1533,6 +1592,7 @@ async function changedFiles(root) {
         if (f) { f.add = m[1] === '-' ? 0 : +m[1]; f.del = m[2] === '-' ? 0 : +m[2]; f.binary = m[1] === '-'; }
       }
     } catch { /* stats are optional */ }
+    for (const f of files.filter((x) => x.untracked).slice(0, 300)) { const n = countNew(path.join(root, f.path)); f.add = n.add || 0; if (n.binary) f.binary = true; }
   }
   return { base, files };
 }
@@ -1886,6 +1946,8 @@ mountAccounts(app, {
     defaultEnv: (fn) => { defaultEnvFn = typeof fn === 'function' ? fn : null; },
     accountLaunch: (fn) => { accountLaunchFn = typeof fn === 'function' ? fn : null; },
     handoff: (id) => handoffOf(id),
+    // the id of the conversation a chat can continue: only one that is really on disk
+    conversation: (id) => { const m = loadMeta()[id]; return m ? [readSnapshot(id)?.data?.session_id, m.sessionId].find((sid) => sid && findTranscript(m.cwd, sid)) || null : null; },
     sendWhenReady: (id, text) => sendWhenReady({ liveSessions, loadMeta, pollPane, deriveStatus, paneTail: (x) => paneState.get(x)?.tail || '', sendToSession }, id, text),
   },
 });
@@ -1898,7 +1960,7 @@ lab = mountLab(app, {
 groups = mountGroups(app, {
   // deriveStatus as the card shows it: background work counts as working, so a message waits for it
   HOME, HOMEDIR: os.homedir(), SETTINGS_FILE, loadMeta, liveSessions, pollPane, deriveStatus: statusOf, sendToSession, startSession,
-  closeSession, resumeSession, flows: flows.team, limits: currentLimits, teamsOn,
+  closeSession, resumeSession, switchModel, flows: flows.team, limits: currentLimits, teamsOn,
   updateMeta: (fn) => { const meta = loadMeta(); fn(meta); saveMeta(meta); },
   paneTail: (id) => paneState.get(id)?.tail || '',
 });
