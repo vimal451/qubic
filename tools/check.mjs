@@ -463,21 +463,38 @@ async function checkScreens(page, mock, daily, out) {
     assert(many.cards.length === 3 && /now/.test(many.cards[0]) && /Developer1\/3 · working/.test(many.cards[0]) && /QAno checklist yet/.test(many.cards[1]) && /Reviewer3\/3/.test(many.cards[2]), `several agents: ${JSON.stringify(many.cards)}`);
     assert(many.same, 'the same data redrew the checklist');
     assert(/Flow.*33%.*1 of 3 tasks/.test(strip.replace(/\s+/g, ' ')), `the strip says "${strip}"`);
-    // the rows: the whole flow and the block running now; with no task lists the finished steps; nothing with no steps
+    // the rows: a team counts the steps it always goes through (not its optional fix-and-retry ones) and shows 100% once finished;
+    // a plain flow counts its sessions' tasks; the block running now has its own bar; nothing with no steps
     const rows = JSON.parse(await page.js(`JSON.stringify((() => {
       const P = { a: { done: 2, total: 4, current: 'Writing the page' }, b: { done: 1, total: 6, current: null } };
       const sid = (n) => n.s, name = (id) => 'Session ' + id, node = (s, state, label) => ({ type: 'prompt', s, label, st: { state } });
       const run = { active: true }, prog = (id) => P[id];
+      // a team shaped like a real one: Producer, then a check whose first output goes on and whose others go to an optional fix
+      const team = (state, runState, st) => {
+        const n = (id, type, label, stt, cfg) => ({ id, type, label, s: id, st: { state: stt }, cfg: cfg || {} });
+        const sig = { mode: 'signal', options: ['OK', 'FIX'] };
+        return {
+          team: { state }, run: runState,
+          nodes: [n('p1', 'prompt', 'Producer', st[0]), n('s1', 'check', 'Producer signal', st[0], sig), n('p2', 'prompt', 'Developer', st[1]), n('s2', 'check', 'Developer signal', st[1], sig), n('f1', 'prompt', 'Developer fix', st[2]), n('s3', 'check', 'Fix signal', st[2], sig), n('end', 'alert', 'Team finished', st[3])],
+          edges: [{ from: 'p1', to: 's1', port: 'ok' }, { from: 's1', to: 'p2', port: 'c0' }, { from: 'p2', to: 's2', port: 'ok' }, { from: 's2', to: 'end', port: 'c0' }, { from: 's2', to: 'f1', port: 'c1' }, { from: 'f1', to: 's3', port: 'ok' }, { from: 's3', to: 'p2', port: 'c0', loop: true }],
+        };
+      };
       return [
-        flowProgRows({ team: true, run, nodes: [node('a', 'running', 'Developer'), node('b', 'pending', 'QA')] }, prog, sid, name),
+        flowProgRows({ team: { state: null }, run, nodes: [node('a', 'running', 'Developer'), node('b', 'pending', 'QA')], edges: [] }, prog, sid, name),
         flowProgRows({ team: false, run, nodes: [node('c', 'done'), node('d', 'running'), node('e', 'pending')] }, prog, sid, name),
         flowProgRows({ team: false, run: {}, nodes: [] }, prog, sid, name),
+        flowProgRows(team('done', { endedAt: 1 }, ['done', 'done', 'skipped', 'done']), () => null, sid, name),
+        flowProgRows(team(null, { active: true }, ['done', 'running', 'pending', 'pending']), () => null, sid, name),
+        flowProgRows(team(null, { endedAt: 1 }, ['done', 'done', 'done', 'pending']), () => null, sid, name),
       ];
     })())`));
-    assert(rows[0].length === 2 && rows[0][0].label === 'Team' && rows[0][0].pct === 30 && /3 of 10 tasks/.test(rows[0][0].text), `team row: ${JSON.stringify(rows[0])}`);
+    assert(rows[0].length === 2 && rows[0][0].label === 'Team' && rows[0][0].pct === 0 && /0 of 2 steps · 3 of 10 tasks/.test(rows[0][0].text), `team row: ${JSON.stringify(rows[0])}`);
     assert(rows[0][1].label === 'Developer' && rows[0][1].pct === 50 && /Writing the page/.test(rows[0][1].text) && rows[0][1].now, `running row: ${JSON.stringify(rows[0][1])}`);
     assert(rows[1].length === 1 && rows[1][0].label === 'Run' && rows[1][0].pct === 33 && rows[1][0].text === '1 of 3 steps', `no task lists: ${JSON.stringify(rows[1])}`);
     assert(rows[2].length === 0, 'an empty flow shows a row');
+    assert(rows[3].length === 1 && rows[3][0].pct === 100 && /Finished/.test(rows[3][0].text), `a finished team whose optional fix never ran: ${JSON.stringify(rows[3])}`);
+    assert(rows[4][0].pct === 50 && rows[4][0].text === '1 of 2 steps', `a team at its second step (the optional fix is not counted): ${JSON.stringify(rows[4])}`);
+    assert(rows[5][0].pct === 100 && rows[5][0].text === '2 of 2 steps', `both required steps done, the optional fix done too: ${JSON.stringify(rows[5])}`);
     await page.js("prefs.set('taskProgress', false); lastKey = ''; render()");
     await page.js("document.getElementById('tabChat').click()");
     await page.waitFor("/context \\d+%/.test(document.getElementById('sMeta')?.textContent || '')", 'the context back in the chat header when it is turned off');

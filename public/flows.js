@@ -279,13 +279,38 @@
 
   // Progress strip: the whole flow's percentage (the tasks its sessions have done, out of all their tasks; with no
   // task lists yet, the steps that finished) and, beside it, the session that is working now.
+  // The blocks the flow always goes through. A block reached only through a check's other outputs (a fix-and-retry
+  // branch, BLOCKED), or only from such a block, is optional: it runs only when something goes wrong.
+  function requiredIds(flow) {
+    const byId = new Map(flow.nodes.map((n) => [n.id, n]));
+    const edges = (flow.edges || []).filter((e) => !e.loop);
+    const hasIn = new Set(edges.map((e) => e.to));
+    const main = (e) => { const from = byId.get(e.from); return !!from && (picks(from) ? e.port === 'c0' : e.port === 'ok'); };
+    const req = new Set(), todo = flow.nodes.filter((n) => !hasIn.has(n.id)).map((n) => n.id);
+    while (todo.length) {
+      const id = todo.pop();
+      if (req.has(id)) continue;
+      req.add(id);
+      for (const e of edges) if (e.from === id && main(e)) todo.push(e.to);
+    }
+    return req;
+  }
   // The rows, from the flow, a session's task list (id -> progress) and each block's session (block -> id).
+  // A team's overall number is how many of its required steps are done (100% once it has finished); a plain flow's
+  // is the share of its sessions' tasks.
   function progRows(flow, prog, sidOf, nameOf) {
     const steps = flow.nodes.filter((n) => n.type === 'prompt' || n.type === 'chat');
     let done = 0, total = 0;
     for (const id of new Set(steps.map(sidOf).filter(Boolean))) { const p = prog(id); if (p) { done += p.done; total += p.total; } }
+    const tasks = total ? ` · ${done} of ${total} tasks` : '';
     const rows = [];
-    if (total) rows.push({ label: flow.team ? 'Team' : 'Flow', pct: Math.round((done / total) * 100), text: `${done} of ${total} tasks` });
+    if (flow.team) {
+      const req = requiredIds(flow), must = steps.filter((n) => req.has(n.id));
+      const d = must.filter((n) => n.st?.state === 'done').length;
+      if (flow.team.state === 'done') rows.push({ label: 'Team', pct: 100, text: `Finished${tasks}` });
+      else if (must.length && (flow.run.active || flow.run.endedAt || d)) rows.push({ label: 'Team', pct: Math.round((d / must.length) * 100), text: `${d} of ${must.length} steps${tasks}` });
+      else if (total) rows.push({ label: 'Team', pct: Math.round((done / total) * 100), text: `${done} of ${total} tasks` });
+    } else if (total) rows.push({ label: 'Flow', pct: Math.round((done / total) * 100), text: `${done} of ${total} tasks` });
     else if (steps.length && (flow.run.active || flow.run.endedAt)) {
       const d = steps.filter((n) => n.st?.state === 'done').length;
       rows.push({ label: 'Run', pct: Math.round((d / steps.length) * 100), text: `${d} of ${steps.length} steps` });
