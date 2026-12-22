@@ -2,7 +2,9 @@
 // what happens to your work. Each step is a bug that was found by hand. Runs on its own sandbox, which it changes freely.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { startMock, sleep } from './mock.mjs';
+import { openedIn } from '../server/background.js';
 
 export async function checkUse({ step, assert, page, out, openHome, cleanups }) {
   const mock = await startMock({ isDefault: true });
@@ -185,6 +187,49 @@ export async function checkUse({ step, assert, page, out, openHome, cleanups }) 
     clean();
   });
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  await step('a terminal connected to a conversation in the background (/resume) shows that one: chat, status, Fork and Resume; back on its own, its own', async () => {
+    const line = (o) => `${JSON.stringify(o)}\n`;
+    const opened = line({ type: 'system', subtype: 'local_command', content: '<local-command-stdout>Opening "Fix "it"", running in the background (abcd1234)</local-command-stdout>' });
+    const said = line({ type: 'user', message: { role: 'user', content: 'hi' } });
+    assert(openedIn(said + opened + line({ type: 'continued-in' })) === 'abcd1234', 'the opened conversation was not found');
+    assert(openedIn(opened + said) === null, 'a conversation left again still counts');
+    assert(openedIn(line({ type: 'user', message: { role: 'user', content: JSON.parse(opened).content } })) === null, 'a message that quotes the line counts');
+    await page.js('goHome()');
+    const bgId = 'abcd1234-1111-4222-8333-444455556666', cfg = path.join(mock.home, '.claude');
+    const { sessionId: ownId, cwd } = JSON.parse(fs.readFileSync(path.join(mock.data, 'sessions.json'), 'utf8')).sdemo003;
+    const dir = path.join(cfg, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+    const pid = Number(mock.tmux('display', '-p', '-t', 'sdemo003', '#{pane_pid}').trim()), record = path.join(cfg, 'sessions', `${pid}.json`);
+    const put = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); };
+    put(path.join(dir, `${bgId}.jsonl`), ['user', 'assistant'].map((type, i) => line({ type, uuid: `bg${i}`, sessionId: bgId, cwd, timestamp: new Date().toISOString(), message: { role: type, content: [{ type: 'text', text: i ? 'PAPAYA from the background' : 'Say papaya' }] } })).join(''));
+    put(path.join(cfg, 'jobs', 'abcd1234', 'state.json'), JSON.stringify({ sessionId: bgId }));
+    // Claude reports a background conversation's status without a Qubic session id
+    execFileSync('bash', [new URL('../bin/dash-statusline.sh', import.meta.url).pathname], { env: { PATH: process.env.PATH, HOME: mock.home }, input: JSON.stringify({ session_id: bgId, model: { display_name: 'Opus 5.6' }, cost: { total_cost_usd: 7.25 }, context_window: { used_percentage: 44, context_window_size: 200000 } }) });
+    fs.appendFileSync(path.join(dir, `${ownId}.jsonl`), opened);
+    put(record, JSON.stringify({ pid, sessionId: ownId, tmux: 'sdemo003:@0.%0', parkedJobId: 'ffff0000' }));
+    const msgs = async () => (await call('GET', '/api/sessions/sdemo003/messages')).body;
+    const m = await msgs();
+    assert(m.sessionId === bgId && m.entries.some((e) => /PAPAYA/.test(e.text)), `the chat reads ${m.sessionId}: ${JSON.stringify(m.entries).slice(0, 200)}`);
+    const s = await session('sdemo003');
+    assert(s.contextPct === 44 && s.cost === 7.25 && s.model === 'Opus 5.6', `the card shows ${s.contextPct}%, $${s.cost}, ${s.model}`);
+    await page.js("openSession('sdemo003'); document.getElementById('tabChat').click()");
+    await page.waitFor("/PAPAYA from the background/.test(document.getElementById('msgs').textContent)", 'the background conversation in the chat');
+    // back on its own conversation: the open chat follows
+    put(record, JSON.stringify({ pid, sessionId: ownId, tmux: 'sdemo003:@0.%0' }));
+    assert((await msgs()).sessionId === ownId, 'it did not go back to its own conversation');
+    await page.waitFor("!/PAPAYA/.test(document.getElementById('msgs').textContent) && /capital letters/.test(document.getElementById('msgs').textContent)", 'its own conversation in the chat');
+    put(record, JSON.stringify({ pid, sessionId: ownId, tmux: 'sdemo003:@0.%0', parkedJobId: 'ffff0000' }));
+    const args = (id) => { try { return fs.readFileSync(path.join(mock.dir, 'runs', `${id}.args`), 'utf8').split('\n'); } catch { return []; } };
+    const fork = (await call('POST', '/api/sessions/sdemo003/fork')).body.id;
+    await until('the fork to start', () => args(fork).length > 2);
+    assert(args(fork)[args(fork).indexOf('--resume') + 1] === bgId, 'Fork copied the empty conversation');
+    await call('DELETE', '/api/sessions/sdemo003');
+    assert((await call('POST', '/api/sessions/sdemo003/resume')).status === 200, 'it did not resume');
+    await until('it to start again', () => args('sdemo003').includes('--resume'));
+    assert(args('sdemo003')[args('sdemo003').indexOf('--resume') + 1] === bgId, 'Resume opened the empty conversation');
+    assert((await msgs()).sessionId === bgId, 'after Resume the chat shows another conversation');
+    clean();
+  });
+
   await page.goto('about:blank'); // nothing asks the sandbox for its state once it is gone
   await sleep(300);
   page.takeProblems();

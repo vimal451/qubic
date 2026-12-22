@@ -24,6 +24,7 @@ import { sameFileClashes } from './samefile.js';
 import { newTasks, taskLine, progressOf } from './progress.js';
 import { parseSuggestion } from './suggest.js';
 import { mountGroups } from './groups.js';
+import { terminalRecord, shownInstead } from './background.js';
 import { outdated } from '../bin/qubic-deps.mjs';
 import { ensureSpawnHelpers } from '../bin/qubic-pty.mjs';
 import { projectRoot, indexFile, indexStatus, loadIndex, graphData, fileInfo } from './indexer.js';
@@ -119,10 +120,14 @@ async function canStartIn(cwd) {
   finally { await tmux('kill-session', '-t', id).catch(() => {}); }
 }
 
+const panePid = new Map(); // running session id -> the process in its terminal
 async function liveSessions() {
   try {
-    const { stdout } = await tmux('list-sessions', '-F', '#{session_name}');
-    return new Set(stdout.split('\n').filter(Boolean));
+    const { stdout } = await tmux('list-sessions', '-F', '#{session_name} #{pane_pid}');
+    const rows = stdout.split('\n').filter(Boolean).map((l) => l.split(' '));
+    panePid.clear();
+    for (const [id, pid] of rows) panePid.set(id, Number(pid));
+    return new Set(rows.map(([id]) => id));
   } catch { return new Set(); }
 }
 
@@ -227,6 +232,22 @@ function readSnapshot(id) {
     const st = fs.statSync(f);
     return { data: JSON.parse(fs.readFileSync(f, 'utf8')), updatedAt: st.mtimeMs };
   } catch { return null; }
+}
+
+// The conversation a session shows. Usually its own (m.sessionId); a terminal connected to a conversation that
+// runs in the background shows that one (see background.js).
+const configOf = (m) => m.env?.CLAUDE_CONFIG_DIR || path.dirname(PROJECTS);
+function convoOf(id, m = loadMeta()[id]) {
+  if (!m || m.agent === 'gemini') return m?.sessionId || null;
+  const rec = terminalRecord(configOf(m), panePid.get(id), id);
+  const own = m.sessionId || rec?.sessionId || null;
+  return (own && shownInstead(configOf(m), findTranscript(m.cwd, own), rec)) || own;
+}
+// The status Claude last reported for that conversation. A background one reports without a Qubic session id,
+// so bin/dash-statusline.sh saves it under its own.
+function snapshotOf(id, convo) {
+  const own = readSnapshot(id);
+  return (convo && own?.data?.session_id !== convo && readSnapshot(`bg-${convo}`)) || (convo && own?.data?.session_id && own.data.session_id !== convo ? null : own);
 }
 
 const branchCache = new Map(); // cwd -> { at, value, pending }
@@ -654,20 +675,20 @@ async function buildState() {
     const m = meta[id];
     if (m.agent === 'gemini') agentOf.set(id, 'gemini');
     const alive = live.has(id);
-    const snap = readSnapshot(id);
-    const d = snap?.data || {};
-    if (d.rate_limits && snap) noteLimits(m, snap.updatedAt, d.rate_limits);
-    if (d.session_id && UUID_RE.test(d.session_id) && meta[id].sessionId !== d.session_id) {
-      m.sessionId = d.session_id; // remember the conversation so it can be resumed later
+    const own = readSnapshot(id)?.data?.session_id || (!m.sessionId && alive && m.agent !== 'gemini' && terminalRecord(configOf(m), panePid.get(id), id)?.sessionId);
+    if (own && UUID_RE.test(own) && m.sessionId !== own) {
+      m.sessionId = own; // remember the conversation so it can be resumed later
       metaDirty = true;
     }
+    const convo = convoOf(id, m), snap = snapshotOf(id, convo), d = snap?.data || {};
+    if (d.rate_limits && snap) noteLimits(m, snap.updatedAt, d.rate_limits);
     if (!alive || m.closedAt) {
       recent.push({
         id, name: m.name, color: m.color || null, cwd: m.cwd,
         closedAt: m.closedAt || snap?.updatedAt || m.createdAt,
         group: groups?.markOf(id, m.team) || null,
         resumable: !!m.sessionId,
-        activeMs: timesFor(m.sessionId ? findTranscript(m.cwd, m.sessionId) : null).activeMs,
+        activeMs: timesFor(convo ? findTranscript(m.cwd, convo) : null).activeMs,
         model: d.model?.display_name || null,
         contextPct: d.context_window?.used_percentage ?? null,
       });
@@ -676,7 +697,7 @@ async function buildState() {
     if (d.rate_limits && (!limits || snap.updatedAt > limits.at)) {
       limits = { at: snap.updatedAt, five: d.rate_limits.five_hour, seven: d.rate_limits.seven_day };
     }
-    const tf = m.sessionId ? findTranscript(m.cwd, m.sessionId) : null;
+    const tf = convo ? findTranscript(m.cwd, convo) : null;
     if (tf) conversationStats(tf); // warm in the background so the info drawer opens instantly
     touchedBy.push({ id, name: m.name, cwd: m.cwd, touched: tf ? convoCache.get(tf)?.data?.touched : null });
     sessions.push({
@@ -858,8 +879,9 @@ async function resumeSession(id) {
   if (!m) throw Object.assign(new Error('Unknown session.'), { code: 404 });
   if ((await liveSessions()).has(id)) return id; // already running
   if (!fs.existsSync(m.cwd)) throw Object.assign(new Error(`Folder no longer exists: ${m.cwd}`), { code: 400 });
-  const args = m.agent !== 'gemini' && m.sessionId && UUID_RE.test(m.sessionId) ? ['--resume', m.sessionId] : []; // Gemini has no conversation to resume
-  await startSession(m.name, m.cwd, args, { reuseId: id, sessionId: m.sessionId });
+  const convo = convoOf(id, m); // a background conversation it showed: connect to that one again
+  const args = m.agent !== 'gemini' && convo && UUID_RE.test(convo) ? ['--resume', convo] : []; // Gemini has no conversation to resume
+  await startSession(m.name, m.cwd, args, { reuseId: id, sessionId: m.agent === 'gemini' ? m.sessionId : convo });
   return id;
 }
 app.post('/api/sessions/:id/resume', async (req, res) => {
@@ -944,8 +966,9 @@ async function handoffOf(id) {
   const m = loadMeta()[id];
   if (!m) return { from: 'Claude', text: '' };
   const cut = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
-  if (m.agent !== 'gemini' && m.sessionId) {
-    const f = findTranscript(m.cwd, m.sessionId);
+  const convo = convoOf(id, m);
+  if (m.agent !== 'gemini' && convo) {
+    const f = findTranscript(m.cwd, convo);
     if (f) {
       const lines = readTranscript(f, null).entries.filter((e) => e.k === 'user' || e.k === 'assistant' || e.k === 'tool').slice(-60)
         .map((e) => (e.k === 'tool' ? `[used ${e.name}: ${cut(e.summary || '', 120)}]` : `${e.k === 'user' ? 'User' : 'Claude'}: ${cut(String(e.text || '').trim(), 1500)}`));
@@ -1003,11 +1026,12 @@ app.get('/api/sessions/:id/messages', (req, res) => {
   if (!ID_RE.test(id)) return res.status(400).end();
   const m = loadMeta()[id];
   if (!m) return res.status(404).end();
-  if (!m.sessionId) return res.json({ sessionId: null, entries: [], offset: 0 });
-  const file = findTranscript(m.cwd, m.sessionId);
-  if (!file) return res.json({ sessionId: m.sessionId, entries: [], offset: 0 });
+  const sessionId = convoOf(id, m);
+  if (!sessionId) return res.json({ sessionId: null, entries: [], offset: 0 });
+  const file = findTranscript(m.cwd, sessionId);
+  if (!file) return res.json({ sessionId, entries: [], offset: 0 });
   const off = req.query.offset == null ? null : Math.max(0, Number(req.query.offset) || 0);
-  try { res.json({ sessionId: m.sessionId, ...readTranscript(file, off) }); }
+  try { res.json({ sessionId, ...readTranscript(file, off) }); }
   catch (e) { res.status(500).json({ error: String(e.message || e) }); }
 });
 
@@ -1020,12 +1044,12 @@ app.get('/api/sessions/:id/info', async (req, res) => {
     if (!ID_RE.test(id)) return res.status(400).end();
     const m = loadMeta()[id];
     if (!m) return res.status(404).end();
-    const file = m.sessionId ? findTranscript(m.cwd, m.sessionId) : null;
+    const convo = convoOf(id, m), file = convo ? findTranscript(m.cwd, convo) : null;
     const part = String(req.query.part || 'meta');
     const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
 
     if (part === 'meta') {
-      const snap = readSnapshot(id)?.data || {};
+      const snap = snapshotOf(id, convo)?.data || {};
       const root = (await git(m.cwd, 'rev-parse', '--show-toplevel')) || m.cwd;
       return res.json({
         root,
@@ -1111,7 +1135,7 @@ app.post('/api/sessions/:id/send', async (req, res) => {
 function sessionFile(id) {
   const m = loadMeta()[id];
   if (!m) return null;
-  const sid = m.sessionId || readSnapshot(id)?.data?.session_id;
+  const sid = convoOf(id, m) || readSnapshot(id)?.data?.session_id;
   return sid ? findTranscript(m.cwd, sid) : null;
 }
 const replyMark = (id) => { try { const f = sessionFile(id); return f ? fs.statSync(f).size : 0; } catch { return 0; } };
@@ -1198,9 +1222,10 @@ app.get('/api/sessions/:id/background', (req, res) => {
     const { id } = req.params;
     const m = ID_RE.test(id) ? loadMeta()[id] : null;
     if (!m) return res.status(404).json({ error: 'Unknown session.' });
-    if (!m.sessionId || !UUID_RE.test(m.sessionId)) return res.json({ tasks: [] });
+    const convo = convoOf(id, m);
+    if (!convo || !UUID_RE.test(convo)) return res.json({ tasks: [] });
     const bg = paneState.get(id)?.bg;
-    const dir = path.join(TASK_ROOT, path.basename(projectDirFor(m.cwd)), m.sessionId, 'tasks');
+    const dir = path.join(TASK_ROOT, path.basename(projectDirFor(m.cwd)), convo, 'tasks');
     let names = [];
     try { names = fs.readdirSync(dir).filter((n) => /^[\w-]+\.output$/.test(n)); } catch { return res.json({ tasks: [] }); }
     const files = names.map((n) => {
@@ -1646,6 +1671,10 @@ app.post('/api/sessions/:id/upload', express.raw({ type: () => true, limit: '15m
     res.json({ ok: true, path: file, name: raw });
   } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
 });
+// drop the saved status of background conversations not seen for a month
+try {
+  for (const f of fs.readdirSync(SNAP_DIR).filter((x) => x.startsWith('bg-'))) if (Date.now() - fs.statSync(path.join(SNAP_DIR, f)).mtimeMs > 30 * 864e5) fs.unlinkSync(path.join(SNAP_DIR, f));
+} catch { /* none yet */ }
 // drop uploads older than a week
 try {
   for (const d of fs.readdirSync(UPLOAD_DIR)) {
@@ -1834,9 +1863,10 @@ app.post('/api/sessions/:id/fork', async (req, res) => {
     const { id } = req.params;
     const m = ID_RE.test(id) ? loadMeta()[id] : null;
     if (!m) return res.status(404).json({ error: 'Unknown session.' });
-    if (!m.sessionId || !UUID_RE.test(m.sessionId)) return res.status(409).json({ error: 'This session has no conversation to fork yet.' });
+    const convo = convoOf(id, m);
+    if (!convo || !UUID_RE.test(convo)) return res.status(409).json({ error: 'This session has no conversation to fork yet.' });
     const name = `${m.name} (fork)`.slice(0, 40);
-    res.json({ id: await startSession(name, m.cwd, ['--resume', m.sessionId, '--fork-session']) });
+    res.json({ id: await startSession(name, m.cwd, ['--resume', convo, '--fork-session']) });
   } catch (e) { res.status(500).json({ error: String(e.stderr || e.message || e) }); }
 });
 
@@ -1947,7 +1977,7 @@ mountAccounts(app, {
     accountLaunch: (fn) => { accountLaunchFn = typeof fn === 'function' ? fn : null; },
     handoff: (id) => handoffOf(id),
     // the id of the conversation a chat can continue: only one that is really on disk
-    conversation: (id) => { const m = loadMeta()[id]; return m ? [readSnapshot(id)?.data?.session_id, m.sessionId].find((sid) => sid && findTranscript(m.cwd, sid)) || null : null; },
+    conversation: (id) => { const m = loadMeta()[id]; return m ? [convoOf(id, m), readSnapshot(id)?.data?.session_id, m.sessionId].find((sid) => sid && findTranscript(m.cwd, sid)) || null : null; },
     sendWhenReady: (id, text) => sendWhenReady({ liveSessions, loadMeta, pollPane, deriveStatus, paneTail: (x) => paneState.get(x)?.tail || '', sendToSession }, id, text),
   },
 });

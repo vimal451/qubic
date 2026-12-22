@@ -975,7 +975,7 @@ async function pollChat() {
     const j = await api('GET', `/api/sessions/${id}/messages${chat.offset != null ? `?offset=${chat.offset}` : ''}`);
     await animGate; // don't build the message DOM while the zoom is running
     if (id !== openId) return;
-    if (chat.sessionId && j.sessionId !== chat.sessionId) { // conversation changed (e.g. /clear): reload
+    if (chat.offset != null && j.sessionId !== chat.sessionId) { // conversation changed (/clear, or /resume to one in the background): reload
       const keep = chat.local;
       resetChat(); chat.local = keep; chat.sessionId = j.sessionId;
       return;
