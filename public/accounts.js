@@ -107,7 +107,7 @@
     if (a.kind === 'gemini') {
       const kb = q.el('button', 'ghost', a.signedIn ? 'Change key' : 'Set key'); kb.type = 'button';
       kb.onclick = async () => {
-        const v = prompt('Gemini API key (from Google AI Studio). It is kept in a private file on this computer.');
+        const v = await askText({ title: 'Gemini API key', text: 'From Google AI Studio. It is kept in a private file on this computer.', ok: 'Save', secret: true });
         if (!v || !v.trim()) return;
         try { await call('PUT', `/accounts/${encodeURIComponent(a.name)}`, { apiKey: v.trim() }); await load(); draw(s, d); }
         catch (e) { d.querySelector('.err').textContent = e.message; }
@@ -130,7 +130,7 @@
     {
       const rn = q.el('button', 'ghost', 'Rename'); rn.type = 'button';
       rn.onclick = async () => {
-        const v = prompt('Nickname for this account', a.label);
+        const v = await askText({ title: 'Nickname for this account', value: a.label, ok: 'Rename', max: 40 });
         if (!v || !v.trim()) return;
         try { await call('PUT', a.name ? `/accounts/${encodeURIComponent(a.name)}` : '/default', { label: v.trim() }); await load(); draw(s, d); }
         catch (e) { d.querySelector('.err').textContent = e.message; }
@@ -141,7 +141,7 @@
       const rm = q.el('button', 'ghost', 'Remove'); rm.type = 'button'; rm.disabled = a.sessions > 0;
       rm.title = a.sessions ? 'Chats are running on it' : 'Forget this login (its sign-in is deleted from this computer)';
       rm.onclick = async () => {
-        if (!confirm(`Remove the "${a.label}" account from Qubic? Its sign-in is deleted from this computer; the account itself is not touched.`)) return;
+        if (!await askUser({ title: `Remove “${a.label}” from Qubic?`, text: 'Its sign-in is deleted from this computer. The account itself is not touched.', ok: 'Remove', danger: true })) return;
         try { await call('DELETE', `/accounts/${encodeURIComponent(a.name)}`); await load(); draw(s, d); }
         catch (e) { d.querySelector('.err').textContent = e.message; }
       };
@@ -173,7 +173,7 @@
       shown = true;
       const open = q.el('button', 'solid', 'Open sign-in page'); open.type = 'button'; open.onclick = () => window.open(st.url, '_blank', 'noopener');
       const copy = q.el('button', 'ghost', 'Copy link'); copy.type = 'button';
-      copy.onclick = async () => { try { await navigator.clipboard.writeText(st.url); copy.textContent = 'Copied'; } catch { prompt('Copy this link', st.url); } };
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(st.url); copy.textContent = 'Copied'; } catch { askText({ title: 'Copy this link', value: st.url, ok: 'Done' }); } };
       const code = q.el('input'); code.placeholder = 'Code from the page, if it shows one'; code.autocomplete = 'off';
       const send = q.el('button', 'ghost', 'Submit code'); send.type = 'button';
       send.onclick = async () => { try { await call('POST', `/accounts/${encodeURIComponent(a.name)}/login/code`, { code: code.value }); code.value = ''; } catch (e) { err.textContent = e.message; } };
@@ -189,13 +189,13 @@
     const err = d.querySelector('.err'); err.textContent = '';
     try {
       const cross = s.agent === 'gemini';
-      if (cross && !force && !confirm(`Move this chat to ${a.label}? Gemini cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.`)) return;
-      await call('POST', '/switch', { id: s.id, account: a.name, force });
+      if (cross && !force && !await askUser({ title: `Move this chat to ${a.label}?`, text: 'Gemini cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.', ok: 'Move' })) return;
+      const r = await call('POST', '/switch', { id: s.id, account: a.name, force });
       d.close(); await load(); await refresh();
-      q.toast(cross ? `Handed over to ${a.label}.` : `Now on ${a.label}. The conversation continues.`);
+      q.toast(cross ? `Handed over to ${a.label}.` : r.fresh ? `Now on ${a.label}.` : `Now on ${a.label}. The conversation continues.`);
     } catch (e) {
       err.textContent = e.message;
-      if (e.busy && confirm(`${e.message}\n\nSwitch anyway? Claude is stopped and the conversation resumes on ${a.label}; anything it was doing is cut off.`)) doSwitch(s, a, d, true);
+      if (e.busy && await askUser({ title: 'Switch anyway?', text: `${e.message}\n\nClaude is stopped and the conversation resumes on ${a.label}. Anything it was doing is cut off.`, ok: 'Switch anyway' })) doSwitch(s, a, d, true);
     }
   }
 
@@ -440,11 +440,11 @@
   async function switchTo(id, a, force) {
     try {
       const cross = q.state().sessions.find((x) => x.id === id)?.agent === 'gemini';
-      if (cross && !force && !confirm(`Move this chat to ${a.label}? Gemini cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.`)) return;
-      await call('POST', '/switch', { id, account: a.name, force });
-      await load(); await refresh(); q.toast(cross ? `Handed over to ${a.label}.` : `Now on ${a.label}. The conversation continues.`);
+      if (cross && !force && !await askUser({ title: `Move this chat to ${a.label}?`, text: 'Gemini cannot continue the same conversation, so it is handed a summary of the recent messages and carries on from there.', ok: 'Move' })) return;
+      const r = await call('POST', '/switch', { id, account: a.name, force });
+      await load(); await refresh(); q.toast(cross ? `Handed over to ${a.label}.` : r.fresh ? `Now on ${a.label}.` : `Now on ${a.label}. The conversation continues.`);
     } catch (e) {
-      if (e.busy && confirm(`${e.message}\n\nSwitch anyway? Claude is stopped and the conversation resumes on ${a.label}; anything it was doing is cut off.`)) switchTo(id, a, true);
+      if (e.busy && await askUser({ title: 'Switch anyway?', text: `${e.message}\n\nClaude is stopped and the conversation resumes on ${a.label}. Anything it was doing is cut off.`, ok: 'Switch anyway' })) switchTo(id, a, true);
       else q.toast(e.message);
     }
   }

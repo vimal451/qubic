@@ -124,6 +124,32 @@ async function api(method, url, body) {
   if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
   return j;
 }
+// Ask in Qubic's own dialog instead of the browser's. askUser resolves to true or false, askText to the text or null.
+function askBox({ title, text = '', ok = 'OK', cancel = 'Cancel', danger = false, field = null }) {
+  return new Promise((resolve) => {
+    const d = el('dialog', 'askdlg'); d.setAttribute('aria-label', title);
+    const form = el('form'); form.method = 'dialog';
+    form.append(el('h2', null, title));
+    String(text).split('\n\n').filter(Boolean).forEach((p) => form.append(el('p', 'cmp-note', p)));
+    let inp = null;
+    if (field) {
+      inp = el('input'); inp.type = field.secret ? 'password' : 'text'; inp.value = field.value || ''; inp.autocomplete = 'off'; inp.spellcheck = false;
+      inp.setAttribute('aria-label', title); if (field.max) inp.maxLength = field.max;
+      form.append(inp);
+    }
+    const no = el('button', 'ghost', cancel); no.type = 'button';
+    const yes = el('button', danger ? 'solid danger' : 'solid', ok); yes.type = 'submit';
+    const menu = el('menu'); menu.append(no, yes); form.append(menu);
+    let answer = field ? null : false;
+    no.onclick = () => d.close();
+    form.onsubmit = (e) => { e.preventDefault(); answer = field ? inp.value : true; d.close(); };
+    d.onclose = () => { d.remove(); resolve(answer); };
+    d.append(form); document.body.append(d); d.showModal();
+    if (inp) { inp.focus(); inp.select(); } else (danger ? no : yes).focus();
+  });
+}
+const askUser = (o) => askBox(o);
+const askText = (o) => askBox({ ...o, field: { value: o.value, secret: o.secret, max: o.max } });
 async function refresh() {
   try {
     const next = await api('GET', '/api/state');
@@ -134,6 +160,7 @@ async function refresh() {
     state = next;
     if (typeof onStateChange === 'function') onStateChange(prev, next);
     if (typeof qubicMods === 'object') qubicMods.emit('state', next);
+    if (renaming && !document.querySelector('.rename-input')) renaming = false; // the field is gone: never stay stuck
     if (renaming) return; // don't rebuild the DOM under an open rename field
     if (key === lastKey) return;
     lastKey = key;
@@ -144,7 +171,8 @@ async function refresh() {
 // ---------- rename ----------
 let renaming = false;
 function renameInline(target, id, current) {
-  if (renaming) return;
+  // A second click on the pencil: the first one's field has just closed (and saved), so there is nothing to open.
+  if (renaming || !target?.isConnected) return;
   renaming = true;
   const input = el('input', 'rename-input');
   input.value = current; input.maxLength = 40; input.spellcheck = false;
@@ -163,7 +191,7 @@ function renameInline(target, id, current) {
     const name = input.value.trim();
     try {
       if (save && name && name !== current) await api('PATCH', `/api/sessions/${id}`, { name });
-    } catch (e) { alert(e.message); }
+    } catch (e) { toast(e.message); }
     renaming = false;
     lastKey = '';
     await refresh();
@@ -295,7 +323,7 @@ function quickAnswer(s) {
   const box = el('div', 'qa');
   // drop the terminal's ───── rules and box-drawing lines so the real question is what's left
   const lines = s.prompt.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() && !/^[\s─━═╌╍\-_│┃┌┐└┘├┤]{6,}$/.test(l));
-  const pend = typeof pendingOf === 'function' ? pendingOf(s.id) : null;
+  const pend = !s.panel && typeof pendingOf === 'function' ? pendingOf(s.id) : null;
   box.append(pend && typeof pendingMini === 'function' ? pendingMini(pend) : el('pre', null, lines.slice(-12).join('\n')));
   const btns = el('div', 'btns');
   const yes = el('button', 'solid', 'Accept');
@@ -321,6 +349,7 @@ function quickAnswer(s) {
     };
   }
   if (menu) btns.append(...arrowButtons(s.id), yes, no); // ↑ ↓ move the highlight, Accept confirms it
+  else if (s.panel) { no.textContent = 'Close'; no.className = 'solid'; no.title = 'Close the panel Claude opened'; btns.append(no); }
   else btns.append(yes, no);
   box.append(btns);
   box.onclick = (e) => e.stopPropagation();
@@ -558,10 +587,10 @@ function renderStage() {
   if (s.prompt && tab === 'chat') {
     const t = el('div', 'at');
     t.innerHTML = buddySVG(sessionColor(s.id, s.color), 'scared', 18);
-    t.append('Claude is waiting for you');
-    const pend = typeof pendingOf === 'function' ? pendingOf(s.id) : null;
+    t.append(s.panel ? 'Claude opened a panel' : 'Claude is waiting for you');
+    const pend = !s.panel && typeof pendingOf === 'function' ? pendingOf(s.id) : null;
     // the exact change Claude wants to make (diff / command); the raw terminal text stays available underneath
-    const pre = pend && typeof pendingView === 'function' ? pendingView(pend, s.prompt) : el('pre', null, s.prompt);
+    const pre = pend && typeof pendingView === 'function' ? pendingView(pend, s.prompt) : el('pre', s.panel ? 'panel' : null, s.prompt);
     const btns = el('div', 'btns');
     const yes = el('button', 'solid', 'Confirm (Enter)');
     yes.onclick = () => sendKey('enter');
@@ -569,8 +598,17 @@ function renderStage() {
     no.onclick = () => sendKey('escape');
     const open = el('button', 'ghost', 'Open terminal');
     open.onclick = () => setTab('term');
-    const menu = promptOptions(s.prompt);
-    if (menu) { // pick any option, not only the highlighted one
+    const menu = s.panel ? null : promptOptions(s.prompt);
+    if (s.panel) { // /status, /usage, /config…: read it, move in it, close it
+      const close = el('button', 'solid', 'Close (Esc)'); close.title = 'Close the panel. Sending a message closes it too.';
+      close.onclick = async () => { await sendKey('escape'); setTimeout(refresh, 450); };
+      const side = ['left', 'right'].map((k) => {
+        const b = el('button', 'ghost arr', k === 'left' ? '←' : '→'); b.title = k === 'left' ? 'Tab to the left' : 'Tab to the right';
+        b.onclick = async () => { await sendKeys([k], s.id); setTimeout(refresh, 450); };
+        return b;
+      });
+      btns.append(close, ...side, ...arrowButtons(s.id), open);
+    } else if (menu) { // pick any option, not only the highlighted one
       menu.labels.forEach((lab, i) => {
         const b = el('button', /^yes/i.test(lab) ? 'solid' : 'ghost', lab.length > 38 ? `${lab.slice(0, 37)}…` : lab);
         b.title = i === menu.cur ? `${lab} (highlighted now)` : lab;
@@ -580,8 +618,11 @@ function renderStage() {
       });
       btns.append(...arrowButtons(s.id), yes, no, open);
     } else btns.append(yes, no, open);
+    const at = s.panel && attn.dataset.sid === s.id ? attn.querySelector('pre.panel')?.scrollTop : null; // a panel that redraws keeps your place
+    attn.dataset.sid = s.id;
     attn.replaceChildren(t, pre, btns);
     attn.querySelectorAll('pre').forEach(showSelector);
+    if (at != null) pre.scrollTop = at;
     attn.classList.remove('hidden');
   } else attn.classList.add('hidden');
 
@@ -813,9 +854,10 @@ function userBubble(text, local) {
 }
 // Claude Code cannot change a message that was already sent, so Edit puts the text back in the
 // chat box; sending it again goes to Claude as a new message and the original stays in the history.
-function editMessage(text) {
-  const t = text.trim();
-  if (input.value.trim() && input.value.trim() !== t && !confirm('Replace what you have typed in the message box with this message?')) return;
+async function editMessage(text) {
+  const t = text.trim(), id = openId;
+  if (input.value.trim() && input.value.trim() !== t && !await askUser({ title: 'Replace what you have typed?', text: 'The message box already has text. It is replaced with this message.', ok: 'Replace' })) return;
+  if (openId !== id) return;
   input.value = t; autosize(); saveDraft(openId);
   input.focus(); input.setSelectionRange(t.length, t.length); input.scrollTop = input.scrollHeight;
   toast('Edit the message, then press Enter to send it as a new message');
@@ -1006,10 +1048,10 @@ async function interruptClaude() {
   return true;
 }
 async function sendKey(key) {
-  try { await api('POST', `/api/sessions/${openId}/key`, { key }); } catch (e) { alert(e.message); }
+  try { await api('POST', `/api/sessions/${openId}/key`, { key }); } catch (e) { toast(e.message); }
 }
 async function sendKeys(keys, id = openId) {
-  try { await api('POST', `/api/sessions/${id}/key`, { keys }); } catch (e) { alert(e.message); }
+  try { await api('POST', `/api/sessions/${id}/key`, { keys }); } catch (e) { toast(e.message); }
 }
 
 // The choices in a menu Claude is showing ("❯ No, exit / Yes, I trust this folder"), so any of them can be picked from the chat.
@@ -1109,14 +1151,16 @@ input.addEventListener('input', autosize);
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); }
 });
-$('composer').addEventListener('submit', (e) => {
+$('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const text = input.value;
+  const text = input.value, id = openId;
   if (!text.trim()) return;
   // Claude is asking a question: typing would land inside the question. Offer to answer it or chat instead.
   let decline = false;
-  if (currentSession()?.status === 'waiting') {
-    if (!confirm('Claude is waiting for your answer.\n\nOK = decline it and send your message instead.\nCancel = keep typing, then use Confirm or Decline on the question.')) return;
+  // (An open panel, such as /status, is only closed: nothing to decline.)
+  if (currentSession()?.status === 'waiting' && !currentSession().panel) {
+    if (!await askUser({ title: 'Claude is waiting for your answer', text: 'Decline its question and send your message instead? Or keep typing, and answer with the buttons on the question.', ok: 'Decline and send', cancel: 'Keep typing' })) { input.focus(); return; }
+    if (openId !== id || input.value !== text) return; // moved on meanwhile
     decline = true;
   }
   input.value = ''; autosize(); hist.i = -1; sugHide(); sug.hidden = '';
@@ -1308,6 +1352,7 @@ function doOpen(id, keepHome = false) {
   saveDraft(openId);   // leaving another session directly (dock / shortcuts): keep what was typed there
   resetChat();
   openId = id;
+  if (typeof relayReset === 'function') relayReset(); // the other chat's cards do not belong here
   renderLimits(); // inside a chat: its own account's numbers
   if (!keepHome) $('home').classList.add('hidden'); // otherwise hidden once the zoom ends
   $('stage').classList.remove('hidden');
@@ -1398,12 +1443,13 @@ new ResizeObserver(() => { try { fit?.fit(); } catch { /* not ready */ } }).obse
 
 // ---------- actions ----------
 async function closeSession(s) {
-  try { await api('DELETE', `/api/sessions/${s.id}`); } catch (e) { alert(e.message); }
+  try { await api('DELETE', `/api/sessions/${s.id}`); } catch (e) { toast(e.message); }
   if (openId === s.id) showHome();
   refresh();
 }
 async function forgetSession(r) {
-  try { await api('DELETE', `/api/recent/${r.id}`); } catch (e) { alert(e.message); }
+  if (!await askUser({ title: `Remove “${r.name}” from Recent?`, text: 'You can no longer resume it from Qubic, and its flow is deleted. The conversation itself stays on your computer.', ok: 'Remove', danger: true })) return;
+  try { await api('DELETE', `/api/recent/${r.id}`); } catch (e) { toast(e.message); }
   refresh();
 }
 async function resumeSession(r, btn) {
@@ -1412,19 +1458,17 @@ async function resumeSession(r, btn) {
     const j = await api('POST', `/api/sessions/${r.id}/resume`);
     await refresh();
     openSession(j.id);
-  } catch (e) { alert(e.message); btn.disabled = false; btn.textContent = 'Resume'; }
+  } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Resume'; }
 }
 async function adopt(x) {
-  const ok = confirm(
-    `Adopt "${x.name}" (pid ${x.pid})?\n\n` +
-    'The claude process in its original terminal will be stopped, and the same conversation ' +
-    'resumed here. Any turn in progress will be interrupted.');
+  const ok = await askUser({ title: `Adopt “${x.name}”?`, ok: 'Adopt',
+    text: `Claude in its original terminal (pid ${x.pid}) is stopped, and the same conversation is resumed here. Any turn in progress is interrupted.` });
   if (!ok) return;
   try {
     const j = await api('POST', '/api/adopt', { pid: x.pid });
     await refresh();
     openSession(j.id);
-  } catch (e) { alert(e.message); }
+  } catch (e) { toast(e.message); }
 }
 
 const dlg = $('dlg');

@@ -88,6 +88,8 @@ function segControl(options, current, onPick) {
 }
 function settingRow(title, hint, control) {
   const r = el('div', 'srow2');
+  // a name for screen readers: the row's title
+  for (const c of [control, ...control.querySelectorAll('select, [role=switch]')]) if (c.matches?.('select, [role=switch]') && !c.getAttribute('aria-label')) c.setAttribute('aria-label', title);
   const t = el('div', 'stext'); t.append(el('b', null, title), el('span', null, hint));
   r.append(t, control);
   return r;
@@ -1071,6 +1073,7 @@ modelBtn.onclick = (e) => {
     modelMenu.replaceChildren(
       el('div', 'mm-h', 'Model'), seg(MODEL_OPTS, m, (k) => { m = k; }, true), el('div', 'mm-hint', hint),
       el('div', 'mm-h', 'Effort'), seg(EFFORT_OPTS, ef, (k) => { ef = k; }),
+      ...(s.contextPct && m !== modelKey(s.model) ? [el('div', 'mm-hint', 'Another model reads this conversation again: the next reply is slower and uses more of your limit.')] : []),
       foot);
   };
   draw();
@@ -1084,8 +1087,9 @@ async function setModel(model, effort) {
   const s = currentSession(); if (!s) return;
   modelBusy = true; renderModel(s);
   try {
-    await api('POST', `/api/sessions/${s.id}/model`, { model, effort });
     toast('Switching model…');
+    await api('POST', `/api/sessions/${s.id}/model`, { model, effort });
+    toast(`“${s.name}” now uses ${MODEL_OPTS.find(([k]) => k === model)[1]}${effort ? `, ${EFFORT_OPTS.find(([k]) => k === effort)[1]} effort` : ''}`);
     setTimeout(refresh, 800);
   } catch (e) { toast(e.message); }
   modelBusy = false;
@@ -1302,6 +1306,17 @@ sendMore.onclick = (e) => { e.stopPropagation(); relayMenu.classList.contains('h
 document.addEventListener('click', (e) => { if (!relayMenu.contains(e.target) && !relayMenu.classList.contains('hidden')) closeRelayMenu(); });
 [modeBtn, saverBtn, modelBtn, gnBtn].forEach((b) => b.addEventListener('click', closeRelayMenu));
 
+// Esc closes whichever menu under the message box is open, and gives the keyboard back to its button.
+const BOX_MENUS = [[modeMenu, modeBtn, closeModeMenu], [saverMenu, saverBtn, closeSaverMenu], [modelMenu, modelBtn, closeModelMenu], [gnMenu, gnBtn, closeGnMenu], [relayMenu, sendMore, closeRelayMenu]];
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  const open = BOX_MENUS.filter(([m]) => !m.classList.contains('hidden'));
+  if (!open.length) return;
+  e.preventDefault(); e.stopPropagation();
+  open.forEach(([, , close]) => close());
+  open[0][1].focus();
+}, true);
+
 async function relaySend(msg) {
   const to = rl.to; if (!to || !(msg || (rl.attach && rl.last)) || !openId) return;
   try {
@@ -1313,6 +1328,8 @@ async function relaySend(msg) {
   } catch (e) { toast(e.message); }
 }
 
+// Another chat opened: its own cards load; the previous chat's go at once.
+function relayReset() { rl.list = []; relayDraw(); setTimeout(relayLoad); }
 async function relayLoad() {
   if (!openId || tab !== 'chat') return;
   const id = openId;

@@ -152,7 +152,34 @@ if { [ -n "$QUBIC_LAB" ] || [ -e .ask-trust ]; } && ! grep -qxF "$PWD" "${dir}/t
 fi
 cat "${dir}/screens/$CLAUDE_DASH_ID" 2>/dev/null || cat "${dir}/screens/_idle"
 stty -echo 2>/dev/null
-while IFS= read -r line; do printf '%s\\n' "$line" >> "$R/$CLAUDE_DASH_ID.inbox"; done
+screen() { clear; cat "${dir}/screens/$CLAUDE_DASH_ID" 2>/dev/null || cat "${dir}/screens/_idle"; }
+top='${'▔'.repeat(90)}'
+# /status opens a panel over the input box; only Esc closes it, and anything else typed into it is lost.
+panel() {
+  clear; printf '%s\\n  Settings  Status   Config   Usage\\n\\n  Version:   2.1.355\\n  Model:     sonnet\\n\\n  ←/→ to switch · esc to close\\n' "$top"
+  while IFS= read -rsn1 k; do [ "$k" = $'\\e' ] && break; done
+  screen
+}
+# /model: arrows move, s picks for this session; in a conversation it then asks "Switch model?".
+picker() {
+  local names=(default opus sonnet fable haiku) sel=1 i k r
+  while :; do
+    clear; printf '%s\\n  Select model\\n\\n' "$top"
+    for i in 0 1 2 3 4; do [ $i = $sel ] && printf '  ❯ ' || printf '    '; printf '%s.  %s\\n' $((i + 1)) "\${names[$i]}"; done
+    printf '\\n  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel\\n'
+    IFS= read -rsn1 k
+    if [ "$k" = $'\\e' ]; then IFS= read -rsn2 -t 1 r; case "$r" in '[B'|OB) sel=$((sel + 1));; '[A'|OA) sel=$((sel - 1));; *) screen; return;; esac
+    elif [ "$k" = s ]; then break; fi
+  done
+  clear; printf '%s\\n  Switch model?\\n\\n  Your next response will be slower and use more tokens\\n\\n  ❯ 1. Yes, switch to %s\\n    2. No, go back\\n\\n  enter to confirm · esc to cancel\\n' "$top" "\${names[$sel]}"
+  IFS= read -rsn1 k
+  [ -z "$k" ] && printf 'model=%s\\n' "\${names[$sel]}" >> "$R/$CLAUDE_DASH_ID.inbox"
+  screen
+}
+while IFS= read -r line; do
+  printf '%s\\n' "$line" >> "$R/$CLAUDE_DASH_ID.inbox"
+  case "$line" in /status) panel;; /model) picker;; esac
+done
 while :; do sleep 3600; done
 `, 0o755);
   // The Team Architect's answer: a small video team (a lead, two makers, a check that sends back to both).

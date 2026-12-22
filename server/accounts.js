@@ -263,6 +263,7 @@ export function mountAccounts(app, d) {
     // For now a chat moves only between accounts of the same tool: Claude to Claude, Gemini to Gemini.
     const toGemini = kindOf(account ? find(account) : null) === 'gemini', fromGemini = m.agent === 'gemini';
     if (toGemini !== fromGemini) return res.status(400).json({ error: `A ${fromGemini ? 'Gemini' : 'Claude'} chat can only move to another ${fromGemini ? 'Gemini' : 'Claude'} account for now. Start a new chat on a ${toGemini ? 'Gemini' : 'Claude'} account instead.` });
+    const sid = S.conversation(id); // looked up before the chat is closed
     const handoff = (await S.live()).has(id) ? await S.handoff(id) : { from: 'Claude', text: '' }; // before it is closed
     if ((await S.live()).has(id)) {
       if (S.status(id) !== 'idle' && !req.body?.force) {
@@ -270,11 +271,10 @@ export function mountAccounts(app, d) {
       }
       await S.close(id); // remembers the conversation id from the snapshot
     }
-    const sid = S.meta()[id]?.sessionId;
     if (!toGemini) { // Claude to Claude: the same conversation goes on
-      if (!sid) return res.status(409).json({ error: 'This chat has no conversation yet, so there is nothing to continue. Start a new chat on that account instead.' });
-      await S.start(m.name, m.cwd, ['--resume', sid], { reuseId: id, sessionId: sid, env: envFor(account) });
-      return res.json({ ok: true, id });
+      // Nothing said yet: there is no conversation to continue, so the same chat starts fresh on that account.
+      await S.start(m.name, m.cwd, sid ? ['--resume', sid] : [], { reuseId: id, sessionId: sid, env: envFor(account) });
+      return res.json({ ok: true, id, fresh: !sid });
     }
     // Gemini to Gemini: it cannot resume the other account's conversation here, so it is handed what happened.
     await S.start(m.name, m.cwd, [], { reuseId: id, sessionId: sid || null, env: envFor(account) });

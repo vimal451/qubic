@@ -11,7 +11,14 @@ const teamsOn = () => !!state.experiments?.teams;
 }
 const groupById = (id) => (state.groups || []).find((g) => g.id === id);
 const membersOf = (g) => state.sessions.filter((s) => s.group?.id === g.id);
-const roleShort = (id, g) => grp.roles.find((r) => r.id === id)?.short || g?.team?.custom?.[id]?.short || id;
+const roleShort = (id, g) => grp.roles.find((r) => r.id === id)?.short || g?.team?.custom?.[id]?.name || id;
+// Ungrouping deletes the notes for good, so it asks first. Resolves true once done.
+async function ungroup(g) {
+  const ok = await askUser({ title: g.team ? `End the team “${g.name}”?` : `Ungroup “${g.name}”?`, ok: g.team ? 'End the team' : 'Ungroup', danger: true,
+    text: `Its sessions stay as ordinary ones${g.team ? ' and the hand-offs stop' : ''}. The ${g.team ? 'team' : 'group'} notes are deleted and cannot be brought back.` });
+  if (!ok) return;
+  try { await api('DELETE', `/api/groups/${g.id}`); await refresh(); } catch (e) { toast(e.message); }
+}
 const newRoleId = () => `x-${Math.random().toString(36).slice(2, 10)}`;
 const EDIT_WORD = { all: 'changes code', tests: 'tests only', ci: 'CI and build files', none: 'reports only' };
 // The fields of a custom role: its name, whether it may change code, and what it does.
@@ -356,7 +363,7 @@ function groupOptions(anchor, g) {
   kids.push(menuItem(g.team ? 'Team notes and rules' : 'Notes and shared rules', () => openTeamNotes(g.id)));
   if (teamsOn()) kids.push(menuItem(g.team ? 'Edit team…' : 'Make it a team…', () => (g.team ? openEditTeam(g) : openMakeTeam(g))));
   kids.push(menuItem('Close all its sessions', async () => { await api('POST', `/api/groups/${g.id}/close`); await refresh(); }));
-  kids.push(menuItem(g.team ? 'Ungroup (ends the team, deletes its notes)' : 'Ungroup (deletes its notes)', async () => { await api('DELETE', `/api/groups/${g.id}`); await refresh(); }, 'gm-bad'));
+  kids.push(menuItem(g.team ? 'Ungroup (ends the team, deletes its notes)' : 'Ungroup (deletes its notes)', () => ungroup(g), 'gm-bad'));
   showFloat(anchor, kids);
   name.focus({ preventScroll: true }); name.select();
 }
@@ -436,9 +443,7 @@ function closedGroupRows() {
     };
     acts.append(resume);
     const n = el('button', 'ghost', 'Notes'); n.onclick = () => openTeamNotes(g.id); acts.append(n);
-    acts.append(iconBtn('Ungroup (its sessions stay under Recent; the group notes are deleted)', async () => {
-      try { await api('DELETE', `/api/groups/${g.id}`); await refresh(); } catch (e) { toast(e.message); }
-    }));
+    acts.append(iconBtn('Ungroup (its sessions stay under Recent; the group notes are deleted)', () => ungroup(g)));
     const nm = el('div', 'n'); nm.append(el('i', 'g-dot'), `${g.name}${g.team ? ' · team' : ''}`);
     const names = state.recent.filter((r) => g.members.includes(r.id)).map((r) => (g.team?.roles[r.id] ? roleShort(g.team.roles[r.id], g) : r.name));
     row.append(nm, el('div', 'p', `${g.members.length} session${g.members.length === 1 ? '' : 's'}`), el('div', 'when', names.join(', ')), acts);
@@ -512,7 +517,7 @@ function roleList({ list, rev, revCb, revBack, showRev = () => true, onChange = 
     for (const [v, t] of grp.modes) mode.append(new Option(t, v));
     mode.value = d.mode || 'default';
     const model = modelSelect(d.model);
-    const btn = (t, title, fn) => { const b = el('button', 'ib nt-mv', t); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
+    const btn = (t, title, fn) => { const b = el('button', 'ghost nt-mv', t); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
     const mvs = el('span', 'nt-mvs');
     mvs.append(
       btn('↑', 'Move up', () => { const p = r.previousElementSibling; if (p) p.before(r); refresh(); }),

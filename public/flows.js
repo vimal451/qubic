@@ -246,7 +246,7 @@
       const mk = (txt, tip, fn) => { const b = el('button', 'fbtn', txt); b.title = tip; b.onpointerdown = (e) => e.stopPropagation(); b.onclick = (e) => { e.stopPropagation(); fn(); }; btns.append(b); };
       const sid = sessionIdOf(n);
       if (n.type === 'wait' && n.st?.state === 'needs') mk('Continue', 'Let the flow continue', () => continueNode(n.id));
-      if (n.type === 'decision' && n.st?.state === 'needs') n.cfg.options.forEach((o, i) => mk(o.length > 7 ? `${o.slice(0, 6)}…` : o, `Go this way: ${o}`, () => continueNode(n.id, i)));
+      if (n.type === 'decision' && n.st?.state === 'needs') n.cfg.options.forEach((o, i) => mk(o, `Go this way: ${o}`, () => continueNode(n.id, i)));
       if (sid && state.sessions.some((x) => x.id === sid)) mk('Open', sid === openId ? 'Go to this session’s chat' : 'Open this session’s chat', () => openChat(sid));
       if (!cur.run.active) mk('▶', 'Run from this block', () => runFlow(n.id));
       if (!isLocked(n)) mk('✕', 'Delete this block', () => removeNode(n.id));
@@ -263,8 +263,8 @@
     }
     drawEdges();
     const active = cur.run.active, paused = !active && cur.run.paused, team = !!cur.team;
-    q('fRun').classList.toggle('hidden', active); q('fStop').classList.toggle('hidden', !active && !paused);
-    q('fRun').textContent = paused ? '↺ Start over' : '▶ Run'; q('fRun').className = paused ? 'ghost' : 'solid';
+    q('fStop').classList.toggle('hidden', !active && !paused);
+    q('fRun').textContent = paused ? '↺ Start over' : '▶ Run'; q('fRun').className = `${paused ? 'ghost' : 'solid'}${active ? ' hidden' : ''}`;
     q('fResume').classList.toggle('hidden', !paused);
     q('fPause').classList.toggle('hidden', !(team && active)); q('fPause').disabled = !!cur.run.pauseReq;
     q('fPause').textContent = cur.run.pauseReq ? '⏸ Pausing…' : '⏸ Pause';
@@ -295,6 +295,24 @@
     }
     return req;
   }
+  // The steps of a plain flow's run, of every kind (Shell, Check…): while it runs, those it goes through if all
+  // goes well and any it took instead; once it has ended, those that ran. Chat messages nothing is linked to are
+  // no steps, unless there is nothing else. Started from one block (run.from), only that block and those after it.
+  function runSteps(flow) {
+    const edges = flow.edges || [], linked = (n) => edges.some((e) => e.from === n.id);
+    let nodes = flow.nodes;
+    if (flow.run.from) {
+      const down = new Set(), todo = [flow.run.from];
+      while (todo.length) { const id = todo.pop(); if (down.has(id)) continue; down.add(id); for (const e of edges) if (e.from === id && !e.loop) todo.push(e.to); }
+      nodes = nodes.filter((n) => down.has(n.id));
+    }
+    const real = nodes.filter((n) => n.type !== 'chat' || linked(n));
+    if (real.length) nodes = real;
+    const ran = (n) => !['pending', 'skipped', undefined].includes(n.st?.state);
+    if (!flow.run.active && nodes.some(ran)) return nodes.filter(ran);
+    const req = requiredIds({ nodes, edges: edges.filter((e) => nodes.some((n) => n.id === e.from)) });
+    return nodes.filter((n) => req.has(n.id) || ran(n));
+  }
   // The rows, from the flow, a session's task list (id -> progress) and each block's session (block -> id).
   // A team's overall number is how many of its required steps are done (100% once it has finished); a plain flow's
   // is the share of its sessions' tasks.
@@ -311,9 +329,9 @@
       else if (must.length && (flow.run.active || flow.run.endedAt || d)) rows.push({ label: 'Team', pct: Math.round((d / must.length) * 100), text: `${d} of ${must.length} steps${tasks}` });
       else if (total) rows.push({ label: 'Team', pct: Math.round((done / total) * 100), text: `${done} of ${total} tasks` });
     } else if (total) rows.push({ label: 'Flow', pct: Math.round((done / total) * 100), text: `${done} of ${total} tasks` });
-    else if (steps.length && (flow.run.active || flow.run.endedAt)) {
-      const d = steps.filter((n) => n.st?.state === 'done').length;
-      rows.push({ label: 'Run', pct: Math.round((d / steps.length) * 100), text: `${d} of ${steps.length} steps` });
+    else if (flow.run.active || flow.run.endedAt) {
+      const all = runSteps(flow), d = all.filter((n) => n.st?.state === 'done').length;
+      if (all.length) rows.push({ label: 'Run', pct: Math.round((d / all.length) * 100), text: `${d} of ${all.length} steps` });
     }
     const now = steps.find((n) => n.st?.state === 'running');
     const p = now && prog(sidOf(now));
@@ -420,9 +438,26 @@
 
   // ---------- editing the graph ----------
   const rid = () => `n${Math.random().toString(36).slice(2, 8)}`;
+  // Where a new block goes: beside the selected one (or in the middle), at the nearest visible place no block is on.
+  function freeSpot(c) {
+    const from = cur.nodes.find((n) => n.id === sel), M = 12;
+    const at = from ? { x: from.x + W + 50, y: from.y } : { x: c.width / 2 - pan.x - W / 2, y: c.height / 2 - pan.y - H / 2 };
+    const x0 = M - pan.x, y0 = M - pan.y, x1 = c.width - pan.x - W - M, y1 = c.height - pan.y - H - M;
+    const free = (x, y) => !cur.nodes.some((n) => Math.abs(n.x - x) < W + 20 && Math.abs(n.y - y) < H + 14);
+    let best = null;
+    for (let y = y0; y <= y1; y += 20) for (let x = x0; x <= x1; x += 20) {
+      const far = Math.hypot(x - at.x, y - at.y);
+      if ((!best || far < best.far) && free(x, y)) best = { x, y, far };
+    }
+    if (at.x >= x0 && at.x <= x1 && at.y >= y0 && at.y <= y1 && free(at.x, at.y)) best = at;
+    if (best) return { x: Math.round(best.x), y: Math.round(best.y) };
+    const y = Math.max(...cur.nodes.map((n) => n.y)) + H + 24, x = Math.round(Math.max(x0, Math.min(at.x, x1))); // no room in view: below everything, and show it
+    pan.y = Math.min(pan.y, c.height - y - H - M);
+    return { x, y };
+  }
   function addNode(type) {
     if (!cur) return;
-    const c = q('fCanvas').getBoundingClientRect(), k = cur.nodes.length % 6;
+    const c = q('fCanvas').getBoundingClientRect(), spot = freeSpot(c);
     const first = openId || '', dir = currentSession()?.cwd || '';
     const cfg = {
       prompt: { session: first || 'new', name: '', cwd: dir, text: '', timeoutMin: 60 },
@@ -432,7 +467,7 @@
       wait: { text: '' },
       decision: { text: '', options: ['Option 1', 'Option 2'] },
     }[type];
-    const n = { id: rid(), type, label: '', x: Math.round(c.width / 2 - pan.x - W / 2 + k * 18), y: Math.round(c.height / 2 - pan.y - H / 2 + k * 18), cfg, st: { state: 'pending' } };
+    const n = { id: rid(), type, label: '', x: spot.x, y: spot.y, cfg, st: { state: 'pending' } };
     cur.nodes.push(n); sel = n.id; selEdge = null;
     touch(); render(); renderInsp(true);
   }
@@ -658,7 +693,7 @@
     await flushSave();
     if (!cur?.nodes.length) return;
     if (!ls.get('qubic.flowOk') && cur.nodes.some((n) => n.type === 'shell' || n.type === 'prompt')) {
-      if (!confirm('Flows run real commands and send real messages to your sessions.\n\nRun this flow?')) return;
+      if (!await askUser({ title: 'Run this flow?', text: 'Flows run real commands and send real messages to your sessions. This is asked only once.', ok: 'Run' })) return;
       ls.set('qubic.flowOk', '1');
     }
     try { apply(await api('POST', `/api/flows/${cur.id}/run`, from ? { from } : {})); watch.set(cur.id, cur.name); schedulePoll(); }
