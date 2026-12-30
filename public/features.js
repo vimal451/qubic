@@ -181,6 +181,7 @@ function openSettings() {
     settingSection('Sessions', null,
       settingRow('Default view', 'Where a session opens the first time. After that it reopens where you left it', segControl([['chat', 'Chat'], ['term', 'Terminal']], prefs.get('defaultView'), (v) => { prefs.set('defaultView', v); })),
       settingRow('Previous chat shortcut', 'Flip between this chat and the one before it. Press it again to come back', shortcutPicker()),
+      settingRow('Select to copy', 'In the chat, text you select with the mouse is copied at once, as in a terminal', toggle(!!prefs.get('selectCopy'), (on) => { prefs.set('selectCopy', on); return true; })),
       settingRow('Lab reminders', 'Now and then, ask whether you would like to change something in Qubic', segControl([['sometimes', 'Sometimes'], ['off', 'Off']], prefs.get('labNudge'), (v) => prefs.set('labNudge', v))),
       settingRow('Show task progress', 'On cards, tabs and the chat header, show how many of Claude\'s own tasks are done instead of the context window. Chats with no task list keep showing context', toggle(!!prefs.get('taskProgress'), (on) => { prefs.set('taskProgress', on); lastKey = ''; render(); if (typeof openId !== 'undefined' && openId && typeof renderStage === 'function') renderStage(); })),
       settingRow('Compact button on cards', 'On every card, or only above 70% context', segControl([['always', 'Always'], ['over70', 'Above 70%']], prefs.get('compactCards'), (v) => { prefs.set('compactCards', v); lastKey = ''; render(); })),
@@ -1305,6 +1306,29 @@ function openRelayMenu(text) {
 sendMore.onclick = (e) => { e.stopPropagation(); relayMenu.classList.contains('hidden') ? openRelayMenu() : closeRelayMenu(); };
 document.addEventListener('click', (e) => { if (!relayMenu.contains(e.target) && !relayMenu.classList.contains('hidden')) closeRelayMenu(); });
 [modeBtn, saverBtn, modelBtn, gnBtn].forEach((b) => b.addEventListener('click', closeRelayMenu));
+
+// Select to copy (Settings): text selected with the mouse in the chat goes to the clipboard when the button is
+// let go, as in a terminal. The message box is left alone: selecting there is for editing.
+const selText = () => { const s = getSelection(); return s && !s.isCollapsed ? s.toString() : ''; };
+let selFrom = null; // where the mouse went down in the chat: what was selected before
+document.addEventListener('mousedown', (e) => {
+  const t = e.target;
+  selFrom = e.button === 0 && prefs.get('selectCopy') && t.closest?.('.chatcol') && !t.closest('#composer, button, input, textarea, select, a') ? { before: selText(), x: e.clientX, y: e.clientY } : null;
+}, true);
+document.addEventListener('mouseup', (e) => {
+  const from = selFrom; selFrom = null;
+  if (!from) return;
+  const click = e.detail < 2 && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4; // not a drag or a double-click
+  setTimeout(async () => { // the browser settles a click on an old selection (it clears) after this event
+    const s = getSelection(), text = selText();
+    if (!text.trim() || (click && text === from.before)) return;
+    if (!document.querySelector('.chatcol').contains(s.anchorNode)) return;
+    const keep = [...Array(s.rangeCount)].map((_, i) => s.getRangeAt(i).cloneRange());
+    const ok = await copyText(text);
+    if (!selText()) { s.removeAllRanges(); keep.forEach((r) => s.addRange(r)); } // the older way of copying drops the selection
+    toast(ok ? 'Copied' : 'Could not copy');
+  });
+}, true);
 
 // Esc closes whichever menu under the message box is open, and gives the keyboard back to its button.
 const BOX_MENUS = [[modeMenu, modeBtn, closeModeMenu], [saverMenu, saverBtn, closeSaverMenu], [modelMenu, modelBtn, closeModelMenu], [gnMenu, gnBtn, closeGnMenu], [relayMenu, sendMore, closeRelayMenu]];
