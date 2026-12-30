@@ -244,6 +244,8 @@ main { position: relative; min-height: 0; }
 /* attention card + thinking row */
 .attn { margin: 4px 0 10px; padding: 12px 14px; border: 1px solid rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .06); border-radius: 14px; }
 .attn .at { display: flex; align-items: center; gap: 8px; color: var(--warn); font-weight: 600; font-size: 13px; margin-bottom: 8px; }
+/* buttons and labels inside messages are not part of what you select */
+.chatcol button, .chatcol .codebar { user-select: none; -webkit-user-select: none; }
 .attn pre.panel { max-height: min(46vh, 420px) !important; }
 .attn pre { margin: 0 0 10px; font: 12px var(--mono); color: var(--text); white-space: pre-wrap; max-height: 180px; overflow: auto; }
 .attn .btns { display: flex; gap: 8px; }

@@ -56,6 +56,7 @@ The animations use made-up sample data. See the [User Guide](USER_GUIDE.md) for 
 - **Attachments**: paste a screenshot, drop a file or use the paperclip.
 - **Changes tab**: review every file Claude has modified, with a coloured diff.
 - **Side panel** with context tokens used and remaining, time per conversation, day and project, conversation statistics and the most-edited files.
+- **Select to copy**: text you select in the chat is copied at once, as in a terminal (can be turned off).
 - **Message actions**: copy, edit and resend, retry, and fork a conversation into a new session. **Up** and **Down** in the chat box recall earlier messages, and a message sent while Claude is busy is marked *queued*.
 - **Voice input** (click the mic or hold the Space bar to talk) and optional read-aloud for replies, and **Ctrl+C** to interrupt Claude.
 

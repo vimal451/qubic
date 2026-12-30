@@ -187,6 +187,44 @@ export async function checkUse({ step, assert, page, out, openHome, cleanups }) 
     clean();
   });
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  await step('Select to copy: text selected with the mouse in the chat is copied (drag, double-click), a click or the message box copies nothing, and Settings turns it off', async () => {
+    await page.js("document.querySelectorAll('dialog[open]').forEach((d) => d.close())"); // the step before leaves New team open
+    await page.js("openSession('sdemo004'); document.getElementById('tabChat').click()");
+    await page.waitFor("[...document.querySelectorAll('#msgs *')].some((e) => !e.children.length && e.textContent.trim() === 'Fixed.')", 'the chat');
+    await page.js("window.__clip = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { __clip.push(t); } } }); true");
+    const box = (expr) => page.js(`(async () => { const e = ${expr}; e.scrollIntoView({ block: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 300)); const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return { l: r.left, r: r.right, y: r.top + r.height / 2, b: r.bottom }; })()`);
+    const mouse = (type, x, y, o = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o });
+    const drag = async (a, b) => { await mouse('mousePressed', a.x, a.y); for (let i = 1; i <= 5; i++) await mouse('mouseMoved', a.x + ((b.x - a.x) * i) / 5, a.y + ((b.y - a.y) * i) / 5, { buttons: 1 }); await mouse('mouseReleased', b.x, b.y); await sleep(150); };
+    const taken = () => page.js('__clip.splice(0)');
+    const code = await box("document.querySelector('#msgs .code code')");
+    await drag({ x: code.l + 1, y: code.y }, { x: code.r + 6, y: code.y });
+    const one = await taken();
+    assert(one.length === 1 && /^const user = await findUser\(.*;$/.test(one[0].trim()), `dragging over the code copied ${JSON.stringify(one)}`);
+    assert(await page.js("!getSelection().isCollapsed && document.getElementById('toast').textContent === 'Copied'"), 'the selection went, or nothing said it was copied');
+    await mouse('mousePressed', code.l + 12, code.y); await mouse('mouseReleased', code.l + 12, code.y); await sleep(150);
+    assert(!(await taken()).length, 'a plain click copied');
+    for (const clickCount of [1, 2]) { await mouse('mousePressed', code.l + 12, code.y, { clickCount }); await mouse('mouseReleased', code.l + 12, code.y, { clickCount }); }
+    await sleep(150);
+    assert((await taken()).join() === 'const', 'a double-click did not copy the word');
+    // over the code block's label and Copy button: they are not part of the text
+    const first = await box("[...document.querySelectorAll('#msgs *')].find((e) => !e.children.length && e.textContent.trim() === 'Fixed.')");
+    await drag({ x: first.l + 1, y: first.y }, { x: code.r + 6, y: code.y });
+    const all = (await taken()).join();
+    assert(/^Fixed\./.test(all) && /findUser/.test(all) && !/Copy/.test(all), `across a code block it copied ${JSON.stringify(all)}`);
+    await page.js("input.value = 'some words here'; input.focus()");
+    const b = await page.js("(() => { const r = input.getBoundingClientRect(); return { x: r.left, y: r.top + 12 }; })()");
+    await drag({ x: b.x + 4, y: b.y }, { x: b.x + 90, y: b.y });
+    assert(!(await taken()).length, 'selecting in the message box copied');
+    await page.js("input.value = ''; autosize()");
+    // off in Settings
+    const flip = "document.getElementById('settingsBtn').click(); document.querySelector('#settings [aria-label=\"Select to copy\"]').click(); document.getElementById('settings').close(); prefs.get('selectCopy')";
+    assert((await page.js(flip)) === false, 'it is not on by default, or the switch does nothing');
+    await drag({ x: code.l + 1, y: code.y }, { x: code.r + 6, y: code.y });
+    assert(!(await taken()).length, 'off: it still copied');
+    assert((await page.js(flip)) === true, 'it does not turn on again');
+    clean();
+  });
+
   await step('a terminal connected to a conversation in the background (/resume) shows that one: chat, status, Fork and Resume; back on its own, its own', async () => {
     const line = (o) => `${JSON.stringify(o)}\n`;
     const opened = line({ type: 'system', subtype: 'local_command', content: '<local-command-stdout>Opening "Fix "it"", running in the background (abcd1234)</local-command-stdout>' });

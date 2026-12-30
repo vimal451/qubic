@@ -99,6 +99,7 @@ Click a card to zoom into it. **Back** (or **Alt+←**; on a Mac, **Option+←**
     <img src="docs/animations/03-autocomplete.gif" alt="Slash command autocomplete" width="760">
   - **Suggested next message:** after a turn, Claude Code sometimes offers a faded suggestion for what to say next in its own input box. Qubic shows it as a small dashed chip above the message box (*Suggested … Tab*). Click it, or press **Tab** while the box is empty, to put the text in the box; you can edit it before you send. The **×** hides it. Nothing is sent for you. It only appears while Claude is idle and the box is empty, and only if Claude Code is offering one.
 
+  - **Select to copy:** select text in the chat with the mouse (drag, or double-click a word) and it is copied when you let go, as in a terminal. The message box is not affected. Turn it off in **Settings → Select to copy**.
   - Hover a message for actions: **Copy**; **Edit** (puts your message back in the chat box so you can change it, then **Enter** sends it as a *new* message — Claude Code can't change a message it has already received, so the original stays in the conversation; if the box already has text you are asked before it is replaced); **Retry** (sends your message again unchanged); **Fork** (continues a copy of the whole conversation in a new session — the terminal's `--fork-session`).
   - Code blocks have a language label, light syntax colouring and a **Copy** button; tables render as tables.
   - **Interrupt** (button, or **Ctrl+C**) stops Claude mid-task — it sends Esc, like in the terminal. Ctrl+C only interrupts while Claude is working and nothing is selected, so copying selected text still works. In the Terminal tab Ctrl+C goes to the terminal as usual.
@@ -207,6 +208,7 @@ Click the gear (top right).
 - **Default view** — where a session opens the first time (Chat or Terminal). After that it reopens on the tab you last used.
 - **Previous chat shortcut** — change the keys that flip between your last two chats (default **Alt + 0**; on a Mac, **Option + 0**).
 - **Lab reminders** — now and then, ask whether you would like to change something in Qubic (Sometimes / Off).
+- **Select to copy** — text you select in the chat with the mouse is copied at once (on by default).
 - **Compact button on cards** — show it on every card, or only above 70% context.
 - **Show task progress** — on cards, tabs and the chat header, show how many of Claude's own tasks are done instead of the context window (on by default; chats with no task list keep showing context).
 
